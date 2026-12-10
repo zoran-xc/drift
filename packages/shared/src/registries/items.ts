@@ -52,8 +52,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     category: 'block',
     maxStack: 64,
     colorHex: 0xb07d4f,
-    placeBlockId: 'foundation',
-    description: '用于在核心建造范围内扩展甲板',
+    description: '旧版存档物品，甲板现在用木工锤建造',
   },
   crate_block: {
     id: 'crate_block',

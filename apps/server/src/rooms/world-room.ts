@@ -355,7 +355,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       const raft = this.snapshot.constructs[0];
       const player = this.state.players.get(userId);
       const save = this.snapshot.players[userId];
-      if (!raft || !player || !save || !applyRaftBuild(raft, save.inventory, player.selectedHotbar, player, raw)) return;
+      if (!raft || !player || !save || !applyRaftBuild(raft, save.inventory, player.selectedHotbar, player, raw, [...this.state.players.values()])) return;
       this.raftReaction.invalidateHull();
       this.snapshot.updatedAt = Date.now();
       this.sendInventoryToClient(client, userId);

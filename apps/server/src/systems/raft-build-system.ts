@@ -1,33 +1,47 @@
-import { canBuildRaftPart, pontoonMask, RAFT_BUILD_RECIPES, type ConstructData, type InventorySlot,
+import { GAME_CONFIG, getRaftBuildPlan, getRaftBlockMaxHp, getBlockDef, type ConstructData, type InventorySlot,
   type RaftBuildTarget, type Vec3 } from '@drift/shared';
 
 export function applyRaftBuild(
   raft: ConstructData, inventory: (InventorySlot | null)[], slot: number, player: Vec3, raw: unknown,
+  occupants: readonly Vec3[] = [player],
 ): boolean {
-  if (!raw || typeof raw !== 'object') return false;
+  if (!raw || typeof raw !== 'object' || !Number.isInteger(slot) || slot < 0 || slot >= GAME_CONFIG.HOTBAR_SIZE) return false;
   const input = raw as Partial<RaftBuildTarget>;
-  if ((input.kind !== 'deck' && input.kind !== 'pontoon') || (input.side !== 0 && input.side !== 1)
-    || typeof input.gx !== 'number' || typeof input.gz !== 'number') return false;
-  const target: RaftBuildTarget = { kind: input.kind, gx: input.gx, gz: input.gz, side: input.side };
-  if (!canBuildRaftPart(raft, target, player)) return false;
-  const recipe = RAFT_BUILD_RECIPES[target.kind];
-  if (inventory[slot]?.itemId !== recipe.item) return false;
-  const available = inventory.reduce((sum, item) => sum + (item?.itemId === recipe.item ? item.count : 0), 0);
-  if (available < recipe.cost) return false;
-  let remaining: number = recipe.cost;
-  for (const index of [slot, ...inventory.keys()].filter((value, i) => i === 0 || value !== slot)) {
-    const item = inventory[index];
-    if (item?.itemId !== recipe.item) continue;
-    const used = Math.min(remaining, item.count);
-    inventory[index] = item.count === used ? null : { ...item, count: item.count - used };
+  const { kind, gx, gy, gz, rotation } = input;
+  if ((kind !== 'deck' && kind !== 'repair' && kind !== 'upgrade' && kind !== 'place')
+    || typeof gx !== 'number' || typeof gz !== 'number' || (gy !== undefined && !Number.isSafeInteger(gy))
+    || (rotation !== 0 && rotation !== 1 && rotation !== 2 && rotation !== 3)) return false;
+  const held = inventory[slot];
+  if (!held || held.count < 1) return false;
+  const plan = getRaftBuildPlan(raft, { kind, gx, gy, gz, rotation }, player, held.itemId, occupants);
+  if (!plan) return false;
+  const source = kind === 'place' ? [slot] : Array.from(inventory.keys());
+  const available = source.reduce((sum, index) => {
+    const stack = inventory[index];
+    return sum + (stack?.itemId === plan.item ? stack.count : 0);
+  }, 0);
+  if (available < plan.cost) return false;
+
+  let remaining = plan.cost;
+  for (const index of source) {
+    const stack = inventory[index];
+    if (stack?.itemId !== plan.item) continue;
+    const used = Math.min(remaining, stack.count);
+    inventory[index] = stack.count === used ? null : { ...stack, count: stack.count - used };
     remaining -= used;
-    if (!remaining) break;
+    if (remaining === 0) break;
   }
-  const key = `${target.gx},0,${target.gz}`;
-  if (target.kind === 'deck') raft.blocks[key] = { typeId: 'foundation', rotation: 0, hp: 100 };
-  else {
+  const key = `${gx},${plan.gy},${gz}`;
+  if (kind === 'repair') {
     const tile = raft.blocks[key]!;
-    tile.pontoons = (pontoonMask(tile) | (1 << target.side)) as 1 | 2 | 3;
+    tile.hp = getRaftBlockMaxHp(tile);
+  } else if (kind === 'upgrade') {
+    raft.blocks[key]!.pontoons = 3;
+  } else {
+    raft.blocks[key] = {
+      typeId: plan.blockId, rotation, hp: getBlockDef(plan.blockId)?.maxHp ?? 100,
+      ...(kind === 'place' ? { meta: { deckMounted: true } } : {}),
+    };
   }
   return true;
 }

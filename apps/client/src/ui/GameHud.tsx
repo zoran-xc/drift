@@ -8,8 +8,7 @@ import { PauseMenu } from './PauseMenu.js';
 import { ChatFeed } from './hud/ChatFeed.js';
 import { Hotbar } from './hud/Hotbar.js';
 import { KeyCap } from './hud/KeyCap.js';
-import { useShallow } from 'zustand/react/shallow';
-import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
+import { RaftBuildHud } from './hud/RaftBuildHud.js';
 import { useHudHotkeys } from './hud/use-hud-hotkeys.js';
 
 /** 生存系统接入前的占位数值（0..1） */
@@ -43,11 +42,6 @@ export function GameHud() {
   useHudHotkeys();
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
-  const build = useAppStore(useShallow((s) => {
-    if (!s.pointerLocked || s.focusedDrop) return null;
-    const b = getHudRaftBuildTarget(s);
-    return b && { label: b.label, cost: b.cost, ready: b.ready, kind: b.target.kind };
-  }));
   const dropDef = focusedDrop ? getItemDef(focusedDrop.itemId) : undefined;
 
   function selectSlot(index: number): void {
@@ -70,14 +64,7 @@ export function GameHud() {
         </div>
       )}
 
-      {playing && !chatOpen && build && (
-        <div className="hud-prompt" role="status">
-          {build.ready && <KeyCap code={keyBindings.interact} />}
-          <span className="hud-prompt-verb">{build.ready ? t(build.label) : t("材料不足")}</span>
-          <span className="hud-prompt-name">{t(build.kind === 'deck' ? '木板' : '塑料')}</span>
-          <span className="hud-prompt-count">×{build.cost}</span>
-        </div>
-      )}
+      <RaftBuildHud />
 
       {playing && !chatOpen && !pointerLocked && (
         <div className="hud-resume-hint">

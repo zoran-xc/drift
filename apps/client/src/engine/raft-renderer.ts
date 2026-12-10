@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
   GAME_CONFIG,
-  getRaftBlockDimensions, getConstructGridSize,
+  getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
   getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
@@ -10,11 +10,11 @@ import {
   type BlockData,
   type ConstructData,
   type RaftWaveTransform,
-  type RaftBuildTarget,
   type RaftMotion,
   type SeaState,
 } from '@drift/shared';
 import { getPixelTexturePack } from './pixel-textures.js';
+import { RaftBuildPreview, type RaftBuildPreviewModel } from './raft-build-preview.js';
 import { RaftPontoons } from './raft-pontoons.js';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 
@@ -97,11 +97,7 @@ export class RaftRenderer {
   private readonly ropeMaterial: THREE.MeshStandardMaterial;
   private readonly ropeMesh: THREE.InstancedMesh;
 
-  private readonly buildMarker = new THREE.LineLoop(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([
-      -.48, 0, -.48, .48, 0, -.48, .48, 0, .48, -.48, 0, .48,
-    ], 3)), new THREE.LineBasicMaterial({ color: 0xb2eee5, transparent: true, opacity: .90 }),
-  );
+  private readonly buildPreview = new RaftBuildPreview();
   private readonly pontoons = new RaftPontoons(this.group);
   private gridSize: number = MODEL_TILE;
   private riderCount = 0;
@@ -166,9 +162,8 @@ export class RaftRenderer {
     this.ropeMesh.count = 0;
 
 
-    this.buildMarker.visible = false;
     this.group.add(
-      this.buildMarker,
+      this.buildPreview.group,
       this.beamMesh,
       this.plankMesh,
       this.ropeMesh,
@@ -211,7 +206,7 @@ export class RaftRenderer {
 
       const [gx, gy, gz] = coords;
       const localX = gx * this.gridSize;
-      const localY = gy * this.gridSize;
+      const localY = getRaftBlockGridOffsetY(gy, this.gridSize, block);
       const localZ = gz * this.gridSize;
 
       minX = Math.min(minX, localX - this.gridSize * 0.5);
@@ -391,13 +386,11 @@ export class RaftRenderer {
     }
   }
 
-  public setBuildMarker(target: RaftBuildTarget | null): void {
-    this.buildMarker.visible = target !== null;
-    if (!target) return;
-    const mount = target.kind === 'pontoon';
-    const offset = mount ? (target.side === 0 ? -.25 : .25) : 0;
-    this.buildMarker.position.set((target.gx + offset) * this.gridSize, RAFT_DECK_TOP_Y + .006, target.gz * this.gridSize);
-    this.buildMarker.scale.set(this.gridSize * (mount ? .5 : 1), 1, this.gridSize);
+  public setBuildPreview(target: RaftBuildPreviewModel | null): void {
+    if (!target) { this.buildPreview.sync(null, this.gridSize); return; }
+    const block = this.currentConstruct?.blocks[`${target.target.gx},${target.gy},${target.target.gz}`];
+    const y = block && target.target.kind !== 'place' ? getRaftBlockGridOffsetY(target.gy, this.gridSize, block) : 0;
+    this.buildPreview.sync(target, this.gridSize, y);
   }
 
   public setRiderCount(count: number): void {
@@ -422,8 +415,7 @@ export class RaftRenderer {
   }
 
   public dispose(): void {
-    this.buildMarker.geometry.dispose();
-    this.buildMarker.material.dispose();
+    this.buildPreview.dispose();
     this.pontoons.dispose();
     this.clearExtras();
     this.plankGeometry.dispose();

@@ -1,6 +1,6 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY } from '../registries/blocks.js';
-import type { ConstructData, Vec3 } from '../types/world.js';
+import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
 /** 木筏甲板顶部局部高度（与客户端木筏渲染几何对齐） */
 export const RAFT_DECK_TOP_Y = 0.11;
@@ -25,6 +25,11 @@ export function getRaftBlockDimensions(typeId: string, size: number = GAME_CONFI
     bottom: RAFT_DECK_TOP_Y,
     top: RAFT_DECK_TOP_Y + height,
   };
+}
+
+/** Ground-mounted furniture uses layer 1 for occupancy but rests directly on the deck. */
+export function getRaftBlockGridOffsetY(gy: number, size: number, block: BlockData): number {
+  return gy === 1 && !isRaftFoundation(block.typeId) && block.meta?.deckMounted === true ? 0 : gy * size;
 }
 
 function distanceToInterval(value: number, min: number, max: number): number {
@@ -105,7 +110,7 @@ export function resolveRaftMovement(
     const gz = Number(gridZ);
     if (!Number.isFinite(gx) || !Number.isFinite(gy) || !Number.isFinite(gz)) return [];
     const cx = gx * size;
-    const cy = gy * size;
+    const cy = getRaftBlockGridOffsetY(gy, size, block);
     const cz = gz * size;
     const { width, bottom, top } = getRaftBlockDimensions(block.typeId, size);
     const half = width * 0.5;

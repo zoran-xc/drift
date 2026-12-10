@@ -1,52 +1,147 @@
 import { GAME_CONFIG } from '../config/game-config.js';
+import { getBlockDef } from '../registries/blocks.js';
+import { getItemDef } from '../registries/items.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
-import { getConstructGridSize, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
+import { getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
 
+export const RAFT_HAMMER_ITEM = 'tool_hammer';
 export const RAFT_BUILD_RECIPES = {
   deck: { item: 'plank', cost: 4 },
-  pontoon: { item: 'plastic', cost: 2 },
+  repair: { item: 'plank', cost: 1 },
+  upgrade: { item: 'plastic', cost: 2 },
 } as const;
 
-export type RaftBuildKind = keyof typeof RAFT_BUILD_RECIPES;
-export interface RaftBuildTarget { kind: RaftBuildKind; gx: number; gz: number; side: 0 | 1 }
+export type RaftBuildKind = keyof typeof RAFT_BUILD_RECIPES | 'place';
+export type RaftBuildRotation = BlockData['rotation'];
+export interface RaftBuildTarget { kind: RaftBuildKind; gx: number; gz: number; rotation: RaftBuildRotation; gy?: number }
+export interface RaftBuildPlan { blockId: string; gy: number; item: string; cost: number }
 
 export function pontoonMask(block: BlockData): number {
   return block.pontoons === 1 || block.pontoons === 2 || block.pontoons === 3 ? block.pontoons : 0;
 }
 
-export function canBuildRaftPart(raft: ConstructData, target: RaftBuildTarget, player: Vec3): boolean {
-  const { kind, gx, gz, side } = target;
-  if (raft.kind !== 'ship' || !Number.isSafeInteger(gx) || !Number.isSafeInteger(gz)
-    || (side !== 0 && side !== 1) || (kind !== 'deck' && kind !== 'pontoon')) return false;
-  const size = getConstructGridSize(raft);
-  const x = gx * size, z = gz * size;
-  if (Math.hypot(x, z) > raft.radius || Math.abs(player.y - (raft.origin.y + RAFT_DECK_TOP_Y)) > 2) return false;
-  const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
-  if (Math.hypot(raft.origin.x + c * x + s * z - player.x, raft.origin.z - s * x + c * z - player.z) > 4.2) return false;
-  const tile = raft.blocks[`${gx},0,${gz}`];
-  if (kind === 'pontoon') return !!tile && isRaftFoundation(tile.typeId) && !(pontoonMask(tile) & (1 << side));
-  if (tile || Object.keys(raft.blocks).length >= GAME_CONFIG.MAX_RAFT_TILES) return false;
-  return [[gx-1,gz],[gx+1,gz],[gx,gz-1],[gx,gz+1]].some(([x,z]) => {
-    const neighbor = raft.blocks[`${x},0,${z}`];
-    return !!neighbor && isRaftFoundation(neighbor.typeId);
-  });
+export function getRaftBlockMaxHp(block: BlockData): number {
+  return getBlockDef(isRaftFoundation(block.typeId) ? 'foundation' : block.typeId)?.maxHp ?? 100;
 }
 
+export function getPlaceableRaftBlock(itemId: string | null | undefined): string | null {
+  const item = itemId ? getItemDef(itemId) : undefined;
+  const block = item?.placeBlockId;
+  return block && !isRaftFoundation(block) && getBlockDef(block) && !getBlockDef(block)?.isCore ? block : null;
+}
+
+export function getRaftBuildPlan(
+  raft: ConstructData, target: RaftBuildTarget, player: Vec3, heldItemId?: string | null,
+  occupants: readonly Vec3[] = [player],
+): RaftBuildPlan | null {
+  const { kind, gx, gz, rotation } = target;
+  if (raft.kind !== 'ship' || !Number.isSafeInteger(gx) || !Number.isSafeInteger(gz)
+    || ![0, 1, 2, 3].includes(rotation) || ![player.x, player.y, player.z].every(Number.isFinite)) return null;
+  const size = getConstructGridSize(raft);
+  const x = gx * size, z = gz * size;
+  if (Math.hypot(x, z) > raft.radius || Math.abs(player.y - (raft.origin.y + RAFT_DECK_TOP_Y)) > 2) return null;
+  const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
+  const worldX = raft.origin.x + c * x + s * z, worldZ = raft.origin.z - s * x + c * z;
+  if (Math.hypot(worldX - player.x, worldZ - player.z) > 4.2) return null;
+  const tile = raft.blocks[`${gx},0,${gz}`];
+  const supported = tile && isRaftFoundation(tile.typeId);
+  const full = () => Object.keys(raft.blocks).length >= GAME_CONFIG.MAX_RAFT_TILES;
+
+  if (kind === 'place') {
+    const blockId = getPlaceableRaftBlock(heldItemId);
+    if (!heldItemId || !blockId || !supported || raft.blocks[`${gx},1,${gz}`] || full()) return null;
+    const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
+    if (occupants.some(p => {
+      if (p.y >= raft.origin.y + top || p.y + GAME_CONFIG.PLAYER_HEIGHT <= raft.origin.y + bottom) return false;
+      const dx = p.x - worldX, dz = p.z - worldZ;
+      const distanceX = Math.max(0, Math.abs(dx * c - dz * s) - width / 2);
+      const distanceZ = Math.max(0, Math.abs(dx * s + dz * c) - width / 2);
+      return Math.hypot(distanceX, distanceZ) < GAME_CONFIG.PLAYER_RADIUS;
+    })) return null;
+    return { blockId, gy: 1, item: heldItemId, cost: 1 };
+  }
+  if (heldItemId !== RAFT_HAMMER_ITEM) return null;
+  if (kind === 'repair') {
+    const gy = target.gy ?? 0;
+    if (!Number.isSafeInteger(gy) || Math.abs(gy) > 2) return null;
+    const block = raft.blocks[`${gx},${gy},${gz}`];
+    const isWood = block && (isRaftFoundation(block.typeId) || block.typeId === 'crate' || block.typeId === 'pillar');
+    return isWood && Number.isFinite(block.hp) && block.hp < getRaftBlockMaxHp(block)
+      ? { blockId: block.typeId, gy, ...RAFT_BUILD_RECIPES.repair } : null;
+  }
+  if (kind === 'upgrade') {
+    if (!supported) return null;
+    const mask = pontoonMask(tile);
+    return mask === 3 ? null : { blockId: tile.typeId, gy: 0,
+      item: RAFT_BUILD_RECIPES.upgrade.item, cost: RAFT_BUILD_RECIPES.upgrade.cost * (mask === 0 ? 2 : 1) };
+  }
+  if (kind !== 'deck' || tile || full()) return null;
+  const adjacent = [[gx-1,gz],[gx+1,gz],[gx,gz-1],[gx,gz+1]].some(([nx,nz]) => {
+    const neighbor = raft.blocks[`${nx},0,${nz}`];
+    return neighbor && isRaftFoundation(neighbor.typeId);
+  });
+  return adjacent ? { blockId: 'foundation', gy: 0, ...RAFT_BUILD_RECIPES.deck } : null;
+}
+
+export interface AimedRaftBlock { block: BlockData; gx: number; gy: number; gz: number }
+
+/** Pick the first solid collision shape, including furniture that sits above the deck. */
+export function getAimedRaftBlock(
+  raft: ConstructData, player: Vec3 & { yaw: number; pitch: number },
+): AimedRaftBlock | null {
+  if (![player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite)) return null;
+  const size = getConstructGridSize(raft), c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
+  const dx = player.x - raft.origin.x, dz = player.z - raft.origin.z;
+  const origin = [dx * c - dz * s, player.y + GAME_CONFIG.PLAYER_EYE_HEIGHT - raft.origin.y, dx * s + dz * c];
+  const h = Math.cos(player.pitch), fx = -Math.sin(player.yaw) * h, fz = -Math.cos(player.yaw) * h;
+  const direction = [fx * c - fz * s, Math.sin(player.pitch), fx * s + fz * c];
+  let distance = 5.5, result: AimedRaftBlock | null = null;
+  for (const [key, block] of Object.entries(raft.blocks)) {
+    const [gx, gy, gz] = key.split(',').map(Number);
+    if (gx === undefined || gy === undefined || gz === undefined || ![gx, gy, gz].every(Number.isSafeInteger)) continue;
+    const {width, bottom, top} = getRaftBlockDimensions(block.typeId, size);
+    const y = getRaftBlockGridOffsetY(gy, size, block);
+    const half = width / 2;
+    const low = [gx * size - half, y + bottom, gz * size - half];
+    const high = [gx * size + half, y + top, gz * size + half];
+    let enter = 0, leave = distance;
+    for (let axis = 0; axis < 3; axis++) {
+      const o = origin[axis]!, d = direction[axis]!, min = low[axis]!, max = high[axis]!;
+      if (Math.abs(d) < 1e-8) {
+        if (o < min || o > max) { leave = -1; break; }
+      } else {
+        const a = (min - o) / d, b = (max - o) / d;
+        enter = Math.max(enter, Math.min(a, b));
+        leave = Math.min(leave, Math.max(a, b));
+      }
+    }
+    if (enter <= leave && enter < distance) {
+      distance = enter;
+      result = { block, gx, gy, gz };
+    }
+  }
+  return result;
+}
+
+/** Geometric aim stays available when the action fails, for the invalid silhouette. */
 export function getAimedRaftBuildTarget(
   raft: ConstructData, player: Vec3 & { yaw: number; pitch: number }, kind: RaftBuildKind,
+  rotation: RaftBuildRotation = 0,
 ): RaftBuildTarget | null {
+  if (kind === 'repair' || kind === 'upgrade') {
+    const hit = getAimedRaftBlock(raft, player);
+    if (hit) return { kind, gx: hit.gx, gy: kind === 'repair' ? hit.gy : 0, gz: hit.gz, rotation };
+  }
   const down = -Math.sin(player.pitch);
   if (down < .16) return null;
   const distance = (player.y + GAME_CONFIG.PLAYER_EYE_HEIGHT - raft.origin.y - RAFT_DECK_TOP_Y) / down;
-  if (distance <= 0 || distance > 5.5) return null;
+  if (!Number.isFinite(distance) || distance <= 0 || distance > 5.5) return null;
   const flat = Math.cos(player.pitch) * distance;
   const relX = player.x - Math.sin(player.yaw) * flat - raft.origin.x;
   const relZ = player.z - Math.cos(player.yaw) * flat - raft.origin.z;
   const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
   const size = getConstructGridSize(raft);
-  const x = (relX * c - relZ * s) / size;
-  const gx = Math.floor(x + .5);
+  const gx = Math.floor((relX * c - relZ * s) / size + .5);
   const gz = Math.floor((relX * s + relZ * c) / size + .5);
-  const target: RaftBuildTarget = { kind, gx, gz, side: x < gx ? 0 : 1 };
-  return canBuildRaftPart(raft, target, player) ? target : null;
+  return Number.isFinite(gx) && Number.isFinite(gz) ? { kind, gx, gz, rotation } : null;
 }

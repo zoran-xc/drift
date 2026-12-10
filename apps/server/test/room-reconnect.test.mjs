@@ -76,9 +76,14 @@ test('same-room host/guest recovery requires the same account, preserves state, 
   host.onMessage(ServerMessage.RAFT_CONSTRUCT, () => {});
   host.onMessage(ServerMessage.INVENTORY_SYNC, inventory => { bag = inventory.slots; });
   host.onMessage(ServerMessage.SNAPSHOT_SYNC, current => { savedRaft = current.snapshot.constructs[0]; });
-  host.send(ClientMessage.SELECT_HOTBAR, { slot: 1 });
-  host.send(ClientMessage.BUILD_RAFT_PART, { kind:'pontoon',gx:0,gz:0,side:0 });
-  host.send(ClientMessage.BUILD_RAFT_PART, { kind:'pontoon',gx:0,gz:0,side:1 });
+  host.send(ClientMessage.CRAFT_RECIPE, { recipeId: 'tool_hammer' });
+  const hammerSlot = await waitFor(() => {
+    const index = bag?.findIndex(item => item?.itemId === 'tool_hammer');
+    return index !== undefined && index >= 0 ? {index} : null;
+  }, 'crafted hammer did not reach the host');
+  host.send(ClientMessage.INVENTORY_MOVE, { fromSlot: hammerSlot.index, toSlot: 3 });
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 3 });
+  host.send(ClientMessage.BUILD_RAFT_PART, { kind:'upgrade',gx:0,gz:0,rotation:0 });
   await waitFor(() => sharedRaft?.blocks['0,0,0'].pontoons === 3 &&
     savedRaft?.blocks['0,0,0'].pontoons === 3 && bag?.[1] === null, 'pontoon state did not reach guest and host snapshot');
   const beforeDip = await waitFor(() => surfaceMotion, 'raft motion did not reach the guest');

@@ -1,3 +1,4 @@
+import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
@@ -289,15 +290,27 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     }
   }, [stepTrigger]);
 
-  useEffect(() => useAppStore.subscribe((state, previous) => {
-    if (state.players === previous.players && state.inventory === previous.inventory &&
-        state.selectedHotbar === previous.selectedHotbar && state.roomConstruct === previous.roomConstruct && state.raftMotion === previous.raftMotion &&
-        state.pointerLocked === previous.pointerLocked && state.focusedDrop === previous.focusedDrop &&
-        state.paused === previous.paused && state.activeModal === previous.activeModal &&
-        state.chatOpen === previous.chatOpen && state.inventoryOpen === previous.inventoryOpen) return;
-    const active = state.inRoom && state.pointerLocked && !state.paused && !state.chatOpen && !state.inventoryOpen && state.activeModal === 'none' && !state.focusedDrop;
-    managerRef.current?.setBuildMarker(active ? getHudRaftBuildTarget(state)?.target ?? null : null);
-  }), []);
+  useEffect(() => {
+    const update = () => {
+      const state = useAppStore.getState();
+      const select = useRaftBuildStore.getState();
+      const active = state.inRoom && state.pointerLocked && !state.paused && !state.chatOpen && !state.inventoryOpen &&
+        state.activeModal === 'none' && !state.focusedDrop && !state.roomRecovery && !select.open;
+      managerRef.current?.setBuildPreview(active ? getHudRaftBuildTarget(state, select.mode, select.rotation) : null);
+    };
+    const app = useAppStore.subscribe((state, previous) => {
+      if (state.players === previous.players && state.inventory === previous.inventory &&
+          state.selectedHotbar === previous.selectedHotbar && state.roomConstruct === previous.roomConstruct &&
+          state.raftMotion === previous.raftMotion && state.pointerLocked === previous.pointerLocked &&
+          state.focusedDrop === previous.focusedDrop && state.inRoom === previous.inRoom && state.roomRecovery === previous.roomRecovery &&
+          state.paused === previous.paused && state.activeModal === previous.activeModal &&
+          state.chatOpen === previous.chatOpen && state.inventoryOpen === previous.inventoryOpen) return;
+      update();
+    });
+    const build = useRaftBuildStore.subscribe(update);
+    update();
+    return () => { app(); build(); };
+  }, []);
 
   // 同步当前木筏结构
   useEffect(() => {

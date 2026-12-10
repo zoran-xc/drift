@@ -84,7 +84,6 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
   inventory[0] = { itemId: 'plank', count: 6 };
   inventory[1] = { itemId: 'plastic', count: 4 };
   inventory[2] = { itemId: 'palm_leaf', count: 4 };
-  inventory[3] = { itemId: 'foundation_block', count: 2 };
 
   return {
     userId,

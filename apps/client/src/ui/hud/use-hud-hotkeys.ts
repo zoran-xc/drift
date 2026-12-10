@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { GAME_CONFIG, HOTBAR_ACTIONS } from '@drift/shared';
-import { sendInventoryDrop, sendPickupDrop, sendRaftBuild, sendSelectHotbar } from '../../net/room-client.js';
+import { sendInventoryDrop, sendPickupDrop, sendSelectHotbar } from '../../net/room-client.js';
 import { useAppStore } from '../../stores/app-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
-import { getHudRaftBuildTarget } from './raft-build-target.js';
 import { getHotbarWheelStep } from './hotbar-wheel.js';
 
 /**
@@ -30,8 +29,8 @@ export function useHudHotkeys(): void {
       if (event.code === keyBindings.toggleCrafting) {
         event.preventDefault();
         if (event.repeat) return;
-        if (document.pointerLockElement) document.exitPointerLock();
         s.setCraftingOpen(!s.craftingOpen);
+        if (document.pointerLockElement) document.exitPointerLock();
         return;
       }
 
@@ -39,28 +38,22 @@ export function useHudHotkeys(): void {
         event.preventDefault();
         if (event.repeat) return;
         const next = !s.inventoryOpen;
-        if (next && document.pointerLockElement) document.exitPointerLock();
         s.setInventoryOpen(next);
+        if (next && document.pointerLockElement) document.exitPointerLock();
         return;
       }
       if (s.inventoryOpen) return;
 
       if (event.code === 'Enter') {
         event.preventDefault();
-        if (document.pointerLockElement) document.exitPointerLock();
         s.setChatOpen(true);
+        if (document.pointerLockElement) document.exitPointerLock();
         return;
       }
       if (event.code === keyBindings.interact) {
         if (s.focusedDrop) {
           event.preventDefault();
           sendPickupDrop(s.focusedDrop.id);
-        } else if (s.pointerLocked && !event.repeat) {
-          const build = getHudRaftBuildTarget(s);
-          if (build?.ready) {
-            event.preventDefault();
-            sendRaftBuild(build.target);
-          }
         }
         return;
       }

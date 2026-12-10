@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RaftBuildPreviewModel } from './raft-build-preview.js';
 import {
   createStarterShipConstruct,
   DEFAULT_USER_SETTINGS,
@@ -20,7 +21,6 @@ import {
   type SeaState,
   type PlayerMovePayload,
   type RoomClockState,
-  type RaftBuildTarget,
   type RaftMotion,
   type UserSettings,
   type WorldDropData,
@@ -548,8 +548,8 @@ export class DriftSceneManager {
     this.raftRenderer.setMotion(this.mode === 'room' ? next : null);
   }
 
-  public setBuildMarker(target: RaftBuildTarget | null): void {
-    this.raftRenderer.setBuildMarker(this.mode === 'room' ? target : null);
+  public setBuildPreview(target: RaftBuildPreviewModel | null): void {
+    this.raftRenderer.setBuildPreview(this.mode === 'room' ? target : null);
   }
 
   public setConstruct(construct: ConstructData | null): void {
@@ -720,7 +720,7 @@ export class DriftSceneManager {
     if (this.mode === 'menu' || this.mode === 'studio') {
       this.lastRaftMotion = null;
       this.raftRenderer.setMotion(null);
-      this.raftRenderer.setBuildMarker(null);
+      this.raftRenderer.setBuildPreview(null);
       this.controller.setInputEnabled(false);
       this.controller.exitPointerLock();
       this.underwater = false;
