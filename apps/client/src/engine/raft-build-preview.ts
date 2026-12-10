@@ -3,7 +3,7 @@ import { GAME_CONFIG, getRaftBlockDimensions, isRaftFoundation, PONTOON_CENTER_Y
 
 export type RaftBuildPreviewModel = {
   target: RaftBuildTarget;
-  ready: boolean;
+  reason: 'position' | 'materials' | null;
   blockId: string;
   gy: number;
   blockRotation: 0 | 1 | 2 | 3;
@@ -17,8 +17,8 @@ export class RaftBuildPreview {
   private readonly box = new THREE.BoxGeometry(1, 1, 1);
   private readonly float = new THREE.CylinderGeometry(PONTOON_RADIUS, PONTOON_RADIUS, .85, 20);
   private readonly color = new THREE.MeshBasicMaterial({
-    transparent: true, opacity: .64, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    // A placement guide is an overlay, not an object the opaque water surface can hide.
+    transparent: true, opacity: .64, depthTest: false, depthWrite: false,
   });
   private readonly block = new THREE.Mesh(this.box, this.color);
 
@@ -49,12 +49,12 @@ export class RaftBuildPreview {
   }
 
   public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0): void {
-    this.group.visible = Boolean(next);
-    if (!next) return;
-    const { target, blockId, ready, blockRotation } = next;
+    this.group.visible = !!next && next.reason !== 'position';
+    if (!next || next.reason === 'position') return;
+    const { target, blockId, reason, blockRotation } = next;
     this.group.position.set(target.gx * size, offsetY + .008, target.gz * size);
     this.group.rotation.y = blockRotation * Math.PI / 2;
-    this.color.color.setHex(ready ? 0x57d68e : 0xf4615e);
+    this.color.color.setHex(reason === 'materials' ? 0xf4615e : 0x57d68e);
     this.deck.visible = isRaftFoundation(blockId);
     this.block.visible = !this.deck.visible;
     this.pontoons.visible = target.kind === 'upgrade';

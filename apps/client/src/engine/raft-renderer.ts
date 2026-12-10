@@ -386,6 +386,8 @@ export class RaftRenderer {
     }
   }
 
+  public get buildPreviewOverlay(): THREE.Group { return this.buildPreview.group; }
+
   public setBuildPreview(target: RaftBuildPreviewModel | null): void {
     if (!target) { this.buildPreview.sync(null, this.gridSize); return; }
     const block = this.currentConstruct?.blocks[`${target.target.gx},${target.gy},${target.target.gz}`];

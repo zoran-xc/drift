@@ -293,7 +293,7 @@ export class DriftSceneManager {
     this.contactEffects = new OceanContactEffects(this.quality);
     this.scene.add(this.contactEffects.group, this.weatherEffects.rain, this.weatherEffects.impacts.mesh);
     this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry,
-      this.weatherEffects.rain, this.weatherEffects.impacts.mesh];
+      this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.raftRenderer.buildPreviewOverlay];
     this.weatherEffects.addCloudShadowsTo(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
     this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
