@@ -59,6 +59,9 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sun = normalize(uSunDirection);
     vec3 moon = normalize(uMoonDirection);
     float elev = max(dir.y, 0.0);
+    vec2 cloudProjection = dir.xz * (.34 / (elev + .085));
+    // Derivatives must run before the sky/horizon branches diverge.
+    float cloudMip = cloudPixelMip(cloudProjection);
     float warmBand = (1.0 - smoothstep(0.015, 0.32, abs(sun.y + 0.045)));
     float sunAlign = max(dot(sun, dir), 0.0);
     float moonAlign = max(dot(moon, dir), 0.0);
@@ -100,10 +103,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     // Composite from farther to nearer. Cloud transmittance also obscures the stars.
     if (uCloudCover > .018 && dir.y > .008) {
       if (uCloudLayers > .025) {
-        vec4 cirrus = upperClouds(dir);
+        vec4 cirrus = upperClouds(dir, cloudMip);
         sky = mix(sky, cirrus.rgb, cirrus.a);
       }
-      vec4 marine = lowClouds(dir, sun, moon, sunColor, sunAlign, warmBand);
+      vec4 marine = lowClouds(dir, cloudProjection, cloudMip, sun, moon, sunColor, sunAlign, warmBand);
       sky = mix(sky, marine.rgb, marine.a);
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
       sky = mix(sky, mix(horizon,zenith,.49), closing * .24);

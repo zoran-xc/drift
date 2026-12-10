@@ -1,6 +1,18 @@
 import * as THREE from 'three';
 
-// One small tile shared by the cloud lighting, cirrus and quiet night-sky dust.
+function makeCloudTexture(bytes: Uint8Array<ArrayBuffer>, size: number): THREE.Data3DTexture {
+  const texture = new THREE.Data3DTexture(bytes, size, size, size);
+  texture.name = 'drift-cloud-spectral-noise';
+  texture.format = THREE.RGFormat;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** One RG volume with hardware-filtered mips; fine volume rays sample level zero. */
 export function createCloudNoise(): THREE.Data3DTexture {
   const size = 40;
   const octaves = [5, 11, 21].map((cells, index) => {
@@ -43,14 +55,5 @@ export function createCloudNoise(): THREE.Data3DTexture {
     }
   }
 
-  const texture = new THREE.Data3DTexture(bytes, size, size, size);
-  texture.name = 'drift-cloud-spectral-noise';
-  texture.format = THREE.RGFormat;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.wrapR = THREE.RepeatWrapping;
-  texture.needsUpdate = true;
-  return texture;
+  return makeCloudTexture(bytes, size);
 }
