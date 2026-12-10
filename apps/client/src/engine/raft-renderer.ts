@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
-  GAME_CONFIG,
   getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
   getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
+  pontoonMask,
   RAFT_DECK_TOP_Y,
   type BlockData,
   type ConstructData,
@@ -16,24 +16,16 @@ import {
 import { getPixelTexturePack } from './pixel-textures.js';
 import { RaftBuildPreview, type RaftBuildPreviewModel } from './raft-build-preview.js';
 import { RaftPontoons } from './raft-pontoons.js';
+import { BEAM_Y, BEAM_Z_OFFSETS, hashDeckGrid, makeDeckBeam, makeDeckPlank, makeDeckRope,
+  MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 
 export { RAFT_DECK_TOP_Y };
 
-const MODEL_TILE = GAME_CONFIG.LEGACY_BLOCK_SIZE;
 const MAX_TILE_CAPACITY = 256;
-const PLANKS_PER_TILE = 4;
-const BEAMS_PER_TILE = 2;
-const ROPES_PER_TILE = 4;
-
-const PLANK_X_OFFSETS: readonly number[] = [-0.54, -0.18, 0.18, 0.54];
-const BEAM_Z_OFFSETS: readonly number[] = [-0.46, 0.46];
-const ROPE_CORNERS: readonly [number, number][] = [
-  [-0.54, -0.46],
-  [0.54, -0.46],
-  [-0.54, 0.46],
-  [0.54, 0.46],
-];
+const PLANKS_PER_TILE = PLANK_X_OFFSETS.length;
+const BEAMS_PER_TILE = BEAM_Z_OFFSETS.length;
+const ROPES_PER_TILE = ROPE_CORNERS.length;
 
 // 保留清晰像素木纹对比度的轻微明度抖动
 const PLANK_TINT_PALETTE: readonly number[] = [0xffffff, 0xf5eee7, 0xeadfd4];
@@ -53,11 +45,6 @@ function parseGridKey(key: string): [number, number, number] | null {
   const gz = Number(parts[2]);
   if (!Number.isFinite(gx) || !Number.isFinite(gy) || !Number.isFinite(gz)) return null;
   return [gx, gy, gz];
-}
-
-function hashGrid(gx: number, gy: number, gz: number, salt: number): number {
-  const n = Math.sin(gx * 127.1 + gy * 311.7 + gz * 74.7 + salt * 19.19) * 43758.5453;
-  return n - Math.floor(n);
 }
 
 function createWoodInstancedMesh(
@@ -87,13 +74,13 @@ export class RaftRenderer {
   public readonly group = new THREE.Group();
   public readonly playerMountGroup = new THREE.Group();
 
-  private readonly plankGeometry = new THREE.BoxGeometry(0.32, 0.125, MODEL_TILE - 0.04);
+  private readonly plankGeometry = makeDeckPlank();
   private readonly plankMesh: THREE.InstancedMesh;
 
-  private readonly beamGeometry = new THREE.BoxGeometry(MODEL_TILE - 0.06, 0.085, 0.15);
+  private readonly beamGeometry = makeDeckBeam();
   private readonly beamMesh: THREE.InstancedMesh;
 
-  private readonly ropeGeometry = new THREE.BoxGeometry(0.145, 0.165, 0.18);
+  private readonly ropeGeometry = makeDeckRope();
   private readonly ropeMaterial: THREE.MeshStandardMaterial;
   private readonly ropeMesh: THREE.InstancedMesh;
 
@@ -109,6 +96,10 @@ export class RaftRenderer {
   private readonly dummy = new THREE.Object3D();
   private readonly tilePivot = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
+  private readonly solidBounds: THREE.Box3[] = [];
+  private readonly cameraRay = new THREE.Ray();
+  private readonly occlusionHit = new THREE.Vector3();
+  private readonly localCamera = new THREE.Vector3();
 
   private readonly floorTiles: LocalTilePosition[] = [];
   private readonly boundsCenter = new THREE.Vector3(MODEL_TILE * 0.5, 0, MODEL_TILE * 0.5);
@@ -183,6 +174,7 @@ export class RaftRenderer {
     this.constructYaw = construct.yaw;
 
     this.floorTiles.length = 0;
+    this.solidBounds.length = 0;
     this.waterline = [];
     const foundations = new Set<string>();
     for (const [key, block] of Object.entries(construct.blocks)) {
@@ -208,6 +200,12 @@ export class RaftRenderer {
       const localX = gx * this.gridSize;
       const localY = getRaftBlockGridOffsetY(gy, this.gridSize, block);
       const localZ = gz * this.gridSize;
+      const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
+      const half = width * .5;
+      this.solidBounds.push(new THREE.Box3(
+        new THREE.Vector3(localX - half, localY + bottom, localZ - half),
+        new THREE.Vector3(localX + half, localY + top, localZ + half),
+      ));
 
       minX = Math.min(minX, localX - this.gridSize * 0.5);
       maxX = Math.max(maxX, localX + this.gridSize * 0.5);
@@ -268,14 +266,7 @@ export class RaftRenderer {
 
     for (let p = 0; p < PLANKS_PER_TILE; p += 1) {
       const idx = tileIndex * PLANKS_PER_TILE + p;
-      const offsetX = PLANK_X_OFFSETS[p] ?? 0;
-      const jitterLen = 0.96 + hashGrid(gx, gy, gz, p + 1) * 0.07;
-      const jitterY = (hashGrid(gx, gy, gz, p + 11) - 0.5) * 0.012;
-      const jitterPitch = (hashGrid(gx, gy, gz, p + 23) - 0.5) * 0.016;
-
-      this.dummy.position.set(offsetX, 0.045 + jitterY, 0);
-      this.dummy.rotation.set(jitterPitch, 0, 0);
-      this.dummy.scale.set(1, 1, jitterLen);
+      setDeckPlankPose(this.dummy, gx, gy, gz, p);
       this.dummy.updateMatrix();
       this.dummy.matrix.premultiply(this.tilePivot.matrix);
       this.plankMesh.setMatrixAt(idx, this.dummy.matrix);
@@ -284,7 +275,7 @@ export class RaftRenderer {
         return exposed(axis, sign);
       });
 
-      const paletteIdx = Math.floor(hashGrid(gx, gy, gz, p + 37) * PLANK_TINT_PALETTE.length);
+      const paletteIdx = Math.floor(hashDeckGrid(gx, gy, gz, p + 37) * PLANK_TINT_PALETTE.length);
       this.plankMesh.setColorAt(
         idx,
         this.tmpColor.setHex(PLANK_TINT_PALETTE[paletteIdx % PLANK_TINT_PALETTE.length] ?? 0xffffff),
@@ -293,7 +284,7 @@ export class RaftRenderer {
 
     for (let b = 0; b < BEAMS_PER_TILE; b += 1) {
       const idx = tileIndex * BEAMS_PER_TILE + b;
-      this.dummy.position.set(0, -0.04, BEAM_Z_OFFSETS[b] ?? 0);
+      this.dummy.position.set(0, BEAM_Y, BEAM_Z_OFFSETS[b] ?? 0);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
@@ -312,7 +303,7 @@ export class RaftRenderer {
     for (let r = 0; r < ROPES_PER_TILE; r += 1) {
       const idx = tileIndex * ROPES_PER_TILE + r;
       const corner = ROPE_CORNERS[r] ?? [0, 0];
-      this.dummy.position.set(corner[0], 0.015, corner[1]);
+      this.dummy.position.set(corner[0], ROPE_Y, corner[1]);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
@@ -392,7 +383,31 @@ export class RaftRenderer {
     if (!target) { this.buildPreview.sync(null, this.gridSize); return; }
     const block = this.currentConstruct?.blocks[`${target.target.gx},${target.gy},${target.target.gz}`];
     const y = block && target.target.kind !== 'place' ? getRaftBlockGridOffsetY(target.gy, this.gridSize, block) : 0;
-    this.buildPreview.sync(target, this.gridSize, y);
+    const missing = target.target.kind === 'upgrade' && block ? 3 & ~pontoonMask(block) : 0;
+    if (missing) this.buildPreview.setPontoonModel(this.pontoons.modelMeshes);
+    this.buildPreview.sync(target, this.gridSize, y, missing);
+  }
+
+  public updateBuildPreviewOcclusion(cameraWorldPosition: THREE.Vector3): void {
+    if (!this.buildPreview.hasPontoonGuide) return;
+    this.buildPreview.setPontoonModel(this.pontoons.modelMeshes);
+    this.group.worldToLocal(this.localCamera.copy(cameraWorldPosition));
+    const pivot = this.buildPreview.group.position;
+    this.buildPreview.setPontoonOcclusion(center => {
+      const { direction, origin } = this.cameraRay;
+      direction.copy(center).add(pivot).sub(this.localCamera);
+      const distance = direction.length();
+      if (distance <= 0) return 0;
+      direction.divideScalar(distance);
+      origin.copy(this.localCamera);
+      let layers = 0;
+      for (const bounds of this.solidBounds) {
+        // Existing solids, unlike the water plane, reduce the ghost one layer at a time.
+        if (this.cameraRay.intersectBox(bounds, this.occlusionHit)
+            && origin.distanceToSquared(this.occlusionHit) < distance * distance && ++layers === 3) break;
+      }
+      return layers;
+    });
   }
 
   public setRiderCount(count: number): void {

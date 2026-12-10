@@ -46,3 +46,73 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   assert.equal(sync().reason, 'position');
   assert.equal(preview.group.visible, false);
 });
+
+test('rotated preview matches every actual deck piece across grid and wave transforms; upgrades only show missing GLB parts', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { RaftRenderer } = await vite.ssrLoadModule('/src/engine/raft-renderer.ts');
+  const { Matrix4, Vector3, BoxGeometry, MeshBasicMaterial, InstancedMesh } = await import('three');
+  const { RaftBuildPreview } = await vite.ssrLoadModule('/src/engine/raft-build-preview.ts');
+  const previousDocument = globalThis.document;
+  const context = { fillRect() {}, clearRect() {} };
+  globalThis.document = { createElement() { return { width: 0, height: 0, getContext() { return context; } }; } };
+  t.after(() => { globalThis.document = previousDocument; });
+  const renderer = new RaftRenderer();
+  t.after(() => renderer.dispose());
+  const ship = createInitialWorldSnapshot({ name: 'Alignment' }).constructs[0];
+  ship.kind = 'base'; // Avoid asset loading in this matrix-only test, actual pontoon pose is tested separately below.
+  ship.origin = { x: 4, y: .75, z: -2 };
+  ship.yaw = .48;
+  const target = { target: { kind: 'deck', gx: 3, gz: 2, rotation: 3 }, reason: null,
+    blockId: 'foundation', gy: 0, blockRotation: 3 };
+  ship.blocks = { '3,0,2': { typeId: 'foundation', rotation: 3, hp: 100 } };
+  const matrix = new Matrix4();
+  const normalizedBounds = (obj) => obj.geometry.attributes.position.array;
+  for (const gridSize of [1, 1.5]) {
+    ship.gridSize = gridSize;
+    renderer.setConstruct(ship);
+    renderer.setBuildPreview(target);
+    renderer.update(1.48);
+    renderer.group.updateMatrixWorld(true);
+    const deck = renderer.buildPreviewOverlay.getObjectByName('deck');
+    const [beam, plank, rope] = renderer.group.children.filter(child => child.isInstancedMesh);
+    const groups = [[plank, 4], [beam, 2], [rope, 4]];
+    let ghost = 0;
+    for (const [mounted, count] of groups) for (let i = 0; i < count; i++) {
+      const piece = deck.children[ghost++];
+      mounted.getMatrixAt(i, matrix);
+      matrix.premultiply(mounted.matrixWorld);
+      assert.deepEqual(normalizedBounds(piece), normalizedBounds(mounted));
+      assert.ok(matrix.elements.every((entry, n) => Math.abs(piece.matrixWorld.elements[n] - entry) < 1e-6));
+    }
+  }
+
+  const geometry = new BoxGeometry(.8, .4, .4);
+  const material = new MeshBasicMaterial();
+  t.after(() => { geometry.dispose(); material.dispose(); });
+  const model = new InstancedMesh(geometry, material, 2);
+  t.after(() => model.dispose());
+  const preview = new RaftBuildPreview();
+  t.after(() => preview.dispose());
+  preview.setPontoonModel([model]);
+  preview.sync({ ...target, target: { ...target.target, kind: 'upgrade' } }, 1, 0, 2);
+  const deck = preview.group.getObjectByName('deck');
+  const left = preview.group.getObjectByName('left-pontoon');
+  const right = preview.group.getObjectByName('right-pontoon');
+  assert.equal(deck.visible, false, 'upgrade does not show the already built deck');
+  assert.equal(left.visible, false, 'already present pontoon is not overlaid');
+  assert.equal(right.visible, true);
+  assert.equal(right.children[0].geometry, geometry, 'preview reuses installed pontoon geometry');
+  assert.deepEqual(right.position.toArray(), [.25, -.29, 0]);
+  assert.equal(right.rotation.y, Math.PI / 2);
+  for (const [layers, opacity] of [[0, .64], [1, .32], [2, .13], [3, 0]]) {
+    preview.setPontoonOcclusion((center) => { assert.ok(center.equals(new Vector3(.25, -.29, 0))); return layers; });
+    assert.equal(right.children[0].material.opacity, opacity);
+    assert.equal(right.visible, opacity > 0);
+    assert.equal(left.visible, false);
+  }
+});

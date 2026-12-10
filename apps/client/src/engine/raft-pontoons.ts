@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { GAME_CONFIG, getConstructGridSize, isRaftFoundation, pontoonMask, PONTOON_CENTER_Y, type ConstructData } from '@drift/shared';
 import url from '../assets/raft-pontoon.glb?url';
 
+export function setPontoonPose(model: THREE.Object3D, size: number, gx: number, gz: number, side: number): void {
+  model.rotation.y = Math.PI * .5;
+  model.scale.set(.88, .79, .79);
+  model.position.set((gx + (side === 0 ? -.25 : .25)) * size, PONTOON_CENTER_Y, gz * size);
+}
+
 export class RaftPontoons {
   private readonly layer = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
@@ -14,7 +20,7 @@ export class RaftPontoons {
     this.construct = construct;
     if (this.disposed) return;
     if (this.meshes.length > 0) { this.place(); return; }
-    if (this.loading || construct.kind !== 'ship' || !Object.values(construct.blocks).some(b => b && pontoonMask(b))) return;
+    if (this.loading || construct.kind !== 'ship') return;
     this.loading = true;
     void Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
@@ -47,13 +53,13 @@ export class RaftPontoons {
       .finally(() => { this.loading = false; });
   }
 
+  public get modelMeshes(): readonly THREE.InstancedMesh[] { return this.meshes; }
+
   private place(): void {
     const raft = this.construct;
     if (!raft) return;
     const size = getConstructGridSize(raft);
     const model = new THREE.Object3D();
-    model.rotation.y = Math.PI * .5;
-    model.scale.set(.88, .79, .79);
     let count = 0;
     if (raft.kind === 'ship') for (const [key, tile] of Object.entries(raft.blocks)) {
       if (!tile || !isRaftFoundation(tile.typeId)) continue;
@@ -61,7 +67,7 @@ export class RaftPontoons {
       if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z) || y !== 0) continue;
       for (const side of [0, 1]) {
         if (!(pontoonMask(tile) & (1 << side)) || count >= GAME_CONFIG.MAX_RAFT_TILES * 2) continue;
-        model.position.set((x + (side === 0 ? -.25 : .25)) * size, PONTOON_CENTER_Y, z * size);
+        setPontoonPose(model, size, x, z, side);
         model.updateMatrix();
         for (const mesh of this.meshes) mesh.setMatrixAt(count, model.matrix);
         count += 1;

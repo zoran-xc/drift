@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { GAME_CONFIG, getRaftBlockDimensions, isRaftFoundation, PONTOON_CENTER_Y, PONTOON_RADIUS, type RaftBuildTarget } from '@drift/shared';
+import { getRaftBlockDimensions, isRaftFoundation, type RaftBuildTarget } from '@drift/shared';
+import { BEAM_Y, BEAM_Z_OFFSETS, makeDeckBeam, makeDeckPlank, makeDeckRope,
+  MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
+import { setPontoonPose } from './raft-pontoons.js';
 
 export type RaftBuildPreviewModel = {
   target: RaftBuildTarget;
@@ -9,64 +12,109 @@ export type RaftBuildPreviewModel = {
   blockRotation: 0 | 1 | 2 | 3;
 };
 
+const OPACITY_BY_LAYERS = [.64, .32, .13, 0] as const;
+const GREEN = 0x57d68e;
+const RED = 0xf4615e;
+
+function guideMaterial() {
+  // Water must not erase the guide; pontoon opacity is resolved against solid raft cells instead.
+  return new THREE.MeshBasicMaterial({ transparent: true, opacity: OPACITY_BY_LAYERS[0], depthTest: false, depthWrite: false });
+}
+
 /** A colored 3D silhouette in the raft's local space, never a collision body. */
 export class RaftBuildPreview {
   public readonly group = new THREE.Group();
   private readonly deck = new THREE.Group();
   private readonly pontoons = new THREE.Group();
+  private readonly floats = [new THREE.Group(), new THREE.Group()];
+  private readonly floatMaterials = [guideMaterial(), guideMaterial()];
   private readonly box = new THREE.BoxGeometry(1, 1, 1);
-  private readonly float = new THREE.CylinderGeometry(PONTOON_RADIUS, PONTOON_RADIUS, .85, 20);
-  private readonly color = new THREE.MeshBasicMaterial({
-    // A placement guide is an overlay, not an object the opaque water surface can hide.
-    transparent: true, opacity: .64, depthTest: false, depthWrite: false,
-  });
+  private readonly plank = makeDeckPlank();
+  private readonly beam = makeDeckBeam();
+  private readonly rope = makeDeckRope();
+  private readonly color = guideMaterial();
   private readonly block = new THREE.Mesh(this.box, this.color);
+  private pontoonParts = 0;
+  private missingPontoons = 0;
 
   public constructor() {
     this.group.name = 'raft-build-silhouette';
+    this.deck.name = 'deck';
+    this.pontoons.name = 'missing-pontoons';
     this.group.visible = false;
-    const tile = GAME_CONFIG.LEGACY_BLOCK_SIZE;
-    for (const x of [-.54, -.18, .18, .54]) {
-      this.piece(this.deck, this.box, [.32, .127, tile - .04], [x, .046, 0]);
-    }
-    for (const z of [-.46, .46]) {
-      this.piece(this.deck, this.box, [tile - .06, .088, .15], [0, -.041, z]);
-    }
-    for (const x of [-.25, .25]) {
-      this.piece(this.pontoons, this.float, [1, 1, 1], [x, PONTOON_CENTER_Y, 0]).rotation.x = Math.PI / 2;
+    for (const x of PLANK_X_OFFSETS) this.piece(this.deck, this.plank, x, 0, 0);
+    for (const z of BEAM_Z_OFFSETS) this.piece(this.deck, this.beam, 0, BEAM_Y, z);
+    for (const [x, z] of ROPE_CORNERS) this.piece(this.deck, this.rope, x, ROPE_Y, z);
+    for (const [side, group] of this.floats.entries()) {
+      group.name = side === 0 ? 'left-pontoon' : 'right-pontoon';
+      this.pontoons.add(group);
     }
     this.block.renderOrder = 8;
     this.group.add(this.deck, this.pontoons, this.block);
   }
 
-  private piece(parent: THREE.Group, geometry: THREE.BufferGeometry, scale: [number, number, number], position: [number, number, number]) {
-    const mesh = new THREE.Mesh(geometry, this.color);
-    mesh.renderOrder = 8;
-    mesh.scale.set(...scale);
-    mesh.position.set(...position);
-    parent.add(mesh);
-    return mesh;
-  }
-
-  public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0): void {
-    this.group.visible = !!next && next.reason !== 'position';
-    if (!next || next.reason === 'position') return;
-    const { target, blockId, reason, blockRotation } = next;
-    this.group.position.set(target.gx * size, offsetY + .008, target.gz * size);
-    this.group.rotation.y = blockRotation * Math.PI / 2;
-    this.color.color.setHex(reason === 'materials' ? 0xf4615e : 0x57d68e);
-    this.deck.visible = isRaftFoundation(blockId);
-    this.block.visible = !this.deck.visible;
-    this.pontoons.visible = target.kind === 'upgrade';
-    this.pontoons.rotation.y = -this.group.rotation.y;
-    this.pontoons.scale.x = size;
-    this.deck.scale.set(size / GAME_CONFIG.LEGACY_BLOCK_SIZE, 1, size / GAME_CONFIG.LEGACY_BLOCK_SIZE);
-    if (this.block.visible) {
-      const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
-      this.block.position.y = (top + bottom) * .5;
-      this.block.scale.set(width * 1.01, (top - bottom) * 1.01, width * 1.01);
+  public setPontoonModel(parts: readonly THREE.InstancedMesh[]): void {
+    if (parts.length === this.pontoonParts) return;
+    this.pontoonParts = parts.length;
+    for (const [side, group] of this.floats.entries()) {
+      group.clear();
+      for (const part of parts) this.piece(group, part.geometry, 0, 0, 0, this.floatMaterials[side]);
     }
   }
 
-  public dispose(): void { this.box.dispose(); this.float.dispose(); this.color.dispose(); }
+  private piece(parent: THREE.Group, geometry: THREE.BufferGeometry, x: number, y: number, z: number, material = this.color) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.renderOrder = 8;
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+  }
+
+  public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0, missingPontoons = 0): void {
+    this.group.visible = !!next && next.reason !== 'position';
+    if (!next || next.reason === 'position') return;
+    const { target, blockId, reason, blockRotation } = next;
+    const upgrade = target.kind === 'upgrade';
+    this.group.position.set(target.gx * size, offsetY, target.gz * size);
+    this.group.rotation.y = upgrade ? 0 : blockRotation * Math.PI / 2;
+    const color = reason === 'materials' ? RED : GREEN;
+    this.color.color.setHex(color);
+    this.deck.visible = !upgrade && isRaftFoundation(blockId);
+    this.block.visible = !upgrade && !this.deck.visible;
+    this.pontoons.visible = upgrade && missingPontoons !== 0;
+    this.missingPontoons = upgrade ? missingPontoons : 0;
+    if (this.deck.visible) {
+      this.deck.scale.set(size / MODEL_TILE, 1, size / MODEL_TILE);
+      for (let i = 0; i < PLANK_X_OFFSETS.length; i++) {
+        setDeckPlankPose(this.deck.children[i]!, target.gx, next.gy, target.gz, i);
+      }
+    }
+    if (this.pontoons.visible) for (const [side, group] of this.floats.entries()) {
+      setPontoonPose(group, size, 0, 0, side);
+      this.floatMaterials[side]!.color.setHex(color);
+      group.visible = !!(missingPontoons & (1 << side));
+    }
+    if (this.block.visible) {
+      const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
+      this.block.position.y = (top + bottom) * .5;
+      this.block.scale.set(width, top - bottom, width);
+    }
+  }
+
+  public get hasPontoonGuide(): boolean { return this.group.visible && this.pontoons.visible; }
+
+  public setPontoonOcclusion(countLayers: (localCenter: THREE.Vector3) => number): void {
+    if (!this.hasPontoonGuide) return;
+    for (const [side, group] of this.floats.entries()) {
+      if (!(this.missingPontoons & (1 << side))) continue;
+      const opacity = OPACITY_BY_LAYERS[Math.min(3, countLayers(group.position))] ?? 0;
+      group.visible = opacity > 0;
+      this.floatMaterials[side]!.opacity = opacity;
+    }
+  }
+
+  public dispose(): void {
+    for (const geometry of [this.box, this.plank, this.beam, this.rope]) geometry.dispose();
+    this.color.dispose();
+    for (const material of this.floatMaterials) material.dispose();
+  }
 }

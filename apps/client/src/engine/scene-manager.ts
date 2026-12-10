@@ -855,6 +855,7 @@ export class DriftSceneManager {
       } else {
         this.updateAtmosphere(0, worldTimeMs);
       }
+      this.raftRenderer.updateBuildPreviewOcclusion(this.camera.position);
       const surface = this.oceanExperiment;
       const shadow = this.renderer.shadowMap;
       const previousAutoUpdate = shadow.autoUpdate;
