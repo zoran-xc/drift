@@ -14,7 +14,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
   });
   t.after(() => vite.close());
   const { createSalvageItemModel, isSalvageItem } = await vite.ssrLoadModule('/src/engine/salvage-item-models.ts');
-  const { createFlotsamModel } = await vite.ssrLoadModule('/src/engine/flotsam-models.ts');
+  const { createFlotsamModel, createPlantFiberModel } = await vite.ssrLoadModule('/src/engine/flotsam-models.ts');
   const { FlotsamAmbience } = await vite.ssrLoadModule('/src/engine/flotsam-ambience.ts');
   const { getItemPixelCanvas } = await vite.ssrLoadModule('/src/assets/pixel-sprites.ts');
   const previous = globalThis.document;
@@ -55,7 +55,12 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     const box = new THREE.Box3().setFromObject(drop.group);
     const size = box.getSize(new THREE.Vector3());
     assert.ok(!box.isEmpty() && size.x > .13 && size.z > .20 && size.y > .01);
-    if (itemId !== 'plastic') assert.ok(size.y < size.z * .4, 'drop must lie flat');
+    assert.ok(size.y < size.z * .4, 'drop must lie flat');
+    const heldRadius = new THREE.Box3().setFromObject(held.group, true).getBoundingSphere(new THREE.Sphere()).radius;
+    if (itemId === 'plank') {
+      assert.ok(Math.abs(size.z - .70) < .01, 'loose board uses the world scale');
+      assert.ok(heldRadius < .27, 'board stays hand-sized');
+    }
     assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-6);
     assert.ok(Math.abs(drop.halfHeight - size.y / 2) < 1e-6);
     assert.equal(held.group.children.every(mesh => !mesh.castShadow), true);
@@ -71,14 +76,21 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
       assert.equal(floatsInSeawater(getItemWaterBody('tool_hammer')), true);
     }
     if (itemId === 'plastic') {
-      assert.ok(png.pixels.size > 100, 'block fallback occupies a filled solid silhouette');
-      assert.ok([...new Set(png.pixels.values())].length >= 5, 'block fallback has three shaded faces');
+      assert.ok(png.pixels.size > 90, 'disc fallback occupies a filled rounded silhouette');
+      assert.ok([...new Set(png.pixels.values())].length >= 5, 'disc fallback has distinct blue shading');
       const shard = drop.group.children[0];
       assert.ok(shard.geometry.getAttribute('color') && shard.geometry.getAttribute('uv'));
       assert.ok(shard.material.map?.isCanvasTexture);
       assert.ok(shard.material.roughness > .65);
-      assert.ok(size.x > .22 && size.z > .22 && size.y >= .14 && size.y < .17);
-      assert.ok(Math.abs(size.x - size.z) < .018, 'plastic uses a square block footprint');
+      assert.ok(size.x > .38 && size.z > .38 && size.y >= .045 && size.y < .060);
+      assert.ok(Math.abs(size.x - size.z) < .005, 'plastic disc has the same diameter in both axes');
+      const corners = new Set();
+      const points = shard.geometry.getAttribute('position');
+      for (let i = 0; i < points.count; i++) {
+        if (Math.abs(points.getY(i)) > .025) corners.add(Math.atan2(points.getZ(i), points.getX(i)).toFixed(3));
+      }
+      assert.ok(corners.size >= 32, 'plastic has a rounded silhouette, not the old block');
+      assert.ok(heldRadius < .125, 'disc stays hand-sized');
       assert.equal(held.group.children[0].material.map, shard.material.map);
     }
     held.dispose();
@@ -86,6 +98,11 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
   }
   assert.equal(signatures.size, 3);
   assert.equal(isSalvageItem('crate_block'), false);
+  const leaf = createPlantFiberModel();
+  const leafGeometry = leaf.group.children[0].geometry;
+  leafGeometry.computeBoundingBox();
+  assert.ok(Math.abs(leafGeometry.boundingBox.getSize(new THREE.Vector3()).z - .75) < .01);
+  leaf.dispose();
   const wood = new THREE.Texture();
   const variants = Object.keys(FLOTSAM_VARIANTS);
   for (const kind of variants) {

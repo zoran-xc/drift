@@ -1,6 +1,7 @@
 import {
   GAME_CONFIG,
   ITEM_REGISTRY,
+  readCompassTarget,
   getItemDef,
   isParcelResource,
   LEGACY_RESOURCE_STACK_LIMIT,
@@ -61,6 +62,8 @@ export function normalizeInventory(
     if (isParcelResource(def.id) && floored > def.maxStack) {
       legacyExcess.push({ index: i, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
     }
+    const compassTarget = readCompassTarget(entry.itemId, entry.compassTarget);
+    if (compassTarget) slot.compassTarget = compassTarget;
     if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
       slot.durability = entry.durability;
     }
@@ -82,6 +85,7 @@ export function addItemToInventory(
   slots: (InventorySlot | null)[],
   itemId: string,
   count: number,
+  compassTarget?: string,
 ): { added: number; remaining: number } {
   if (!Number.isInteger(count) || count <= 0) {
     return { added: 0, remaining: 0 };
@@ -112,7 +116,8 @@ export function addItemToInventory(
       continue;
     }
     const transfer = Math.min(def.maxStack, remaining);
-    slots[i] = { itemId: def.id, count: transfer };
+    const target = readCompassTarget(def.id, compassTarget);
+    slots[i] = { itemId: def.id, count: transfer, ...(target ? { compassTarget: target } : {}) };
     remaining -= transfer;
     added += transfer;
   }
@@ -206,7 +211,7 @@ export function removeItemFromSlot(
   slots: (InventorySlot | null)[],
   slot: number,
   requestedCount?: number,
-): { itemId: string; count: number } | null {
+): InventorySlot | null {
   if (
     !Number.isInteger(slot) ||
     slot < 0 ||
@@ -227,7 +232,7 @@ export function removeItemFromSlot(
   }
 
   const removeCount = Math.min(entry.count, targetCount);
-  const removed = { itemId: entry.itemId, count: removeCount };
+  const removed = { ...entry, count: removeCount };
   entry.count -= removeCount;
   if (entry.count <= 0) {
     slots[slot] = null;
@@ -256,14 +261,17 @@ export function parseInventoryDropPayload(raw: unknown): InventoryDropPayload | 
   if (!isRecord(raw)) {
     return null;
   }
-  const { slot, count } = raw;
+  const { slot, count, chargeLevel } = raw;
   if (typeof slot !== 'number' || !Number.isInteger(slot)) {
     return null;
   }
   if (count !== undefined && (typeof count !== 'number' || !Number.isInteger(count) || count <= 0)) {
     return null;
   }
-  return count === undefined ? { slot } : { slot, count };
+  if (chargeLevel !== undefined && (typeof chargeLevel !== 'number' || !Number.isInteger(chargeLevel))) return null;
+  const level = chargeLevel === undefined ? undefined
+    : Math.max(1, Math.min(4, chargeLevel)) as NonNullable<InventoryDropPayload['chargeLevel']>;
+  return { slot, ...(count === undefined ? {} : { count }), ...(level === undefined ? {} : { chargeLevel: level }) };
 }
 
 export function parsePickupDropPayload(raw: unknown): PickupDropPayload | null {

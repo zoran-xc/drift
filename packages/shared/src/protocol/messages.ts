@@ -15,6 +15,7 @@ export const ClientMessage = {
   CHAT_MESSAGE: 'chat_message',
   /** 玩家位姿与动作状态同步（20Hz） */
   PLAYER_MOVE: 'player_move',
+  PLAYER_LIFE: 'player_life',
   SET_WORLD_PAUSED: 'set_world_paused',
   /** 快捷栏切换同步 */
   SELECT_HOTBAR: 'select_hotbar',
@@ -22,6 +23,7 @@ export const ClientMessage = {
   INVENTORY_MOVE: 'inventory_move',
   INVENTORY_EQUIPMENT_MOVE: 'inventory_equipment_move',
   CRAFT_RECIPE: 'craft_recipe',
+  BIND_COMPASS: 'bind_compass',
   /** 丢弃背包某格物品到世界中 */
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
@@ -62,6 +64,8 @@ export interface PlayerMovePayload {
   moving: boolean;
   sprinting: boolean;
   seq: number;
+  /** Prevent any pre-respawn move from overwriting the new authoritative location. */
+  lifeEpoch?: number;
   /** Velocity rejected by the local swept hull collider; server verifies contact independently. */
   raftContact?: Vec3;
   /** Camera geometry for spawn visibility only; never used as player position. */
@@ -86,9 +90,13 @@ export interface InventoryEquipmentMovePayload {
   direction: 'equip' | 'unequip';
 }
 
+export type DropChargeLevel = 1 | 2 | 3 | 4;
+
 export interface InventoryDropPayload {
   slot: number;
   count?: number;
+  /** The charge affects speed only. Omitted or dragged drops use the lowest tier. */
+  chargeLevel?: DropChargeLevel;
 }
 
 export interface PickupDropPayload {
@@ -196,3 +204,5 @@ export interface RoomResolveResponse {
   serverVersion: string;
   protocolVersion: number;
 }
+
+export type PlayerLifePayload = { kind: 'respawn' | 'rescue' | 'debug_zero_health' };

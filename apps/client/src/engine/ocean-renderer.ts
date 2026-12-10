@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
+import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import { hurricaneSwellPhase } from './hurricane-swell.js';
 import { OceanSpray } from './ocean-spray.js';
 import { OCEAN_FRAGMENT_SHADER, OCEAN_VERTEX_SHADER } from './ocean-shaders.js';
@@ -21,8 +21,11 @@ function createGeometry(quality: GraphicsQuality): THREE.PlaneGeometry {
   const positions = geometry.attributes['position'];
   if (positions) {
     const half = OCEAN_SIZE * 0.5;
-    const redistribute = (coordinate: number): number =>
-      coordinate * (0.27 + 0.73 * Math.pow(Math.abs(coordinate / half), 1.65));
+    const redistribute = (coordinate: number): number => {
+      const at = coordinate * (0.27 + 0.73 * Math.pow(Math.abs(coordinate / half), 1.65));
+      const far = FLOTSAM_SPAWN_CONFIG.previewMaxRadius + 24;
+      return Math.sign(at) * (Math.abs(at) + Math.max(0, Math.abs(at) - 135) * (far - half) / (half - 135));
+    };
     for (let index = 0; index < positions.count; index += 1) {
       positions.setX(index, redistribute(positions.getX(index)));
       positions.setZ(index, redistribute(positions.getZ(index)));

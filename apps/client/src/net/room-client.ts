@@ -30,6 +30,7 @@ import {
   type PickupDropPayload,
   type PlayerMovePayload,
   type PlayerPosture,
+  type PlayerLifePayload,
   type RoomMetaPayload,
   type RoomClockState,
   type SelectHotbarPayload,
@@ -74,6 +75,10 @@ interface RemotePlayerLike {
   sprinting?: unknown;
   selectedHotbar?: unknown;
   avatarDnaJson?: unknown;
+  hp?: unknown;
+  life?: unknown;
+  carriedBy?: unknown;
+  lifeEpoch?: unknown;
 }
 
 function parseAvatarDnaJson(raw: unknown): AvatarDNA | undefined {
@@ -248,6 +253,10 @@ function extractPlayersFromState(
       yaw: finiteOr(raw.yaw, 0),
       pitch: finiteOr(raw.pitch, 0),
       posture: parsePosture(raw.posture),
+      hp: finiteOr(raw.hp, 100),
+      life: raw.life === 'downed' || raw.life === 'dead' ? raw.life : 'alive',
+      carriedBy: typeof raw.carriedBy === 'string' ? raw.carriedBy : '',
+      lifeEpoch: finiteOr(raw.lifeEpoch, 0),
       moving: typeof raw.moving === 'boolean' ? raw.moving : false,
       sprinting: typeof raw.sprinting === 'boolean' ? raw.sprinting : false,
       selectedHotbar: finiteOr(raw.selectedHotbar, 0),
@@ -638,6 +647,10 @@ export function sendChatMessage(text: string): void {
 /**
  * 20Hz 上报本地玩家位姿与动作状态给服务端同步
  */
+export function sendPlayerLife(kind: PlayerLifePayload['kind']): void {
+  activeRoom?.send(ClientMessage.PLAYER_LIFE, { kind });
+}
+
 export function sendPlayerMove(payload: PlayerMovePayload): void {
   if (!activeRoom) {
     return;
@@ -682,9 +695,9 @@ export function sendInventoryEquipmentMove(payload: InventoryEquipmentMovePayloa
   activeRoom?.send(ClientMessage.INVENTORY_EQUIPMENT_MOVE, payload);
 }
 
-export function sendInventoryDrop(slot: number, count = 1): void {
+export function sendInventoryDrop(slot: number, count = 1, chargeLevel: NonNullable<InventoryDropPayload['chargeLevel']> = 1): void {
   if (!activeRoom) return;
-  const payload: InventoryDropPayload = { slot, count };
+  const payload: InventoryDropPayload = { slot, count, chargeLevel };
   activeRoom.send(ClientMessage.INVENTORY_DROP, payload);
 }
 
@@ -764,4 +777,8 @@ export async function reopenRecoveredWorld(identity: RoomResumeIdentity): Promis
 
 export function sendRaftBuild(target: RaftBuildTarget): void {
   activeRoom?.send(ClientMessage.BUILD_RAFT_PART, target);
+}
+
+export function sendBindCompass(raftId: string): void {
+  activeRoom?.send(ClientMessage.BIND_COMPASS, { raftId });
 }

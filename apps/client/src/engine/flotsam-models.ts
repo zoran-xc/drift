@@ -79,6 +79,7 @@ function plantSheet(): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
+  geo.scale(.75 / .385, 1.25, .75 / .385);
   geo.computeVertexNormals();
   return geo;
 }
@@ -246,7 +247,7 @@ export function createFlotsamModel(kind: FlotsamKind, woodTexture: THREE.Texture
         const [x,z,yaw,breadth,length] = poses[i]!;
         mesh.position.set(x, i * base.halfHeight * 1.82, z);
         mesh.rotation.set(i * .017, yaw, -.018 * i);
-        mesh.scale.set(breadth, 1, length);
+        mesh.scale.set(breadth, 1, .97 + (length - 1.36) * .29);
       }
       model.group.add(mesh);
     }

@@ -73,6 +73,7 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
     moving,
     sprinting,
     seq,
+    ...(isFiniteNumber(raw.lifeEpoch) && Number.isSafeInteger(raw.lifeEpoch) ? { lifeEpoch: raw.lifeEpoch } : {}),
     ...(raftContact ? { raftContact } : {}),
     ...(isFiniteNumber(raw.fov) ? { fov: clamp(raw.fov, 45, 110) } : {}),
     ...(isFiniteNumber(raw.aspect) ? { aspect: clamp(raw.aspect, .5, 3) } : {}),

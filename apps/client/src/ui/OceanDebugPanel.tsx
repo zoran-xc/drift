@@ -237,7 +237,7 @@ export function OceanDebugPanel({ state, onChange }: {
           </button>
         </div>
         {spawn.enabled && <>
-          <Dial label={t("预览范围")} value={spawn.radius} min={100} max={280} step={5}
+          <Dial label={t("预览范围")} value={spawn.radius} min={100} max={FLOTSAM_SPAWN_CONFIG.previewMaxRadius} step={5}
             reading={`${spawn.radius} m`} onChange={radius => onChange({ ...state, spawn: { ...spawn, radius } })} />
           <p className="studio-ocean-note">
             <span style={{ color: '#f6c460' }}>●</span> {t("黄色：近处、视野内、物品太密或已达上限")}<br />

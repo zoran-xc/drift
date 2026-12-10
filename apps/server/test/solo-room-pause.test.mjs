@@ -160,7 +160,7 @@ test('two live clients receive gradual flotsam near both independent player anch
   });
   const snapshot = createInitialWorldSnapshot({ name: 'Distributed spawn integration', worldSeed: 42 });
   const guestSave = createInitialPlayerSave('remote', 'remote');
-  guestSave.position = { x: 350, y: 5, z: 0 };
+  guestSave.position = { x: 540, y: 5, z: 0 };
   snapshot.players.remote = guestSave;
   snapshot.drops = [{
     id: 'manual-far-plank', itemId: 'plank', count: 1, x: -500, y: 0, z: -500,
@@ -171,11 +171,11 @@ test('two live clients receive gradual flotsam near both independent player anch
   await waitFor(() => host.state?.roomCode, 'host has no room code');
   const guest = await client.joinById(host.roomId, { ...options('remote'), action: 'join', roomCode: host.state.roomCode });
   t.after(() => { try { guest.connection.close(); } catch {} });
-  await waitFor(() => guest.state?.players?.get('remote')?.x === 350, 'guest did not restore at a distinct anchor');
+  await waitFor(() => guest.state?.players?.get('remote')?.x === 540, 'guest did not restore at a distinct anchor');
   const active = () => Array.from(guest.state.flotsam).filter(slot => slot.active);
   await waitFor(() => active().length > 0, 'first budgeted spawn did not arrive');
   assert.equal(active().length, 1, 'initial room did not burst all lifetime slots at once');
-  await waitFor(() => active().some(body => body.x < 150) && active().some(body => body.x > 200), 'distinct player anchors did not both generate');
+  await waitFor(() => active().some(body => body.x < 225) && active().some(body => body.x > 315), 'distinct player anchors did not both generate');
   const ctx = { ships: snapshot.constructs, observers: Array.from(guest.state.players.values()) };
   assert.ok(active().every(body => getFlotsamSpawnZone(body, ctx) === 'candidate'));
   assert.equal(guest.state.flotsam.length, FLOTSAM_SPAWN_CONFIG.roomCap);

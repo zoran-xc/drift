@@ -1,11 +1,13 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import type { FlotsamPosition } from './flotsam.js';
-import { getConstructGridSize, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
+import { getConstructGridSize, isRaftFoundation } from './raft-collision.js';
+import { getShipFlagLocal } from './ship-core.js';
 
 export const FLOTSAM_SPAWN_CONFIG = {
-  spawnRadius: 150,
-  retentionRadius: 190,
+  spawnRadius: 225,
+  previewMaxRadius: 280,
+  retentionRadius: 265,
   shipSafeRadius: 20,
   playerSafeRadius: 18,
   visibleRadius: 40,
@@ -47,30 +49,6 @@ function shipTiles(construct: ConstructData): Tile[] {
         && Number.isSafeInteger(x) && Number.isSafeInteger(z)) tiles.push([x, z]);
   }
   return tiles;
-}
-
-function flagLocal(tiles: readonly Tile[], size: number): Vec3 | null {
-  let selected: Tile | undefined;
-  let nearest = Infinity;
-  for (const tile of tiles) {
-    const distance = (tile[0] - .5) ** 2 + (tile[1] - .5) ** 2;
-    if (distance < nearest || (distance === nearest && selected &&
-        (tile[0] < selected[0] || (tile[0] === selected[0] && tile[1] < selected[1])))) {
-      nearest = distance;
-      selected = tile;
-    }
-  }
-  if (!selected) return null;
-  const [x, z] = selected;
-  return {
-    x: (x + (x < .5 ? .32 : -.32)) * size,
-    y: RAFT_DECK_TOP_Y,
-    z: (z + (z < .5 ? .32 : -.32)) * size,
-  };
-}
-
-export function getShipFlagLocal(construct: ConstructData): Vec3 | null {
-  return flagLocal(shipTiles(construct), getConstructGridSize(construct));
 }
 
 function worldPoint(construct: ConstructData, local: Vec3, cos: number, sin: number): Vec3 {
@@ -119,7 +97,7 @@ export function createFlotsamSpawnRules(context: FlotsamSpawnContext) {
   const ships = context.ships.flatMap(construct => {
     const tiles = shipTiles(construct);
     const size = getConstructGridSize(construct);
-    const local = flagLocal(tiles, size);
+    const local = getShipFlagLocal(construct);
     if (!local) return [];
     const cos = Math.cos(construct.yaw), sin = Math.sin(construct.yaw);
     const flag = worldPoint(construct, local, cos, sin);

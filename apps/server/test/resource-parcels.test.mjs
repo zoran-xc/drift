@@ -36,17 +36,17 @@ test('upper limit, same surface and physical contact gate carton merging', () =>
   const airborne = drop('d', 'plastic', 9, .1, 'air');
   const source = drop('e', 'plastic', 8, .5);
   const removed = [];
-  mergeTouchingParcels([receiver, mixed, far, otherSurface, airborne, source], id => removed.push(id));
+  mergeTouchingParcels([receiver, mixed, far, otherSurface, airborne, source], id => removed.push(id), 1000);
   assert.equal(receiver.count, RESOURCE_STACK_LIMIT);
   assert.equal(source.count, 3);
   assert.equal(isResourceParcel('plastic', source.count), false);
   assert.deepEqual(removed, []);
   assert.deepEqual([mixed.count, far.count, otherSurface.count, airborne.count], [5, 5, 9, 9]);
   const another = drop('f', 'plastic', 5, .55);
-  mergeTouchingParcels([receiver, source, another], id => removed.push(id));
+  mergeTouchingParcels([receiver, source, another], id => removed.push(id), 1000);
   assert.equal(another.count, 5);
   const touch = drop('g', 'plastic', 7, .6);
-  mergeTouchingParcels([another, touch], id => removed.push(id));
+  mergeTouchingParcels([another, touch], id => removed.push(id), 1000);
   assert.equal(another.count, 12);
   assert.deepEqual(removed, ['g']);
 });
@@ -64,6 +64,7 @@ test('drop and reclaim legacy inventory as capped parcels, without losing the lo
   const parcels = [...state.drops.values()];
   assert.deepEqual(parcels.map(x => x.count), [20, 20, 4]);
   assert.ok(Math.abs(parcels[0].x - parcels[2].x) > .1);
+  context.worldTimeMs += 500;
   for (const parcel of parcels) {
     parcel.phase = 'floating';
     processPickupDrop(context, {}, 'p', { dropId: parcel.id });
@@ -107,4 +108,35 @@ test('parcel physics use cargo mass and a larger body; legacy saved drops migrat
   assert.deepEqual(migrated.drops.map(x => x.count), [20, 20, 20, 4, 2]);
   assert.equal(new Set(migrated.drops.map(x => x.id)).size, 5);
   assert.deepEqual(migrateWorldSnapshot(migrated).drops, migrated.drops);
+});
+
+test('first half-second keeps touching thrown cartons separate and blocks only the thrower reclaiming it', () => {
+  const a = drop('a', 'plank', 5);
+  const b = { ...drop('b', 'plank', 6, .1), createdAt: 500 };
+  const gone = [];
+  mergeTouchingParcels([a, b], id => gone.push(id), 999);
+  assert.deepEqual([a.count, b.count, gone.length], [5, 6, 0]);
+  mergeTouchingParcels([a, b], id => gone.push(id), 1000);
+  assert.deepEqual([a.count, b.count, ...gone], [11, 0, 'b']);
+
+  const state = new WorldRoomState();
+  const playerPos = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, posture: 'stand' };
+  state.players.set('owner', playerPos);
+  state.players.set('guest', playerPos);
+  const owner = { inventory: [{ itemId: 'plank', count: 8 }] }, guest = { inventory: [null] };
+  const ctx = { state, snapshot: { players: { owner, guest }, constructs: [] }, worldTimeMs: 10,
+    sendInventoryToClient() {}, sendSystemMessageToClient() {} };
+  for (const expected of ['owner', 'guest']) {
+    processInventoryDrop(ctx, {}, 'owner', { slot: 0, count: 3, chargeLevel: 1 });
+    const item = [...state.drops.values()][0];
+    item.phase = 'floating';
+    ctx.worldTimeMs += 499;
+    processPickupDrop(ctx, {}, 'owner', { dropId: item.id });
+    assert.equal(state.drops.has(item.id), true);
+    if (expected === 'owner') ctx.worldTimeMs++;
+    processPickupDrop(ctx, {}, expected, { dropId: item.id });
+    assert.equal(state.drops.has(item.id), false);
+  }
+  assert.equal(owner.inventory[0].count, 5);
+  assert.equal(guest.inventory[0].count, 3);
 });

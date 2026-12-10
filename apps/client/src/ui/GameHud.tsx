@@ -1,3 +1,4 @@
+import { CompassHud } from './hud/CompassHud.js';
 import { t } from '../i18n/language.js';
 import { getItemDef, isResourceParcel } from '@drift/shared';
 import { sendSelectHotbar } from '../net/room-client.js';
@@ -9,6 +10,7 @@ import { ChatFeed } from './hud/ChatFeed.js';
 import { Hotbar } from './hud/Hotbar.js';
 import { KeyCap } from './hud/KeyCap.js';
 import { RaftBuildHud } from './hud/RaftBuildHud.js';
+import { PlayerLifeHud, getRescuePrompt } from './hud/PlayerLifeHud.js';
 import { useHudHotkeys } from './hud/use-hud-hotkeys.js';
 
 /** 生存系统接入前的占位数值（0..1） */
@@ -32,14 +34,16 @@ export function GameHud() {
   const setChatOpen = useAppStore((s) => s.setChatOpen);
   const setInventoryOpen = useAppStore((s) => s.setInventoryOpen);
   const craftingOpen = useAppStore((s) => s.craftingOpen);
-  const hitPoints = useAppStore((s) => {
-    const id = s.user?.id;
-    return id ? s.activeSnapshot?.players[id]?.hp ?? 100 : 100;
-  });
-  const vitals = { ...PLACEHOLDER_VITALS, health: hitPoints / 100 };
+  const player = useAppStore((s) => s.players.find(item => item.userId === s.user?.id));
+  const rescue = useAppStore(getRescuePrompt);
+  const vitals = { ...PLACEHOLDER_VITALS, health: (player?.hp ?? 100) / 100 };
   const keyBindings = useSettingsStore((s) => s.settings.keyBindings);
 
   useHudHotkeys();
+
+  if (player && player.life !== 'alive') {
+    return <PlayerLifeHud downed={player.life === 'downed'} carried={!!player.carriedBy} />;
+  }
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
   const parcelDef = focusedDrop && isResourceParcel(focusedDrop.itemId, focusedDrop.count) ? getItemDef(focusedDrop.itemId) : undefined;
@@ -55,7 +59,14 @@ export function GameHud() {
 
       {playing && <div className="hud-reticle" aria-hidden="true" />}
 
-      {playing && focusedDrop && parcelDef && (
+      {playing && rescue && (
+        <div className="hud-prompt" role="status">
+          {rescue !== 'return' && <KeyCap code={keyBindings.interact} />}
+          <span>{t(rescue === 'carry' ? '扛起队友' : rescue === 'revive' ? '救起队友' : '把队友带回甲板')}</span>
+        </div>
+      )}
+
+      {playing && !rescue && focusedDrop && parcelDef && (
         <div className="hud-prompt hud-parcel-list" role="status">
           <span className="hud-prompt-name">{t(parcelDef.name)}</span>
           <span className="hud-prompt-count">×{focusedDrop.count}</span>
@@ -63,6 +74,7 @@ export function GameHud() {
       )}
 
       <RaftBuildHud />
+      <CompassHud />
 
       {playing && !chatOpen && !pointerLocked && (
         <div className="hud-resume-hint">

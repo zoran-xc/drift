@@ -1,3 +1,4 @@
+import { bindEquippedCompass } from '../systems/compass-system.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { Room, ServerError, type Client } from '@colyseus/core';
@@ -12,6 +13,7 @@ import {
   GAME_CONFIG,
   PROTOCOL_VERSION,
   ServerMessage,
+  SHIP_COMPASS_ITEM,
   RUNNING_ROOM_CLOCK,
   ROOM_HOST_RECONNECTING,
   ROOM_RESUME_GRACE_SEC,
@@ -44,12 +46,15 @@ import {
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
 import { mergeTouchingLeaves, refreshNaturalFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
-import { mergeTouchingParcels, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
+import { mergeTouchingParcels, sampleDropDeckWave, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { craftInventoryRecipe } from '../systems/crafting-system.js';
 import { normalizeEquipment } from '../systems/inventory-equipment-system.js';
 import { normalizeInventory } from '../systems/inventory-system.js';
+import { LOCAL_DEV_USER } from '../auth/local-dev.js';
+import { serverConfig } from '../config.js';
+import { advancePlayerLife, assistPlayer, loadPlayerLife, respawnPlayer, savePlayerLife } from '../systems/player-life-system.js';
 import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
   allocateRoomCode,
@@ -214,8 +219,12 @@ export class WorldRoom extends Room<WorldRoomState> {
       const dt = Math.min(0.1, dtMs / 1000);
       if (dt <= 0) return;
       const swimmers = [...this.state.players.values()];
+      const living = swimmers.filter(player => player.life === 'alive' && player.hp > 0);
+      let hullVx = 0, hullVz = 0;
       if (construct) {
-        const { motion, dx, dz, riders } = this.raftReaction.step(construct, swimmers, dt, seed);
+        const { motion, dx, dz, riders } = this.raftReaction.step(construct, living, dt, seed);
+        hullVx = dx / dt;
+        hullVz = dz / dt;
         for (const player of riders) {
           player.x += dx; player.z += dz;
           const save = this.snapshot.players[player.userId];
@@ -230,7 +239,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       this.state.flotsam.forEach((body, index) => {
         if (!body.active) return;
         const { radius, waterBody: { massKg, volumeM3 } } = getFlotsamPhysicalShape(body.kind, getFlotsamVisualIndex(index, body.generation));
-        stepFloatingBody(body, radius, swimmers, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
+        stepFloatingBody(body, radius, living, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
           floatingResponse(volumeM3, massKg), canFloatAt, otherHulls);
       });
       mergeTouchingLeaves(this.state.flotsam, now);
@@ -238,22 +247,29 @@ export class WorldRoom extends Room<WorldRoomState> {
       supportCheckSec += dt;
       const checkRaftSupports = supportCheckSec >= 0.25;
       if (checkRaftSupports) supportCheckSec = 0;
+      const deckWave = dropConstruct?.kind === 'ship' && [...this.state.drops.values()].some(body => body.phase === 'raft')
+        ? sampleDropDeckWave(dropConstruct, seed, now, living.filter(p =>
+            p.posture !== 'swim' && Math.abs(p.y - dropConstruct.origin.y - RAFT_DECK_TOP_Y) <= .32
+            && isPositionOverRaft(dropConstruct, p.x, p.z, .06)).length,
+          hullVx, hullVz, this.raftReaction.sample(dropConstruct)) : undefined;
       this.state.drops.forEach((body) => {
-        if (body.phase !== 'raft' || checkRaftSupports) {
-          stepWorldDrop(body, dropConstruct, this.state.worldSeed, dt, now);
+        if (body.phase !== 'raft' || checkRaftSupports || (deckWave?.chop ?? 0) > .53 || body.vx || body.vz) {
+          stepWorldDrop(body, dropConstruct, this.state.worldSeed, dt, now, deckWave);
         }
         if (body.phase === 'floating' && Math.abs(body.y - GAME_CONFIG.SEA_LEVEL) < 0.25) {
           const { radius, waterBody: { massKg, volumeM3 } } = getWorldDropBody(body.itemId, body.count);
-          stepFloatingBody(body, radius, swimmers, dropConstruct, sampleOceanCurrent(seed, body.x, body.z), dt,
+          stepFloatingBody(body, radius, living, dropConstruct, sampleOceanCurrent(seed, body.x, body.z), dt,
             floatingResponse(volumeM3, massKg), canFloatAt);
         }
       });
-      mergeTouchingParcels(this.state.drops.values(), id => this.state.drops.delete(id));
+      mergeTouchingParcels(this.state.drops.values(), id => this.state.drops.delete(id), now);
       const spawnAllowed = now >= nextSpawnAt;
       const manualFloating = spawnAllowed ? [...this.state.drops.values()].filter(body => body.phase === 'floating') : [];
       if (spawnAllowed) nextSpawnAt = now + FLOTSAM_SPAWN_CONFIG.spawnIntervalMs;
       refreshNaturalFlotsam(this.state.flotsam, { ships: this.snapshot.constructs, observers: swimmers },
         now, seed, manualFloating, spawnAllowed);
+      const connected = new Set(this.userToClient.keys());
+      advancePlayerLife(swimmers, connected, player => savePlayerLife(player, this.snapshot.players[player.userId]));
     }, this.patchRate);
   }
 
@@ -314,6 +330,30 @@ export class WorldRoom extends Room<WorldRoomState> {
       this.changeWorldPause(raw);
     });
 
+    this.onMessage(ClientMessage.PLAYER_LIFE, (client, raw: unknown) => {
+      if (this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
+      const userId = this.sessionToUser.get(client.sessionId)?.userId;
+      const player = userId ? this.state.players.get(userId) : undefined;
+      if (!player) return;
+      const participants = [...this.state.players.values()].filter(p => this.userToClient.has(p.userId));
+      const raft = this.snapshot.constructs[0];
+      if (raw.kind === 'debug_zero_health' && serverConfig.localDevLogin && player.userId === LOCAL_DEV_USER.id && player.life === 'alive') {
+        player.hp = 0;
+        advancePlayerLife(participants, new Set(this.userToClient.keys()), p => savePlayerLife(p, this.snapshot.players[p.userId]));
+      } else if (raw.kind === 'respawn') {
+        if (!respawnPlayer(player, raft)) return;
+        const save = this.snapshot.players[player.userId];
+        savePlayerLife(player, save);
+        this.lastMoveAt.delete(player.userId);
+      } else if (raw.kind === 'rescue') {
+        const assisted = assistPlayer(player, participants, raft);
+        if (!assisted) return;
+        savePlayerLife(assisted, this.snapshot.players[assisted.userId]);
+        this.lastMoveAt.delete(assisted.userId);
+      } else return;
+      this.sendSnapshotToHost('player_change');
+    });
+
     this.onMessage(ClientMessage.PLAYER_MOVE, (client, raw: unknown) => {
       if (this.worldClock.pausedAtMs === null) this.handlePlayerMove(client, raw);
     });
@@ -324,19 +364,34 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.INVENTORY_MOVE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender && this.worldClock.pausedAtMs === null) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.canPlay(sender.userId) && this.worldClock.pausedAtMs === null) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.INVENTORY_EQUIPMENT_MOVE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender && this.worldClock.pausedAtMs === null) {
+      if (sender && this.canPlay(sender.userId) && this.worldClock.pausedAtMs === null) {
         processInventoryEquipmentMove(this.getInventoryContext(), client, sender.userId, raw);
       }
     });
 
+    this.onMessage(ClientMessage.BIND_COMPASS, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (!sender || !this.canPlay(sender.userId) || this.draining || this.hostReconnectUntil !== null
+          || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
+      const player = this.state.players.get(sender.userId);
+      const save = this.snapshot.players[sender.userId];
+      // All currently rendered vessels are supplied from this room's active construct.
+      const raft = this.snapshot.constructs[0];
+      if (!raft || !player || !save || !bindEquippedCompass(save.inventory,
+        player.selectedHotbar, [raft], player, raw.raftId)) return;
+      this.snapshot.updatedAt = Date.now();
+      this.sendInventoryToClient(client, sender.userId);
+      this.sendSnapshotToHost('player_change');
+    });
+
     this.onMessage(ClientMessage.CRAFT_RECIPE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || this.draining || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
+      if (!sender || !this.canPlay(sender.userId) || this.draining || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
       const save = this.snapshot.players[sender.userId];
       if (!save || !craftInventoryRecipe(save.inventory, raw.recipeId)) return;
       this.snapshot.updatedAt = Date.now();
@@ -346,18 +401,18 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.INVENTORY_DROP, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender && this.worldClock.pausedAtMs === null) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.canPlay(sender.userId) && this.worldClock.pausedAtMs === null) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.PICKUP_DROP, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender && this.worldClock.pausedAtMs === null) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.canPlay(sender.userId) && this.worldClock.pausedAtMs === null) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.BUILD_RAFT_PART, (client, raw: unknown) => {
       if (this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null) return;
       const userId = this.sessionToUser.get(client.sessionId)?.userId;
-      if (!userId) return;
+      if (!userId || !this.canPlay(userId)) return;
       const raft = this.snapshot.constructs[0];
       const player = this.state.players.get(userId);
       const save = this.snapshot.players[userId];
@@ -371,7 +426,15 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender && this.worldClock.pausedAtMs === null) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
+      if (!sender || !this.canPlay(sender.userId)) return;
+      // Local developer tooling can grant a compass from the paused action studio only.
+      if (isRecord(raw) && raw.itemId === SHIP_COMPASS_ITEM) {
+        if (serverConfig.localDevLogin && sender.userId === LOCAL_DEV_USER.id && !this.draining) {
+          processDebugGiveItem(this.getInventoryContext(), client, sender.userId, { itemId: SHIP_COMPASS_ITEM, count: 1 });
+        }
+        return;
+      }
+      if (this.worldClock.pausedAtMs === null) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
@@ -387,13 +450,18 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.broadcast(ServerMessage.ROOM_CLOCK, next);
   }
 
+  private canPlay(userId: string): boolean {
+    const player = this.state.players.get(userId);
+    return !!player && player.life === 'alive' && player.hp > 0;
+  }
+
   private handlePlayerMove(client: Client, raw: unknown): void {
     const sender = this.sessionToUser.get(client.sessionId);
-    if (!sender) return;
+    if (!sender || !this.canPlay(sender.userId)) return;
     const playerState = this.state.players.get(sender.userId);
     if (!playerState) return;
     const payload = parsePlayerMovePayload(raw);
-    if (!payload) return;
+    if (!payload || (payload.lifeEpoch ?? 0) !== playerState.lifeEpoch) return;
 
     const now = Date.now();
     const prevMoveAt = this.lastMoveAt.get(sender.userId);
@@ -429,7 +497,7 @@ export class WorldRoom extends Room<WorldRoomState> {
 
   private handleSelectHotbar(client: Client, raw: unknown): void {
     const sender = this.sessionToUser.get(client.sessionId);
-    if (!sender) return;
+    if (!sender || !this.canPlay(sender.userId)) return;
     const playerState = this.state.players.get(sender.userId);
     if (!playerState) return;
 
@@ -524,6 +592,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     playerState.z = playerSave.position.z;
     playerState.yaw = playerSave.yaw;
     playerState.pitch = playerSave.pitch;
+    loadPlayerLife(playerState, playerSave);
     playerState.selectedHotbar = validHotbar;
     playerState.avatarDnaJson = JSON.stringify(dna);
 

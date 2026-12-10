@@ -62,32 +62,32 @@ function getPlasticWear(): THREE.CanvasTexture | null {
   return plasticWear;
 }
 
-/** A compact block of recovered blue plastic, with molded corners and one worn edge. */
-function bluePlasticBlock(): THREE.BufferGeometry {
-  const geometry = solidProfile([
-    [-.112, -.099], [-.101, -.112], [.103, -.112], [.112, -.102],
-    [.112, .091], [.097, .112], [-.102, .109], [-.112, .098],
-  ], .138, .008);
-  const points = geometry.getAttribute('position');
+/** Scuffed round blank cut out of recovered blue barrel plastic. */
+function bluePlasticDisc(): THREE.BufferGeometry {
+  const points: Point[] = Array.from({ length: 36 }, (_, i) => {
+    const angle = i * Math.PI / 18;
+    const radius = .191 - (i === 6 ? .009 : i === 7 ? .005 : 0);
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+  });
+  const geometry = solidProfile(points, .040, .006);
+  const positions = geometry.getAttribute('position');
   const color = new THREE.Color();
   const base = new THREE.Color(0x287ca1), edge = new THREE.Color(0x64a7bf);
-  const colors = new Float32Array(points.count * 3);
-  for (let i = 0; i < points.count; i++) {
-    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
-    const wornCorner = Math.max(0, -x - .065) * Math.max(0, y - .05);
-    points.setZ(i, z - Math.sign(z) * wornCorner * 2.1);
-    color.copy(base).lerp(edge, .10 + .09 * Math.sin(y * 8 + x * 25) ** 2 + wornCorner * 23);
+  const colors = new Float32Array(positions.count * 3);
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), y = positions.getY(i);
+    color.copy(base).lerp(edge, .10 + .10 * Math.sin(y * 9 + x * 19) ** 2
+      + (Math.abs(positions.getZ(i)) > .023 ? 0 : .13));
     color.toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
   return geometry;
 }
 
 export function createSalvageItemModel(
   itemId: SalvageItemId,
   woodTexture: THREE.Texture | null,
-  pose: 'held' | 'drop',
+  pose: 'held' | 'drop' | 'grip',
   shadows: boolean,
 ): { group: THREE.Group; halfHeight: number; dispose: () => void } {
   const group = new THREE.Group();
@@ -115,10 +115,12 @@ export function createSalvageItemModel(
 
   if (itemId === 'plank') {
     const wood = material('wood', { map: woodTexture, color: woodTexture ? 0xffffff : 0xae7845, roughness: .84 });
-    add(solidProfile([
+    const board = solidProfile([
       [-.074, -.199], [.048, -.204], [.082, -.186], [.077, .194],
       [.034, .204], [.025, .194], [-.071, .201], [-.080, .176],
-    ], .036, .005), wood);
+    ], .036, .005);
+    if (pose === 'drop') board.scale(1.2, .70 / .418, 1);
+    add(board, wood);
     grip.set(.065, -.102, .012);
     hand.set(.057, -.116, -.117);
     tilt.set(.25, .29, .18);
@@ -126,8 +128,10 @@ export function createSalvageItemModel(
     const plastic = material('plastic', {
       map: getPlasticWear(), color: 0xffffff, vertexColors: true, roughness: .74,
     });
-    add(bluePlasticBlock(), plastic);
-    grip.set(.095, -.036, .060);
+    const disc = bluePlasticDisc();
+    if (pose !== 'drop') disc.scale(.39, .39, .60);
+    add(disc, plastic);
+    grip.set(.063, -.034, .014);
     hand.set(.055, -.020, -.065);
     tilt.set(.32, -.28, .22);
   } else {
@@ -157,7 +161,7 @@ export function createSalvageItemModel(
     mesh.geometry.computeBoundingBox();
     bounds.union(mesh.geometry.boundingBox!);
   }
-  if (pose === 'drop') {
+  if (pose !== 'held') {
     const center = bounds.getCenter(new THREE.Vector3());
     for (const mesh of meshes) mesh.geometry.translate(-center.x, -center.y, -center.z);
   }

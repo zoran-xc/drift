@@ -262,3 +262,28 @@
   .hud *, .hud *::before { animation-duration: 0.01ms !important; transition: none !important; }
   .hud-held { animation: none; opacity: 1; }
 }
+
+.hud-life-state { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; background: #08111bb0; pointer-events: auto; }
+.hud-life-panel { min-width: min(320px, 85vw); padding: 34px 38px; text-align: center; }
+.hud-life-panel h1 { margin: 0 0 .42em; font-size: clamp(27px, 4vw, 44px); }
+.hud-life-panel p { margin: 0; opacity: .82; }
+.hud-life-actions { display: flex; justify-content: center; gap: 12px; margin-top: 24px; }
+.hud-life-actions button { background: #fff2; border: 0; color: inherit; padding: 9px 19px; border-radius: 3px; cursor: pointer; }
+.hud-life-actions button:hover, .hud-life-actions button:focus-visible { background: #fff4; }
+.hud-life-actions button:disabled { cursor: wait; opacity: .6; }
+
+.hud-throw-meter {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  display: flex;
+  gap: 2px;
+  pointer-events: none;
+}
+.hud-throw-meter i {
+  width: 4px;
+  height: 3px;
+  border-radius: 1px;
+  background: rgb(248 245 236 / 0.25);
+}
+.hud-throw-meter .is-filled { background: rgb(248 245 236 / 0.94); }

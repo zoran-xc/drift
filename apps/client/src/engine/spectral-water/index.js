@@ -1,6 +1,6 @@
 // FFT surface changes rendering only, not collision or raft simulation.
 import * as THREE from 'three';
-import { GAME_CONFIG } from '@drift/shared';
+import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG } from '@drift/shared';
 import { CASCADE_LENGTHS, OceanSim, defaultOceanParams } from './ocean-sim.js';
 import { attachWaterOptics } from '../water-optics-pass.js';
 import { hurricaneSwellPhase } from '../hurricane-swell.js';
@@ -14,7 +14,12 @@ function makeGeometry() {
   const geometry = new THREE.PlaneGeometry(width, width, 224, 224);
   geometry.rotateX(-Math.PI / 2);
   const p = geometry.getAttribute('position');
-  const warp = (coordinate) => coordinate * (0.15 + 0.85 * (Math.abs(coordinate / (width * 0.5)) ** 1.7));
+  const half = width * .5;
+  const warp = (coordinate) => {
+    const at = coordinate * (0.15 + 0.85 * (Math.abs(coordinate / half) ** 1.7));
+    const far = FLOTSAM_SPAWN_CONFIG.previewMaxRadius + 24;
+    return Math.sign(at) * (Math.abs(at) + Math.max(0, Math.abs(at) - 135) * (far - half) / (half - 135));
+  };
   for (let i = 0; i < p.count; i += 1) {
     p.setX(i, warp(p.getX(i)));
     p.setZ(i, warp(p.getZ(i)));

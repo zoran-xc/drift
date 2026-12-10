@@ -6,6 +6,7 @@ import {
   DEFAULT_AVATAR_DNA,
   GAME_CONFIG,
   getRaftSpawnPoint,
+  getCompassHeading,
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
   getWaveHeight,
@@ -687,7 +688,10 @@ export class DriftSceneManager {
     this.controller.setPose(pose);
   }
 
-  public setLocalHeldItem(itemId: string | null): void {
+  private localCompassTarget: string | undefined;
+
+  public setLocalHeldItem(itemId: string | null, compassTarget?: string): void {
+    this.localCompassTarget = compassTarget;
     this.firstPersonHand.setHeldItem(itemId);
   }
 
@@ -733,6 +737,9 @@ export class DriftSceneManager {
   public setOnFocusedDropChange(cb: (drop: WorldDropData | null) => void): void {
     this.onFocusedDropChangeCb = cb;
   }
+
+  private localLifeBlocked = false;
+  public setLocalLifeBlocked(blocked: boolean): void { this.localLifeBlocked = blocked; }
 
   public getLocalNetworkPose(): PlayerMovePayload | null {
     if (this.mode !== 'room') return null;
@@ -1201,7 +1208,7 @@ export class DriftSceneManager {
     }
 
     const construct = this.raftRenderer.getCurrentConstruct();
-    this.controller.update(dtSec, construct);
+    if (!this.localLifeBlocked) this.controller.update(dtSec, construct);
     const hud = this.controller.getHudState();
     let localMoving = false;
     let localSprinting = false;
@@ -1247,6 +1254,7 @@ export class DriftSceneManager {
       ? regularDrop ? this.dropsRenderer.getPickupMesh(regularDrop.id) : this.flotsamAmbience.pickupMesh
       : null, this.camera);
     this.syncFocusedDrop(focused);
+    this.firstPersonHand.setCompassHeading(getCompassHeading(construct, this.localCompassTarget, hud));
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);

@@ -57,6 +57,7 @@ export function App() {
     const handleEsc = (event: KeyboardEvent) => {
       if (event.code !== 'Escape' || event.repeat || event.defaultPrevented) return;
       const state = useAppStore.getState();
+      if (state.players.some(p => p.userId === state.user?.id && p.life !== 'alive')) return;
       if (state.activeModal !== 'none') {
         event.preventDefault();
         state.setActiveModal(state.activeModal === 'studio' ? 'settings' : 'none');

@@ -9,6 +9,8 @@ export interface Vec3 {
 
 export type ConstructKind = 'ship' | 'base';
 
+export type PlayerLife = 'alive' | 'downed' | 'dead';
+
 export type PlayerMode = 'survival' | 'creative' | 'spectator';
 
 export type CameraMode = 'first_person' | 'third_person' | 'free_cam' | 'top_down';
@@ -22,6 +24,12 @@ export interface BlockData {
   pontoons?: 1 | 2 | 3;
 }
 
+export interface ShipCoreData {
+  gx: number;
+  gz: number;
+  flagType?: 'pennant';
+}
+
 export interface ConstructData {
   id: string;
   kind: ConstructKind;
@@ -32,6 +40,8 @@ export interface ConstructData {
   radius: number;
   /** Absent on legacy saves: those worlds keep their original 1.5 m grid. */
   gridSize?: 1;
+  /** The flag-bearing deck remains at this address through every modification. */
+  shipCore?: ShipCoreData;
   /** key 格式为 "gx,gy,gz" 局部整数坐标 */
   blocks: Record<string, BlockData>;
 }
@@ -40,6 +50,8 @@ export interface InventorySlot {
   itemId: string;
   count: number;
   durability?: number;
+  /** The active ship flag selected for this individual compass. */
+  compassTarget?: string;
 }
 
 export const EQUIPMENT_SLOTS = ['head', 'body', 'back'] as const;
@@ -54,6 +66,7 @@ export interface PlayerSaveData {
   pitch: number;
   mode: PlayerMode;
   hp: number;
+  life?: PlayerLife;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
   /** Optional on older saves; omitted when no items are worn. */
@@ -74,6 +87,7 @@ export interface WorldDropSaveData extends Vec3 {
   createdAt: number;
   waterImpactAt: number;
   waterImpactSpeed: number;
+  compassTarget?: string;
 }
 
 export interface WorldSnapshot {

@@ -2,6 +2,7 @@ import { t } from '../../i18n/language.js';
 import { GAME_CONFIG, formatKeyCode, getItemDef, HOTBAR_ACTIONS, type InventorySlot, type KeyBindings } from '@drift/shared';
 import { ItemBadge } from '../ItemBadge.js';
 import { VitalBar } from './VitalBar.js';
+import { useThrowMeter } from './throw-meter-store.js';
 
 interface HotbarProps {
   inventory: readonly (InventorySlot | null)[];
@@ -14,6 +15,7 @@ interface HotbarProps {
 
 /** 底部唯一常驻组：手持物名 → 状态条 → 9 格快捷栏，三者共享同一宽度轴线。 */
 export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: HotbarProps) {
+  const throwLevel = useThrowMeter((s) => s.level);
   const held = inventory[selected] ?? null;
   const heldDef = held ? getItemDef(held.itemId) : undefined;
 
@@ -50,6 +52,11 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
                 aria-label={`${label} · ${shortcut}`}
               >
                 {slot && <ItemBadge itemId={slot.itemId} size={30} />}
+                {active && throwLevel !== null && (
+                  <span className="hud-throw-meter" aria-hidden="true">
+                    {[1, 2, 3, 4].map((level) => <i key={level} className={level <= throwLevel ? 'is-filled' : undefined} />)}
+                  </span>
+                )}
                 {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
               </button>
               <span className={`hud-slot-key${active ? ' is-active' : ''}`} aria-hidden="true">{shortcut}</span>

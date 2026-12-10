@@ -43,6 +43,13 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     fingers: [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]],
     thumb: [2, -30, 68, 20],
   },
+  tool_compass: {
+    pose: 'support', viewRoll: .02,
+    modelContact: [0, -.045, -.012], handContact: [-.083, .008, .026],
+    modelToHand: new THREE.Quaternion(),
+    fingers: [[7, 12, 13], [4, 13, 13], [6, 15, 15], [2, 17, 16]],
+    thumb: [9, -20, 52, 16],
+  },
   plank: {
     pose: 'support', viewRoll: .79,
     modelContact: [.053, -.022, .154], handContact: [-.090, .021, .024],
@@ -52,7 +59,7 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
   },
   plastic: {
     pose: 'support', viewRoll: .94,
-    modelContact: [.017, -.036, -.005], handContact: [-.083, .002, .023],
+    modelContact: [.017, -.016, -.005], handContact: [-.083, .002, .023],
     modelToHand: cradle,
     fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
     thumb: [10, -25, 57, 17],

@@ -50,11 +50,11 @@ export function createResourceDropModel(itemId: string, count: number, variant =
   const group = new THREE.Group();
   group.name = `loose-${itemId}-${quantity}`;
   const phase = Math.abs(variant % 17) * .32;
-  const span = itemId === 'plastic' ? .15 : .18;
+  const span = itemId === 'plastic' ? .23 : .25;
   for (let i = 0; i < quantity; i++) {
     const part = single.group.children[0]!.clone();
     const angle = i * 2.4 + phase;
-    part.position.set(Math.cos(angle) * span * (.48 + i * .15), i * .022, Math.sin(angle) * span * .72);
+    part.position.set(Math.cos(angle) * span * (.48 + i * .15), i * single.halfHeight * 1.8, Math.sin(angle) * span * .72);
     part.rotation.set(.075 * Math.sin(angle * 1.3), i === 0 ? 0 : .28 + Math.sin(angle) * .68, .09 * Math.cos(angle));
     if (i) part.scale.setScalar(1 - .075 * i);
     group.add(part);

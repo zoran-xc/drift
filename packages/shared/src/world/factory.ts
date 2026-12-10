@@ -1,7 +1,9 @@
+import { readCompassTarget } from './ship-compass.js';
 import { GAME_CONFIG } from '../config/game-config.js';
 import { isParcelResource, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
+import { normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
 import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
 import { FLOTSAM_SPAWN_CONFIG } from './flotsam-spawn.js';
 import { FLOTSAM_SEEDS, isFlotsamKind, type FlotsamSaveData } from './flotsam.js';
@@ -29,7 +31,8 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
     const waterImpactAt = Number.isFinite(d.waterImpactAt) && d.waterImpactAt >= createdAt ? d.waterImpactAt : 0;
     const waterImpactSpeed = waterImpactAt && Number.isFinite(d.waterImpactSpeed)
       ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
-    drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed });
+    const compassTarget = readCompassTarget(itemId, d.compassTarget);
+    drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(compassTarget ? { compassTarget } : {}) });
   }
   return drops.flatMap(drop => {
     const counts = splitWorldDropCount(drop.itemId, drop.count);
@@ -84,6 +87,7 @@ export function createStarterShipConstruct(): ConstructData {
   return {
     id: 'ship_starter',
     kind: 'ship',
+    shipCore: { ...STARTER_SHIP_CORE },
     gridSize: 1,
     name: '初始浮木',
     origin: { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 },
@@ -171,7 +175,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     dayTime: typeof data.dayTime === 'number' && Number.isFinite(data.dayTime) ? data.dayTime : 0.25,
     ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0
       ? { worldTimeMs: data.worldTimeMs } : {}),
-    constructs: Array.isArray(data.constructs) ? data.constructs : [createStarterShipConstruct()],
+    constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizeShipCore(ship) : ship) : [createStarterShipConstruct()],
     ...(drops ? { drops } : {}),
     ...(flotsam ? { flotsam } : {}),
     players: data.players && typeof data.players === 'object' ? data.players : {},

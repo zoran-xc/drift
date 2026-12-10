@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { SHIP_COMPASS_ITEM } from '@drift/shared';
+import { createCompassModel } from './compass-model.js';
 import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -166,17 +168,10 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
+  if (itemId === SHIP_COMPASS_ITEM) return createCompassModel(castShadow);
   if (isSalvageItem(itemId)) {
-    const model = createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
-      itemId === 'tool_hammer' ? 'held' : 'drop', castShadow);
-    if (itemId === 'plastic') {
-      // The hotbar is one unit, so show a hand-sized sample of the same blue block mesh.
-      const group = new THREE.Group();
-      group.add(model.group);
-      model.group.scale.setScalar(.48);
-      return { group, dispose: model.dispose };
-    }
-    return model;
+    return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
+      itemId === 'tool_hammer' ? 'held' : 'grip', castShadow);
   }
   const group = new THREE.Group();
   const res: GearResources = { geometries: [], materials: [] };
@@ -190,8 +185,10 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
 
   if (itemId === 'palm_leaf') {
     const leaf = createPlantFiberModel();
+    leaf.group.scale.set(.385 / .75, .8, .385 / .75);
     leaf.group.traverse(part => { part.castShadow = castShadow; });
-    return leaf;
+    group.add(leaf.group);
+    return { group, dispose: leaf.dispose };
   }
   if (itemId === 'crate_block') {
     const mat = makeMat({ map: pack.crate, roughness: 0.86, metalness: 0.04 });

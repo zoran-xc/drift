@@ -12,7 +12,7 @@ import {
 } from '../systems/inventory-system.js';
 import { moveInventoryEquipment, parseInventoryEquipmentMovePayload } from '../systems/inventory-equipment-system.js';
 import { findFlotsamForPickup, retireFlotsam } from '../systems/flotsam-system.js';
-import { releaseWorldDrop, setWorldDropCount } from '../systems/world-drop-system.js';
+import { DROP_INTERACTION_GRACE_MS, releaseWorldDrop, setWorldDropCount } from '../systems/world-drop-system.js';
 import { WorldDropState, type WorldRoomState } from './world-state.js';
 
 
@@ -97,13 +97,13 @@ export function processInventoryDrop(
 
   for (const [index, count] of quantities.entries()) {
     const aim = quantities.length > 1
-      ? { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture,
+      ? { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture, pitch: playerState.pitch,
         yaw: playerState.yaw + (index - (quantities.length - 1) / 2) * .36 }
       : playerState;
     const drop = Object.assign(
       new WorldDropState(),
-      releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count),
-      { id: randomUUID(), count, createdAt: ctx.worldTimeMs },
+      releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count, payload.chargeLevel),
+      { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, compassTarget: removed.compassTarget },
     );
     ctx.state.drops.set(drop.id, drop);
   }
@@ -145,7 +145,8 @@ export function processPickupDrop(
   }
 
   const drop = ctx.state.drops.get(payload.dropId);
-  if (!drop || drop.phase === 'air') {
+  if (!drop || drop.phase === 'air'
+      || (drop.throwerId === userId && ctx.worldTimeMs - drop.createdAt < DROP_INTERACTION_GRACE_MS)) {
     return;
   }
 
@@ -162,6 +163,7 @@ export function processPickupDrop(
     playerSave.inventory,
     drop.itemId,
     drop.count,
+    drop.compassTarget,
   );
 
   if (added > 0) {

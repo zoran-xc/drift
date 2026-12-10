@@ -3,6 +3,7 @@ import { getBlockDef } from '../registries/blocks.js';
 import { getItemDef } from '../registries/items.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 import { getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
+import { isShipCoreCell, isShipFlagReservedCell } from './ship-core.js';
 
 export const RAFT_HAMMER_ITEM = 'tool_hammer';
 export const RAFT_BUILD_RECIPES = {
@@ -13,7 +14,15 @@ export const RAFT_BUILD_RECIPES = {
 
 export type RaftBuildKind = keyof typeof RAFT_BUILD_RECIPES | 'place';
 export type RaftBuildRotation = BlockData['rotation'];
-export interface RaftBuildTarget { kind: RaftBuildKind; gx: number; gz: number; rotation: RaftBuildRotation; gy?: number }
+export interface RaftBuildTarget {
+  kind: RaftBuildKind;
+  gx: number;
+  gz: number;
+  rotation: RaftBuildRotation;
+  gy?: number;
+  /** Explicit downgrade (0) is supported by the authority; the current hammer UI only upgrades. */
+  pontoonTarget?: 0 | 3;
+}
 export interface RaftBuildPlan { blockId: string; gy: number; item: string; cost: number }
 
 export function pontoonMask(block: BlockData): number {
@@ -21,7 +30,7 @@ export function pontoonMask(block: BlockData): number {
 }
 
 export function getRaftBlockMaxHp(block: BlockData): number {
-  return getBlockDef(isRaftFoundation(block.typeId) ? 'foundation' : block.typeId)?.maxHp ?? 100;
+  return getBlockDef(block.typeId)?.maxHp ?? (isRaftFoundation(block.typeId) ? getBlockDef('foundation')!.maxHp : 100);
 }
 
 export function getPlaceableRaftBlock(itemId: string | null | undefined): string | null {
@@ -49,7 +58,7 @@ export function getRaftBuildPlan(
 
   if (kind === 'place') {
     const blockId = getPlaceableRaftBlock(heldItemId);
-    if (!heldItemId || !blockId || !supported || raft.blocks[`${gx},1,${gz}`] || full()) return null;
+    if (!heldItemId || !blockId || !supported || isShipFlagReservedCell(raft, gx, 1, gz) || raft.blocks[`${gx},1,${gz}`] || full()) return null;
     const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
     if (occupants.some(p => {
       if (p.y >= raft.origin.y + top || p.y + GAME_CONFIG.PLAYER_HEIGHT <= raft.origin.y + bottom) return false;
@@ -63,17 +72,19 @@ export function getRaftBuildPlan(
   if (heldItemId !== RAFT_HAMMER_ITEM) return null;
   if (kind === 'repair') {
     const gy = target.gy ?? 0;
-    if (!Number.isSafeInteger(gy) || Math.abs(gy) > 2) return null;
+    if (!Number.isSafeInteger(gy) || Math.abs(gy) > 2 || isShipCoreCell(raft, gx, gy, gz)) return null;
     const block = raft.blocks[`${gx},${gy},${gz}`];
     const isWood = block && (isRaftFoundation(block.typeId) || block.typeId === 'crate' || block.typeId === 'pillar');
     return isWood && Number.isFinite(block.hp) && block.hp < getRaftBlockMaxHp(block)
       ? { blockId: block.typeId, gy, ...RAFT_BUILD_RECIPES.repair } : null;
   }
   if (kind === 'upgrade') {
-    if (!supported) return null;
+    if (!supported || (target.gy ?? 0) !== 0) return null;
     const mask = pontoonMask(tile);
-    return mask === 3 ? null : { blockId: tile.typeId, gy: 0,
-      item: RAFT_BUILD_RECIPES.upgrade.item, cost: RAFT_BUILD_RECIPES.upgrade.cost * (mask === 0 ? 2 : 1) };
+    const desired = target.pontoonTarget ?? 3;
+    if ((desired !== 0 && desired !== 3) || mask === desired) return null;
+    return { blockId: tile.typeId, gy: 0, item: RAFT_BUILD_RECIPES.upgrade.item,
+      cost: desired === 0 ? 0 : RAFT_BUILD_RECIPES.upgrade.cost * (mask === 0 ? 2 : 1) };
   }
   if (kind !== 'deck' || tile || full()) return null;
   const adjacent = [[gx-1,gz],[gx+1,gz],[gx,gz-1],[gx,gz+1]].some(([nx,nz]) => {

@@ -32,6 +32,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
+  const appliedLife = useRef<{ room: string; epoch: number; life: string } | null>(null);
   const [fps, setFps] = useState<number>(60);
 
   const inRoom = useAppStore((s) => s.inRoom);
@@ -44,12 +45,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const firstConstruct = roomConstruct ?? activeSnapshot?.constructs[0];
   const players = useAppStore((s) => s.players);
   const paused = useAppStore((s) => s.paused);
+  const localLife = players.find(player => player.userId === user?.id)?.life ?? 'alive';
   const inventoryOpen = useAppStore((s) => s.inventoryOpen);
   const activeModal = useAppStore((s) => s.activeModal);
   const chatOpen = useAppStore((s) => s.chatOpen);
   const inventory = useAppStore((s) => s.inventory);
   const selectedHotbar = useAppStore((s) => s.selectedHotbar);
   const heldItemId = inventory[selectedHotbar]?.itemId ?? null;
+  const compassTarget = inventory[selectedHotbar]?.compassTarget;
 
   const avatarDna = useAvatarStore((s) => s.dna);
   const previewAction = useAvatarStore((s) => s.previewAction);
@@ -131,6 +134,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
           wasLocked &&
           !locked &&
           current.inRoom &&
+          !current.players.some(p => p.userId === current.user?.id && p.life !== 'alive') &&
           current.isHost &&
           current.players.length === 1 &&
           !current.chatOpen &&
@@ -164,11 +168,19 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
         mgr.setRaftMotion(state.raftMotion);
       }
       mgr.setPlayers(state.players);
+      const local = state.players.find(p => p.userId === state.user?.id);
+      if (state.inRoom && state.roomMeta && local) {
+        mgr.setInitialLocalPose(local);
+        restoredPoseRoomRef.current = state.roomMeta.roomId;
+        appliedLife.current = { room: state.roomMeta.roomId, epoch: local.lifeEpoch, life: local.life };
+        mgr.setLocalLifeBlocked(local.life !== 'alive');
+      }
       mgr.setWorldDrops(state.worldDrops);
       mgr.setFlotsam(state.flotsam);
-      mgr.setLocalHeldItem(state.inventory[state.selectedHotbar]?.itemId ?? null);
+      const held = state.inventory[state.selectedHotbar];
+      mgr.setLocalHeldItem(held?.itemId ?? null, held?.compassTarget);
       mgr.setInputEnabled(
-        state.inRoom &&
+        state.inRoom && local?.life !== 'dead' && local?.life !== 'downed' &&
           !state.paused && state.roomClock?.pausedAtMs == null &&
           !state.inventoryOpen &&
           state.activeModal === 'none' &&
@@ -198,7 +210,8 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     if (!inRoom) return;
     const pauseSinglePlayer = () => {
       const state = useAppStore.getState();
-      if (state.inRoom && state.isHost && state.players.length === 1 && !state.paused) {
+      if (state.inRoom && state.isHost && state.players.length === 1 && !state.paused
+          && !state.players.some(p => p.userId === state.user?.id && p.life !== 'alive')) {
         state.setPaused(true);
       }
     };
@@ -302,20 +315,25 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     if (!mgr) return;
     mgr.setPlayers(players);
 
-    if (inRoom && user && roomMeta && restoredPoseRoomRef.current !== roomMeta.roomId) {
-      const me = players.find((p) => p.userId === user.id);
-      if (me) {
-        restoredPoseRoomRef.current = roomMeta.roomId;
-        mgr.setInitialLocalPose({
-          x: me.x,
-          y: me.y,
-          z: me.z,
-          yaw: me.yaw,
-          pitch: me.pitch,
-        });
-        useAppStore.getState().setSelectedHotbar(me.selectedHotbar);
-      }
+    if (!inRoom || !user || !roomMeta) {
+      restoredPoseRoomRef.current = null;
+      appliedLife.current = null;
+      mgr.setLocalLifeBlocked(false);
+      return;
     }
+    const me = players.find(p => p.userId === user.id);
+    if (!me) return;
+    const transition = appliedLife.current;
+    const newRoom = restoredPoseRoomRef.current !== roomMeta.roomId;
+    if (newRoom || transition?.epoch !== me.lifeEpoch || transition?.life !== me.life || me.carriedBy) {
+      mgr.setInitialLocalPose(me);
+    }
+    if (newRoom) {
+      restoredPoseRoomRef.current = roomMeta.roomId;
+      useAppStore.getState().setSelectedHotbar(me.selectedHotbar);
+    }
+    mgr.setLocalLifeBlocked(me.life !== 'alive');
+    appliedLife.current = { room: roomMeta.roomId, epoch: me.lifeEpoch, life: me.life };
   }, [inRoom, players, roomMeta, user]);
 
   // 同步全部用户设置
@@ -338,26 +356,26 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
 
   // 同步当前快捷栏手持物品到第一人称（仅显示物品本身）
   useEffect(() => {
-    managerRef.current?.setLocalHeldItem(heldItemId);
-  }, [heldItemId]);
+    managerRef.current?.setLocalHeldItem(heldItemId, compassTarget);
+  }, [heldItemId, compassTarget]);
 
   // 控制输入开关与暂停/背包/弹窗时的 Pointer Lock 释放
   useEffect(() => {
     const mgr = managerRef.current;
     if (!mgr) return;
-    const lockAllowed = inRoom && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
+    const lockAllowed = inRoom && localLife === 'alive' && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
     mgr.setInputEnabled(lockAllowed && roomClock?.pausedAtMs == null);
     if (!lockAllowed) {
       mgr.exitPointerLock();
     }
-  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused, roomClock]);
+  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused, roomClock, localLife]);
 
   // 响应暂停菜单「继续漂流」请求 Pointer Lock
   useEffect(() => {
     const handleRequestLock = () => {
       const state = useAppStore.getState();
       if (
-        state.inRoom &&
+        state.inRoom && !state.players.some(p => p.userId === state.user?.id && p.life !== 'alive') &&
         !state.paused &&
         !state.inventoryOpen &&
         state.activeModal === 'none' &&
@@ -378,8 +396,9 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     const intervalMs = Math.round(1000 / GAME_CONFIG.SERVER_TICK_RATE);
     const timer = window.setInterval(() => {
       const pose = managerRef.current?.getLocalNetworkPose();
-      if (pose) {
-        sendPlayerMove(pose);
+      const applied = appliedLife.current;
+      if (pose && applied?.life === 'alive') {
+        sendPlayerMove({ ...pose, lifeEpoch: applied.epoch });
       }
     }, intervalMs);
     return () => window.clearInterval(timer);

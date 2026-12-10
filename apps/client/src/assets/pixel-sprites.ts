@@ -174,22 +174,22 @@ function drawItemPixels(rows: readonly string[], palette: Record<string, string>
 }
 
 export function drawPlasticCanvas(): HTMLCanvasElement {
-  // Same molded blue block as the real 3D inventory model, with three readable faces.
+  // Fallback for the same rounded blue disc used by the 3D renderer.
   return drawItemPixels([
     '................',
-    '.......11.......',
-    '.....114411.....',
-    '...1144444411...',
-    '..144444444441..',
-    '..122444443311..',
-    '..122224433351..',
-    '..122222333551..',
-    '..122222335551..',
-    '..122522335531..',
-    '..122222335531..',
-    '...1122233531...',
-    '.....112331.....',
-    '.......111......',
+    '................',
+    '......1111......',
+    '....11444411....',
+    '...1444444441...',
+    '..144445444441..',
+    '.14444244444441.',
+    '.14224444444241.',
+    '.13222444442231.',
+    '.13222222222231.',
+    '..133222222331..',
+    '...1133333311...',
+    '.....111111.....',
+    '................',
     '................',
     '................',
   ], { 1: '#193d54', 2: '#407ea2', 3: '#316884', 4: '#73b2cb', 5: '#4b8fae' });
@@ -364,6 +364,22 @@ function drawDenseItemCanvas(metal: boolean): HTMLCanvasElement {
   return canvas;
 }
 
+function drawCompassItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  px(ctx, 5, 2, '#594226', 6, 12);
+  px(ctx, 2, 5, '#594226', 12, 6);
+  px(ctx, 3, 3, '#b08f4d', 10, 10);
+  px(ctx, 2, 5, '#c19d59', 12, 6);
+  px(ctx, 5, 2, '#efd384', 6, 2);
+  px(ctx, 4, 4, '#233634', 8, 8);
+  px(ctx, 5, 5, '#314544', 6, 6);
+  px(ctx, 8, 5, '#f58d77', 1, 2);
+  px(ctx, 7, 7, '#f58d77', 2, 1);
+  px(ctx, 7, 8, '#dfd2a6', 2, 1);
+  px(ctx, 7, 9, '#dfd2a6', 1, 2);
+  return canvas;
+}
+
 export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
   switch (itemId) {
     case 'plank':
@@ -372,6 +388,8 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawPlasticCanvas();
     case 'tool_hammer':
       return drawHammerItemCanvas();
+    case 'tool_compass':
+      return drawCompassItemCanvas();
     case 'palm_leaf':
       return drawPalmLeafCanvas();
     case 'foundation_block':

@@ -1,5 +1,5 @@
 import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
-import { RAFT_DECK_TOP_Y, type DropPhase, type FlotsamKind, type PlayerPosture } from '@drift/shared';
+import { RAFT_DECK_TOP_Y, type DropPhase, type FlotsamKind, type PlayerLife, type PlayerPosture } from '@drift/shared';
 
 export class PlayerRoomState extends Schema {
   userId = '';
@@ -12,6 +12,10 @@ export class PlayerRoomState extends Schema {
   yaw = 0;
   pitch = 0;
   posture: PlayerPosture = 'stand';
+  hp = 100;
+  life: PlayerLife = 'alive';
+  carriedBy = '';
+  lifeEpoch = 0;
   moving = false;
   sprinting = false;
   selectedHotbar = 0;
@@ -32,6 +36,10 @@ defineTypes(PlayerRoomState, {
   yaw: 'number',
   pitch: 'number',
   posture: 'string',
+  hp: 'number',
+  life: 'string',
+  carriedBy: 'string',
+  lifeEpoch: 'number',
   moving: 'boolean',
   sprinting: 'boolean',
   selectedHotbar: 'number',
@@ -73,6 +81,10 @@ export class WorldDropState extends Schema {
   createdAt = 0;
   waterImpactAt = 0;
   waterImpactSpeed = 0;
+  // Runtime-only owner for the post-release pickup grace; it is never sent to clients or saved.
+  throwerId?: string;
+  // Private server metadata, delivered only with the next owner's inventory sync.
+  compassTarget?: string;
 }
 
 defineTypes(WorldDropState, {

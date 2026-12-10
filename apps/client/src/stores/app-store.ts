@@ -9,6 +9,7 @@ import {
   type FlotsamBody,
   type InventorySlot,
   type PlayerPosture,
+  type PlayerLife,
   type RoomMetaPayload,
   type RaftMotion,
   type RoomClockState,
@@ -29,6 +30,10 @@ export interface RoomPlayerItem {
   yaw: number;
   pitch: number;
   posture: PlayerPosture;
+  hp: number;
+  life: PlayerLife;
+  carriedBy: string;
+  lifeEpoch: number;
   moving: boolean;
   sprinting: boolean;
   selectedHotbar: number;

@@ -6,6 +6,7 @@ import {
   type AvatarDNA,
   type ConstructData,
   type PlayerPosture,
+  type PlayerLife,
   type RaftWaveTransform,
 } from '@drift/shared';
 import {
@@ -28,6 +29,8 @@ export interface RoomPlayerVisual {
   yaw?: number;
   pitch?: number;
   posture?: PlayerPosture;
+  life?: PlayerLife;
+  carriedBy?: string;
   moving?: boolean;
   sprinting?: boolean;
   heldItemId?: string | null;
@@ -51,6 +54,8 @@ interface ActiveRemotePlayer {
   targetYaw: number;
   verticalVelocity: number;
   posture: PlayerPosture;
+  life: PlayerLife;
+  carried: boolean;
   moving: boolean;
   sprinting: boolean;
   onRaft: boolean;
@@ -100,6 +105,8 @@ export class RemotePlayerManager {
         if (player.z !== undefined) existing.targetZ = player.z;
         if (player.yaw !== undefined) existing.targetYaw = player.yaw;
         existing.posture = player.posture ?? 'stand';
+        existing.life = player.life ?? 'alive';
+        existing.carried = !!player.carriedBy;
         existing.moving = player.moving ?? false;
         existing.sprinting = player.sprinting ?? false;
         if (player.heldItemId !== undefined) {
@@ -151,6 +158,8 @@ export class RemotePlayerManager {
         targetYaw: initYaw,
         verticalVelocity: 0,
         posture: player.posture ?? 'stand',
+        life: player.life ?? 'alive',
+        carried: !!player.carriedBy,
         moving: player.moving ?? false,
         sprinting: player.sprinting ?? false,
         onRaft: false,
@@ -237,6 +246,10 @@ export class RemotePlayerManager {
     entry.onRaft = onRaft;
 
     const root = entry.avatar;
+    root.visible = entry.life !== 'dead';
+    root.rotation.order = 'YXZ';
+    root.rotation.x = entry.life === 'downed' ? (entry.carried ? -1.43 : -Math.PI * .5) : 0;
+    entry.nameplate.visible = entry.life === 'alive';
     if (onRaft && construct) {
       if (root.parent !== this.raftPlayerMount) {
         this.raftPlayerMount.add(root);

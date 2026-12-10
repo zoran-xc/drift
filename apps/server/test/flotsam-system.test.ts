@@ -53,7 +53,9 @@ test('spawn union rejects proximity to any hull or player and factors eye height
   assert.equal(rules.zone({ x: 335, z: 0 }), 'near', 'any observer vetoes');
   assert.equal(rules.zone({ x: 330, z: -38 }), 'visible', 'front visible range suppresses sudden spawns');
   assert.equal(rules.zone({ x: 330, z: 38 }), 'candidate', 'guest gains spawn zone without the raft');
-  assert.equal(rules.zone({ x: 180, z: 95 }), 'outside');
+  const nominal = createFlotsamSpawnRules({ ships: [], observers: [observed()] });
+  assert.equal(nominal.zone({ x: 220, z: 0 }), 'candidate');
+  assert.equal(nominal.zone({ x: 226, z: 0 }), 'outside');
   const high = observed(330, 0, 50, 0, -Math.PI / 2);
   assert.equal(createFlotsamSpawnRules({ ships: [], observers: [high] }).zone({ x: 330, z: -33 }), 'candidate');
   const down = observed(330, 0, 28, 0, -Math.PI / 2);
@@ -98,7 +100,8 @@ test('spawn is gradual, fills independent sides, follows actual currents, and en
 });
 
 test('recycle waits a full uninterrupted out-of-retention period, then retires without teleporting', () => {
-  const bodies = [makeSlot(250, 0, true)];
+  const outside = FLOTSAM_SPAWN_CONFIG.retentionRadius + 60;
+  const bodies = [makeSlot(outside, 0, true)];
   const near = { ships: [], observers: [observed(100)] };
   const far = { ships: [], observers: [observed()] };
   const neverSpawn = (ctx: typeof far, now: number) => refreshNaturalFlotsam(bodies, ctx, now, 42, [], false);
@@ -112,14 +115,14 @@ test('recycle waits a full uninterrupted out-of-retention period, then retires w
   neverSpawn(far, 26_000);
   assert.equal(bodies[0]!.active, false);
   assert.equal(bodies[0]!.generation, 7);
-  assert.equal(bodies[0]!.x, 250);
+  assert.equal(bodies[0]!.x, outside);
   assert.ok(bodies[0]!.respawnAt > 26_000);
   let rate = 0;
   const random = () => rate++ % 2 === 0 ? 0 : .5;
   refreshNaturalFlotsam(bodies, far, bodies[0]!.respawnAt, 42, [], true, random);
   assert.equal(bodies[0]!.active, true);
   assert.equal(bodies[0]!.generation, 8);
-  assert.notEqual(bodies[0]!.x, 250);
+  assert.notEqual(bodies[0]!.x, outside);
 });
 
 test('spawn frustum honors bounded camera hints without changing movement position', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AvatarDNA } from '@drift/shared';
 import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip, VIEW_WRIST_OFFSET } from './first-person-grip.js';
+import { COMPASS_NEEDLE_NAME } from './compass-model.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY } from './humanoid-anatomy.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
 
@@ -23,6 +24,8 @@ export class FirstPersonHand {
   private readonly grip = new FirstPersonGrip();
   private readonly wristShift = new THREE.Vector3();
 
+  private compassHeading: number | null = null;
+  private compassNeedle: THREE.Object3D | undefined;
   private currentItemId: string | null = null;
   private requestedItemId: string | null = null;
   private anatomy = MALE_ANATOMY;
@@ -77,9 +80,18 @@ export class FirstPersonHand {
     }
   }
 
+  public setCompassHeading(heading: number | null): void {
+    this.compassHeading = heading;
+    const needle = this.compassNeedle;
+    if (!needle) return;
+    needle.visible = heading !== null;
+    if (heading !== null) needle.rotation.z = -heading;
+  }
+
   private swapHeldItem(itemId: string | null): void {
     if (this.currentItemId === itemId) return;
     this.currentItemId = itemId;
+    this.compassNeedle = undefined;
 
     if (this.activeVisual) {
       this.itemMount.clear();
@@ -90,6 +102,8 @@ export class FirstPersonHand {
     if (itemId) {
       const visual = createHeldItemVisual(itemId, false);
       this.activeVisual = visual;
+      this.compassNeedle = visual.group.getObjectByName(COMPASS_NEEDLE_NAME);
+      this.setCompassHeading(this.compassHeading);
       const point = gripAnchorForItem(itemId);
       visual.group.position.set(-point[0], -point[1], -point[2]);
       this.itemMount.add(visual.group);

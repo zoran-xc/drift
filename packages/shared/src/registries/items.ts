@@ -108,6 +108,15 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     description: '方木锤头与木柄制成的木工锤',
     waterBody: solidWaterBody('wood', .003),
   },
+  tool_compass: {
+    id: 'tool_compass',
+    name: '指南针',
+    category: 'tool',
+    maxStack: 1,
+    colorHex: 0xcdab60,
+    description: '手持时可对准船旗绑定，指针跟随船旗',
+    waterBody: { material: 'metal', massKg: .15, volumeM3: .00009 },
+  },
   debug_wand: {
     id: 'debug_wand',
     waterBody: solidWaterBody('wood', .005),
