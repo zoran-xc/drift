@@ -128,7 +128,7 @@ interface DropsMapLike {
 interface WorldRoomStateLike {
   players?: PlayersMapLike;
   drops?: DropsMapLike;
-  flotsam?: ArrayLike<{ x?: unknown; z?: unknown; kind?: unknown; active?: unknown; generation?: unknown }>;
+  flotsam?: ArrayLike<{ x?: unknown; z?: unknown; kind?: unknown; active?: unknown; generation?: unknown; surfaceOffset?: unknown; emerging?: unknown }>;
   hostUserId?: unknown;
 }
 
@@ -334,6 +334,8 @@ function syncRoomState(state: WorldRoomStateLike | undefined): void {
     kind: isFlotsamKind(body?.kind) ? body.kind : 'plank',
     active: body?.active === true && isFlotsamKind(body.kind),
     generation: finiteOr(body?.generation, 0),
+    surfaceOffset: Math.min(0, finiteOr(body?.surfaceOffset, 0)),
+    emerging: body?.emerging === true,
   }));
   const players = extractPlayersFromState(state, hostUserId);
   const playersUnchanged = players.length === store.players.length && players.every((player, i) => {

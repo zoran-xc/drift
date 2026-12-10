@@ -54,6 +54,8 @@ export class FlotsamRoomState extends Schema {
   kind: FlotsamKind = 'plank';
   active = true;
   generation = 0;
+  surfaceOffset = 0;
+  emerging = false;
   respawnAt = 0;
   outsideSince?: number;
 }
@@ -64,6 +66,8 @@ defineTypes(FlotsamRoomState, {
   kind: 'string',
   active: 'boolean',
   generation: 'number',
+  surfaceOffset: 'number',
+  emerging: 'boolean',
 });
 
 export class WorldDropState extends Schema {

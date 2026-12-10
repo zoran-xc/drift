@@ -74,6 +74,9 @@ export interface FlotsamBody extends FlotsamPosition {
   kind: FlotsamKind;
   active: boolean;
   generation: number;
+  /** While rising, vertical center offset relative to the local simulated water surface. */
+  surfaceOffset?: number;
+  emerging?: boolean;
 }
 
 export function getFlotsamPickupId(index: number, generation: number): string {
@@ -86,3 +89,5 @@ export interface SurfaceDriftVelocity {
 }
 
 export type FlotsamSaveData = FlotsamPosition & SurfaceDriftVelocity & Partial<FlotsamBody> & { respawnAt?: number };
+
+export const STARTER_FLOTSAM_PENDING = 'starterFlotsamPending';

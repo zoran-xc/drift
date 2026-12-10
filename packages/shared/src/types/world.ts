@@ -107,6 +107,7 @@ export interface WorldSnapshot {
   /** Optional for older schema-v1 worlds. Coordinates and velocity are authoritative. */
   drops?: WorldDropSaveData[];
   flotsam?: FlotsamSaveData[];
+  nextFlotsamEmergenceAt?: number;
   worldFlags: Record<string, boolean>;
 }
 

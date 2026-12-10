@@ -6,7 +6,7 @@ import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } 
 import { normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
 import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
 import { FLOTSAM_SPAWN_CONFIG } from './flotsam-spawn.js';
-import { FLOTSAM_SEEDS, isFlotsamKind, type FlotsamSaveData } from './flotsam.js';
+import { FLOTSAM_SEEDS, isFlotsamKind, STARTER_FLOTSAM_PENDING, type FlotsamSaveData } from './flotsam.js';
 
 export const WORLD_SCHEMA_VERSION = 1 as const;
 export const MAX_WORLD_DROPS = 80;
@@ -56,7 +56,7 @@ function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
   const bodies: FlotsamSaveData[] = [];
   for (const body of raw) {
     if (!body || typeof body !== 'object') return undefined;
-    const { x, z, vx, vz, kind, active, generation, respawnAt } = body as Partial<FlotsamSaveData>;
+    const { x, z, vx, vz, kind, active, generation, respawnAt, surfaceOffset, emerging } = body as Partial<FlotsamSaveData>;
     if (typeof x !== 'number' || typeof z !== 'number' || typeof vx !== 'number' || typeof vz !== 'number'
         || ![x, z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
         || ![vx, vz].every((n) => Number.isFinite(n) && Math.abs(n) <= 10)) return undefined;
@@ -66,6 +66,8 @@ function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
       ...(typeof active === 'boolean' ? { active } : {}),
       ...(typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : {}),
       ...(typeof respawnAt === 'number' && Number.isFinite(respawnAt) && respawnAt >= 0 ? { respawnAt } : {}),
+      ...(emerging === true && typeof surfaceOffset === 'number' && Number.isFinite(surfaceOffset)
+        && surfaceOffset < 0 ? { emerging: true, surfaceOffset: Math.max(-18, surfaceOffset) } : {}),
     });
   }
   return bodies;
@@ -144,7 +146,7 @@ export function createInitialWorldSnapshot(params: {
     dayTime: 0.25,
     constructs: [createStarterShipConstruct()],
     players: {},
-    worldFlags: {},
+    worldFlags: { [STARTER_FLOTSAM_PENDING]: true },
   };
 }
 
@@ -178,6 +180,8 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizeShipCore(ship) : ship) : [createStarterShipConstruct()],
     ...(drops ? { drops } : {}),
     ...(flotsam ? { flotsam } : {}),
+    ...(typeof data.nextFlotsamEmergenceAt === 'number' && Number.isFinite(data.nextFlotsamEmergenceAt)
+      && data.nextFlotsamEmergenceAt >= 0 ? { nextFlotsamEmergenceAt: data.nextFlotsamEmergenceAt } : {}),
     players: data.players && typeof data.players === 'object' ? data.players : {},
     worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},
   };

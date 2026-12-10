@@ -6,6 +6,7 @@ import {
   FLOTSAM_VARIANTS,
   getFlotsamPickupId,
   getFlotsamCellKey,
+  getShipFlagAnchor,
   type FlotsamSpawnContext,
   type FlotsamBody,
   getTerrainHeight,
@@ -27,6 +28,8 @@ const RESPAWN_DELAY_MS = 18_000;
 
 export function retireFlotsam(body: CollectableFlotsam, now: number): void {
   body.active = false;
+  body.emerging = false;
+  body.surfaceOffset = 0;
   body.outsideSince = undefined;
   body.respawnAt = now + RESPAWN_DELAY_MS;
 }
@@ -38,7 +41,7 @@ export function findFlotsamForPickup(
   if (!match) return undefined;
   const index = Number(match[1]);
   const body = bodies[index];
-  if (!body?.active || getFlotsamPickupId(index, body.generation) !== pickupId) return undefined;
+  if (!body?.active || body.emerging || getFlotsamPickupId(index, body.generation) !== pickupId) return undefined;
   return Math.hypot(player.x - body.x, player.y - GAME_CONFIG.SEA_LEVEL, player.z - body.z) <= maxDistance
     ? body : undefined;
 }
@@ -46,10 +49,10 @@ export function findFlotsamForPickup(
 export function mergeTouchingLeaves(bodies: ArrayLike<CollectableFlotsam | undefined>, now: number): void {
   for (let i = 0; i < bodies.length; i++) {
     const a = bodies[i];
-    if (!a?.active || (a.kind !== 'leaf' && a.kind !== 'leaf-pair')) continue;
+    if (!a?.active || a.emerging || (a.kind !== 'leaf' && a.kind !== 'leaf-pair')) continue;
     for (let j = i + 1; j < bodies.length; j++) {
       const b = bodies[j];
-      if (!b?.active || (b.kind !== 'leaf' && b.kind !== 'leaf-pair')) continue;
+      if (!b?.active || b.emerging || (b.kind !== 'leaf' && b.kind !== 'leaf-pair')) continue;
       const size: number = FLOTSAM_VARIANTS[a.kind].count + FLOTSAM_VARIANTS[b.kind].count;
       if (size > 3 || Math.hypot(a.x - b.x, a.z - b.z) > .43) continue;
       a.kind = size === 2 ? 'leaf-pair' : 'leaf-bundle';
@@ -143,15 +146,114 @@ function slidePinnedBody(
   }
 }
 
-/** Slot identity persists; leaving the retention zone starts a timer, never moves a live body. */
+interface SpawnProbe extends FlotsamPosition { unseenSince: number | null; blockedSince?: number }
+
+export interface FlotsamSpawnMemory {
+  probes: SpawnProbe[];
+  nextEmergenceAt: number;
+  chanceState: number;
+}
+
+export function createFlotsamSpawnMemory(seed: number, now: number, nextEmergenceAt?: number): FlotsamSpawnMemory {
+  return {
+    probes: [],
+    nextEmergenceAt: nextEmergenceAt ?? now + FLOTSAM_SPAWN_CONFIG.emergenceCooldownMs,
+    chanceState: (seed ^ (now | 0)) >>> 0,
+  };
+}
+
+function nextChance(memory: FlotsamSpawnMemory): number {
+  memory.chanceState = (Math.imul(memory.chanceState, 1664525) + 1013904223) >>> 0;
+  return memory.chanceState / 0x100000000;
+}
+
+type NaturalPool = ArrayLike<CollectableFlotsam | undefined>;
+const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function activate(
+  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0,
+): void {
+  const generation = body.generation + 1;
+  const kind = FLOTSAM_SEEDS[(index + generation - 1) % FLOTSAM_SEEDS.length]!.kind;
+  const current = sampleOceanCurrent(seed, at.x, at.z);
+  Object.assign(body, {
+    x: at.x, z: at.z, vx: current.x, vz: current.z, active: true, respawnAt: 0,
+    kind, generation, outsideSince: undefined, surfaceOffset, emerging: surfaceOffset < 0,
+  });
+}
+
+/** Starter debris is never replenished by this path; the room clears the saved marker at creation. */
+export function seedStarterFlotsam(
+  bodies: NaturalPool, ship: ConstructData, seed: number, manualFloating: readonly FlotsamPosition[] = [],
+): number {
+  const anchor = getShipFlagAnchor(ship);
+  if (!anchor) return 0;
+  const current = sampleOceanCurrent(seed, anchor.x, anchor.z);
+  const upstream = Math.atan2(-current.z, -current.x);
+  const occupied: FlotsamPosition[] = [...manualFloating];
+  let count = 0;
+  // A couple of very near pieces in current/up-current reach, then a loose ring rather than a pile.
+  for (let i = 0; i < 30 && count < FLOTSAM_SPAWN_CONFIG.starterCount; i++) {
+    const heading = upstream + [0, 2.3, -1.75, .85, -2.65, 1.6][i % 6]! + Math.floor(i / 6) * .37;
+    const reach = [4.6, 6.6, 8.8, 11.2, 13.4, 16][i % 6]! + Math.floor(i / 6) * 1.4;
+    const point = { x: anchor.x + Math.cos(heading) * reach, z: anchor.z + Math.sin(heading) * reach };
+    if (occupied.length >= FLOTSAM_SPAWN_CONFIG.roomCap
+        || occupied.filter(item => getFlotsamCellKey(item) === getFlotsamCellKey(point)).length >= FLOTSAM_SPAWN_CONFIG.cellCap
+        || occupied.some(item => distance(item, point) < FLOTSAM_SPAWN_CONFIG.minSpawnSpacing)
+        || getTerrainHeight(seed, point.x, point.z) >= GAME_CONFIG.SEA_LEVEL
+        || isPositionOverRaft(ship, point.x, point.z, 1.15)) continue;
+    const body = bodies[count];
+    if (!body) break;
+    activate(body, count, point, seed);
+    occupied.push(point);
+    count++;
+  }
+  return count;
+}
+
+/** Keep rising debris below submerged supports; only cross the surface once clear of all hulls. */
+export function stepEmergingFlotsam(
+  body: CollectableFlotsam, radius: number, ships: readonly ConstructData[], seed: number, dt: number, response: number,
+): void {
+  let offset = body.surfaceOffset ?? 0;
+  const hullClearance = 1.05 + radius;
+  const nearHull = () => ships.some(ship => isPositionOverRaft(ship, body.x, body.z, radius + .65));
+  const underHull = () => ships.some(ship => isPositionOverRaft(ship, body.x, body.z, radius + .28));
+  const canFloatAt = (x: number, z: number) => getTerrainHeight(seed, x, z) < GAME_CONFIG.SEA_LEVEL + offset - radius;
+  const current = sampleOceanCurrent(seed, body.x, body.z);
+  // Deep bodies freely cross beneath the wood; shallow bodies slide along it, never crossing it.
+  const blockers = offset > -hullClearance ? ships : [];
+  stepFloatingBody(body, radius + .28, [], blockers[0], current, dt, response, canFloatAt, blockers.slice(1));
+  if (underHull() && offset > -hullClearance) offset = Math.max(-hullClearance, offset - dt);
+  else if (!nearHull() || offset <= -hullClearance) {
+    const ceiling = nearHull() ? -hullClearance : 0;
+    offset = Math.min(ceiling, offset + dt * .52);
+  }
+  body.surfaceOffset = offset;
+  if (offset >= 0) body.emerging = false;
+}
+
+/** Every observation of an exact candidate resets the continuous unseen timer. */
 export function refreshNaturalFlotsam(
-  bodies: ArrayLike<CollectableFlotsam | undefined>, context: FlotsamSpawnContext, now: number, seed: number,
+  bodies: NaturalPool, context: FlotsamSpawnContext, now: number, seed: number, memory: FlotsamSpawnMemory,
   manualFloating: readonly FlotsamPosition[] = [], spawnAllowed = true, random = Math.random,
+  emergenceRandom = () => nextChance(memory),
 ): void {
   const cfg = FLOTSAM_SPAWN_CONFIG;
   const rules = createFlotsamSpawnRules(context);
+  memory.probes = memory.probes.filter(probe => {
+    const zone = rules.zone(probe);
+    if (zone === 'outside' || zone === 'near') return false;
+    if (zone === 'visible') {
+      probe.unseenSince = null;
+      probe.blockedSince ??= now;
+      return now - probe.blockedSince < cfg.normalUnseenMs;
+    }
+    probe.blockedSince = undefined;
+    probe.unseenSince ??= now;
+    return true;
+  });
   const active: CollectableFlotsam[] = [];
-  const density = new Map<string, number>();
   let slot: CollectableFlotsam | undefined;
   let slotIndex = -1;
   for (let index = 0; index < bodies.length; index++) {
@@ -175,42 +277,70 @@ export function refreshNaturalFlotsam(
   }
   if (!slot || active.length + manualFloating.length >= cfg.roomCap) return;
   const occupied = [...active, ...manualFloating];
+  const density = new Map<string, number>();
   for (const body of occupied) {
     const key = getFlotsamCellKey(body);
     density.set(key, (density.get(key) ?? 0) + 1);
   }
-
+  const available = (point: FlotsamPosition) => (density.get(getFlotsamCellKey(point)) ?? 0) < cfg.cellCap
+    && !occupied.some(body => distance(body, point) < cfg.minSpawnSpacing)
+    && getTerrainHeight(seed, point.x, point.z) < GAME_CONFIG.SEA_LEVEL;
   const radius = context.radius ?? cfg.spawnRadius;
-  // Give disconnected groups independent opportunities, but don't multiply a raft's density
-  // merely because several players are standing together on the same deck. Most depleted first.
   const anchors: FlotsamPosition[] = [];
-  const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
   for (const anchor of rules.anchors) {
     if (!anchors.some(a => distance(a, anchor) < radius / 3)) anchors.push(anchor);
   }
+
+  // Rare births consume the same one-object budget and the same caps. Unlike ordinary births, a
+  // body can originate anywhere in range, including beneath the raft. No surface pop in yellow.
+  if (anchors.length && now >= memory.nextEmergenceAt && !active.some(body => body.emerging)) {
+    memory.nextEmergenceAt = now + cfg.emergenceRetryMs;
+    if (emergenceRandom() < cfg.emergenceChance) {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const anchor = anchors[Math.floor(emergenceRandom() * anchors.length)] ?? anchors[0]!;
+        const angle = emergenceRandom() * Math.PI * 2;
+        const range = attempt === 0 && emergenceRandom() < .35 ? 0
+          : Math.sqrt(emergenceRandom()) * radius * (attempt < 6 ? .12 : 1);
+        const point = { x: anchor.x + Math.cos(angle) * range, z: anchor.z + Math.sin(angle) * range };
+        if (!rules.inRange(point) || !available(point)) continue;
+        const offset = Math.max(-18, getTerrainHeight(seed, point.x, point.z) - GAME_CONFIG.SEA_LEVEL + 1.0);
+        if (offset >= -1.7) continue;
+        activate(slot, slotIndex, point, seed, offset);
+        memory.nextEmergenceAt = now + cfg.emergenceCooldownMs;
+        return;
+      }
+    }
+  }
+
   const candidates = anchors.map(anchor => ({
     anchor, count: active.filter(body => distance(body, anchor) <= radius).length,
   })).filter(a => a.count < cfg.nearbyTarget).sort((a, b) => a.count - b.count);
+  memory.probes = memory.probes.filter(probe => available(probe) && candidates.some(a => distance(a.anchor, probe) <= radius));
 
   for (const { anchor } of candidates) {
-    for (let attempt = 0; attempt < 12; attempt++) {
+    const ready = memory.probes.findIndex(probe => probe.unseenSince !== null
+      && now - probe.unseenSince >= cfg.normalUnseenMs && distance(anchor, probe) <= radius);
+    if (ready >= 0) {
+      activate(slot, slotIndex, memory.probes[ready]!, seed);
+      memory.probes.splice(ready, 1);
+      return;
+    }
+  }
+
+  // Small rotating exact-point probe pool per anchor. No blind per-cell approximations and no
+  // unbounded map as players move: anywhere visible continuously, a probe never matures.
+  for (const { anchor } of candidates) {
+    let count = memory.probes.filter(probe => probe.unseenSince !== null && distance(anchor, probe) <= radius).length;
+    for (let attempt = 0; attempt < 12 && count < 4; attempt++) {
       const angle = random() * Math.PI * 2;
       const reach = radius * (attempt < 6 ? .62 : 1);
       if (reach <= cfg.playerSafeRadius) continue;
       const range = Math.sqrt(cfg.playerSafeRadius ** 2 + random() * (reach ** 2 - cfg.playerSafeRadius ** 2));
       const point = { x: anchor.x + Math.cos(angle) * range, z: anchor.z + Math.sin(angle) * range };
-      if (rules.zone(point) !== 'candidate' || (density.get(getFlotsamCellKey(point)) ?? 0) >= cfg.cellCap
-          || occupied.some(body => distance(body, point) < cfg.minSpawnSpacing)
-          || getTerrainHeight(seed, point.x, point.z) >= GAME_CONFIG.SEA_LEVEL) continue;
-
-      const nextGeneration = slot.generation + 1;
-      const kind = FLOTSAM_SEEDS[(slotIndex + nextGeneration - 1) % FLOTSAM_SEEDS.length]!.kind;
-      const current = sampleOceanCurrent(seed, point.x, point.z);
-      Object.assign(slot, {
-        ...point, vx: current.x, vz: current.z, active: true, respawnAt: 0, outsideSince: undefined,
-        kind, generation: nextGeneration,
-      });
-      return;
+      if (rules.zone(point) !== 'candidate' || !available(point)
+          || memory.probes.some(probe => distance(probe, point) < cfg.minSpawnSpacing)) continue;
+      memory.probes.push({ ...point, unseenSince: now });
+      count++;
     }
   }
 }

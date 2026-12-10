@@ -16,6 +16,11 @@ export const FLOTSAM_SPAWN_CONFIG = {
   minSpawnSpacing: 5,
   roomCap: 64,
   unseenMs: 12_000,
+  normalUnseenMs: 5_000,
+  starterCount: 6,
+  emergenceCooldownMs: 90_000,
+  emergenceRetryMs: 8_000,
+  emergenceChance: .20,
   spawnIntervalMs: 1_000,
   /** A single raft/player group cannot consume the entire room's supply of slots. */
   nearbyTarget: 24,
@@ -118,12 +123,14 @@ export function createFlotsamSpawnRules(context: FlotsamSpawnContext) {
   const projected = observers.map(watchFrustum);
   const anchors = [...ships.map(ship => ship.flag), ...observers];
   const canSee = (point: FlotsamPosition) => projected.some(visible => visible(point));
+  const inRange = (point: FlotsamPosition) => anchors.some(anchor => distanceSquared(anchor, point) <= radius ** 2);
   return {
     anchors,
+    inRange,
     zone(point: FlotsamPosition): FlotsamSpawnZone {
       if (observers.some(o => distanceSquared(o, point) < config.playerSafeRadius ** 2)
           || ships.some(ship => ship.near(point))) return 'near';
-      if (!anchors.some(anchor => distanceSquared(anchor, point) <= radius ** 2)) return 'outside';
+      if (!inRange(point)) return 'outside';
       return canSee(point) ? 'visible' : 'candidate';
     },
     canRetain(point: FlotsamPosition): boolean {

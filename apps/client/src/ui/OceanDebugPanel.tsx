@@ -240,8 +240,9 @@ export function OceanDebugPanel({ state, onChange }: {
           <Dial label={t("预览范围")} value={spawn.radius} min={100} max={FLOTSAM_SPAWN_CONFIG.previewMaxRadius} step={5}
             reading={`${spawn.radius} m`} onChange={radius => onChange({ ...state, spawn: { ...spawn, radius } })} />
           <p className="studio-ocean-note">
-            <span style={{ color: '#f6c460' }}>●</span> {t("黄色：近处、视野内、物品太密或已达上限")}<br />
-            <span style={{ color: '#6edf91' }}>●</span> {t("绿色：可刷新水域")}
+            <span style={{ color: '#f6c460' }}>●</span> {t("黄色：普通刷新受限")}<br />
+            <span style={{ color: '#6edf91' }}>●</span> {t("绿色：无人观察满 5 秒后可补充")}<br />
+            {t("极少数物品可从水下浮起，黄区也可能出现。")}
           </p>
           <p className="studio-ocean-note">{t("船边 {0} 米 · 玩家身边 {1} 米 · 可见 {2} 米",
             FLOTSAM_SPAWN_CONFIG.shipSafeRadius, FLOTSAM_SPAWN_CONFIG.playerSafeRadius, FLOTSAM_SPAWN_CONFIG.visibleRadius)}</p>

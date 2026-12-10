@@ -72,7 +72,7 @@ export class FlotsamAmbience {
     let focus: WorldDropData | null = null;
     for (const [i, item] of this.items.entries()) {
       const body = this.roomPositions[i];
-      if (!body?.active || !item?.mesh.visible) continue;
+      if (!body?.active || body.emerging || !item?.mesh.visible) continue;
       const distance = this.toItem.copy(item.mesh.position).sub(this.eye).length();
       if (distance > 4.2 || distance < 1e-4) continue;
       const dot = this.toItem.dot(this.forward) / distance;
@@ -137,7 +137,7 @@ export class FlotsamAmbience {
         z = target.z + current.z * drift;
       }
       item.yaw += (i % 2 === 0 ? .08 : -.08) * dtSec;
-      const targetY = water(x, z) + getFloatingCenterOffset(waterBody, model.halfHeight);
+      const targetY = water(x, z) + getFloatingCenterOffset(waterBody, model.halfHeight) + (room?.surfaceOffset ?? 0);
       item.mesh.position.set(x, continuous
         ? dampFloatingY(item.mesh.position.y, targetY, model.halfHeight < .06 ? .045 : .10, dtSec) : targetY, z);
       item.hasSurface = true;
