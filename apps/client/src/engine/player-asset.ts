@@ -59,6 +59,7 @@ interface HeldItemSlotState {
 
 interface AvatarRigRefs {
   skinMat: THREE.MeshStandardMaterial;
+  armMat?: THREE.MeshStandardMaterial;
   maleMesh: THREE.SkinnedMesh;
   femaleMesh: THREE.SkinnedMesh;
   spineBone: THREE.Bone;
@@ -70,8 +71,8 @@ interface AvatarRigRefs {
   leftLegPivot: THREE.Group;
   rightLegPivot: THREE.Group;
   handSocket: THREE.Group;
-  leftHand?: FirstPersonGrip;
-  rightHand?: FirstPersonGrip;
+  leftHand: FirstPersonGrip;
+  rightHand: FirstPersonGrip;
   hatMount: THREE.Group;
   gender: AvatarGender;
 }
@@ -89,9 +90,8 @@ function syncPivotsToAnatomy(refs: AvatarRigRefs, spec: GenderAnatomySpec, shoul
   refs.leftLegPivot.position.set(spec.hipX, 0, 0);
   refs.rightLegPivot.position.set(-spec.hipX, 0, 0);
   const wristY = -spec.forearmLen;
-  refs.leftHand?.group.position.set(0, wristY, 0);
-  refs.rightHand?.group.position.set(0, wristY, 0);
-  if (!refs.rightHand) refs.handSocket.position.set(.029 * spec.handScale[2], wristY - .091 * spec.handScale[1], 0);
+  refs.leftHand.group.position.set(0, wristY, 0);
+  refs.rightHand.group.position.set(0, wristY, 0);
 
   // spineBone 为 bodyPivot 的独立叶节点：仅微调胸廓宽度，绝不拉伸手臂或头部
   refs.spineBone.scale.set(1 + (shoulderScale - 1) * 0.55, 1, 1);
@@ -99,7 +99,7 @@ function syncPivotsToAnatomy(refs: AvatarRigRefs, spec: GenderAnatomySpec, shoul
 
 // The body forearm points downwards; thumb faces avatar front (+Z), palm inward.
 function mountAvatarHand(parent: THREE.Bone, left: boolean): FirstPersonGrip {
-  const grip = new FirstPersonGrip(false, left);
+  const grip = new FirstPersonGrip(left);
   const side = left ? -1 : 1;
   grip.group.name = left ? 'avatar-left-hand' : 'avatar-right-hand';
   grip.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
@@ -113,8 +113,8 @@ function mountAvatarHand(parent: THREE.Bone, left: boolean): FirstPersonGrip {
 
 function applyAvatarHandAppearance(refs: AvatarRigRefs, dna: AvatarDNA): void {
   // The avatar root already includes height scaling.
-  refs.leftHand?.applyDNA(dna);
-  refs.rightHand?.applyDNA(dna);
+  refs.leftHand.applyDNA(dna);
+  refs.rightHand.applyDNA(dna);
 }
 
 /**
@@ -166,7 +166,10 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
     roughness: 0.85,
     metalness: 0.02,
   });
-  const bodyMaterials = [skinMat, underwearMat, trimMat, footMat];
+  const torsoMaterials = [skinMat, underwearMat, trimMat, footMat];
+  const armMat = firstPerson ? skinMat.clone() : undefined;
+  if (armMat) res.materials.push(armMat);
+  const bodyMaterials = armMat ? [...torsoMaterials, armMat] : torsoMaterials;
 
   // 1. 构建完全兼容 PlayerAnimRig 的关节枢轴树（动画系统直接驱动这组 Group）
   const posePivot = new THREE.Group();
@@ -283,11 +286,13 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   femaleMesh.frustumCulled = false;
   root.add(femaleMesh);
 
-  const leftHand = firstPerson ? undefined : mountAvatarHand(lForearmBone, true);
-  const rightHand = firstPerson ? undefined : mountAvatarHand(rForearmBone, false);
-  rightHand?.group.add(handSocket);
+  const leftHand = mountAvatarHand(lForearmBone, true);
+  const rightHand = mountAvatarHand(rForearmBone, false);
+  rightHand.group.add(handSocket);
+  handSocket.name = 'avatar-held-item';
   const refs: AvatarRigRefs = {
     skinMat,
+    armMat,
     maleMesh,
     femaleMesh,
     spineBone,
@@ -345,7 +350,7 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   applyGenderGeometry(root, gender, 1);
   if (avatarDna) {
     applyAvatarDNA(root, avatarDna);
-  } else if (leftHand && rightHand) {
+  } else {
     applyAvatarHandAppearance(refs, {
       ...DEFAULT_AVATAR_DNA,
       gender,
@@ -374,7 +379,7 @@ function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderSc
   const spec = isFemale ? FEMALE_ANATOMY : MALE_ANATOMY;
   syncPivotsToAnatomy(refs, spec, shoulderScale);
   const state = mesh.userData['heldItemState'] as HeldItemSlotState;
-  if (refs.rightHand) alignGripSocket(refs.handSocket, state.itemId, spec);
+  alignGripSocket(refs.handSocket, state.itemId, spec);
 }
 
 /**
@@ -387,6 +392,7 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
 
   applyGenderGeometry(mesh, dna.gender, dna.proportions.shoulderWidth);
   refs.skinMat.color.set(dna.face.skinTone);
+  refs.armMat?.color.copy(refs.skinMat.color);
   applyAvatarHandAppearance(refs, dna);
   refs.hatMount.visible = dna.hair.hat !== 'none';
 
@@ -406,7 +412,7 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
   }
   state.itemId = itemId;
   const refs = PLAYER_REFS_MAP.get(mesh);
-  if (refs?.rightHand) {
+  if (refs) {
     refs.rightHand.setHeldItem(itemId);
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   }
@@ -418,6 +424,19 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
     rig.handSocket.add(visual.group);
     state.dispose = visual.dispose;
   }
+}
+
+export function setLocalAvatarTrunkVisible(player: THREE.Group, visible: boolean): void {
+  const refs = PLAYER_REFS_MAP.get(player);
+  if (!refs?.armMat) return;
+  const [skin, underwear, trim, foot] = refs.maleMesh.material as THREE.Material[];
+  skin!.visible = underwear!.visible = trim!.visible = foot!.visible = visible;
+}
+
+export function setPlayerPickupGrasp(player: THREE.Group, left: boolean, weight: number): void {
+  const refs = PLAYER_REFS_MAP.get(player);
+  refs?.leftHand.setPickupGrasp(left ? weight : 0);
+  refs?.rightHand.setPickupGrasp(left ? 0 : weight);
 }
 
 export function getAvatarRightHandFrame(player: THREE.Group): THREE.Group | undefined {
@@ -487,8 +506,8 @@ export function disposePlayerMesh(mesh: THREE.Group): void {
     PLAYER_RES_MAP.delete(mesh);
   }
   const refs = PLAYER_REFS_MAP.get(mesh);
-  refs?.leftHand?.dispose();
-  refs?.rightHand?.dispose();
+  refs?.leftHand.dispose();
+  refs?.rightHand.dispose();
   PLAYER_REFS_MAP.delete(mesh);
 
   mesh.traverse((child) => {

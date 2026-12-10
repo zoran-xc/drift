@@ -26,7 +26,7 @@ interface SkinnedMeshAccumulator {
   skinIndices: number[];
   skinWeights: number[];
   /** 每个材质槽（0=皮肤, 1=内衣白, 2=腰边/描边, 3=脚部/袜底）独立索引数组 */
-  indicesByMat: [number[], number[], number[], number[]];
+  indicesByMat: [number[], number[], number[], number[], number[]];
 }
 
 function createAccumulator(): SkinnedMeshAccumulator {
@@ -34,7 +34,7 @@ function createAccumulator(): SkinnedMeshAccumulator {
     positions: [],
     skinIndices: [],
     skinWeights: [],
-    indicesByMat: [[], [], [], []],
+    indicesByMat: [[], [], [], [], []],
   };
 }
 
@@ -458,15 +458,15 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
     }
   }
 
-  if (!firstPerson) {
-    // 3. 左右双臂连续蒙皮到手腕，独立手部共用第一人称模型。
-    const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
-    const join = forearmJoinRing(spec);
-    const armRings = [...spec.armRings.filter(ring => ring.pos > join.pos), join];
-    addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, spec.shoulderX, shoulderWorldY, 0, 1, false, true, false);
-    addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, false);
-
-  }
+  // Keep the local arm geometry on its own skin material so swimming can preserve
+  // the existing torso/leg visibility without hiding shoulders or stroke motion.
+  const armStart = acc.indicesByMat[0].length;
+  const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
+  const join = forearmJoinRing(spec);
+  const armRings = [...spec.armRings.filter(ring => ring.pos > join.pos), join];
+  addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, spec.shoulderX, shoulderWorldY, 0, 1, false, true, false);
+  addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, false);
+  if (firstPerson) acc.indicesByMat[4] = acc.indicesByMat[0].splice(armStart);
 
   // 4. 左右双腿连续蒙皮（髋部融入骨盆 → 股四头肌 → 膝盖三环平滑权重 → 腓肠肌 → 脚踝 → 写实脚掌）
   addLoftedPart(acc, spec.legRings, 18, spec.hipX, BASE_POSE_Y, 0, 1, false, true, true);
@@ -482,7 +482,7 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(acc.skinWeights, 4));
 
   const mergedIndices: number[] = [];
-  for (let matIdx = 0; matIdx < 4; matIdx++) {
+  for (let matIdx = 0; matIdx < acc.indicesByMat.length; matIdx++) {
     const sub = acc.indicesByMat[matIdx]!;
     if (sub.length === 0) continue;
     const start = mergedIndices.length;

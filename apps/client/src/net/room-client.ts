@@ -703,11 +703,17 @@ export function sendInventoryDrop(slot: number, count = 1, chargeLevel: NonNulla
   activeRoom.send(ClientMessage.INVENTORY_DROP, payload);
 }
 
+function sendAtHandContact(action: 'pickup' | 'interact', send: () => void): void {
+  // If there is no playable gesture, keep the original input path.
+  if (typeof window === 'undefined' ||
+      window.dispatchEvent(new CustomEvent(`drift:hand-${action}`, { detail: send, cancelable: true }))) send();
+}
+
 export function sendPickupDrop(dropId: string): void {
-  if (!activeRoom) return;
+  const room = activeRoom;
+  if (!room) return;
   const payload: PickupDropPayload = { dropId };
-  activeRoom.send(ClientMessage.PICKUP_DROP, payload);
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('drift:hand-pickup'));
+  sendAtHandContact('pickup', () => { if (activeRoom === room) room.send(ClientMessage.PICKUP_DROP, payload); });
 }
 
 export function sendDebugGiveItem(itemId: string, count: number): void {
@@ -779,9 +785,9 @@ export async function reopenRecoveredWorld(identity: RoomResumeIdentity): Promis
 }
 
 export function sendRaftBuild(target: RaftBuildTarget): void {
-  if (!activeRoom) return;
-  activeRoom.send(ClientMessage.BUILD_RAFT_PART, target);
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('drift:hand-interact'));
+  const room = activeRoom;
+  if (!room) return;
+  sendAtHandContact('interact', () => { if (activeRoom === room) room.send(ClientMessage.BUILD_RAFT_PART, target); });
 }
 
 export function sendBindCompass(raftId: string): void {

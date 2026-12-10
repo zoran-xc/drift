@@ -61,8 +61,8 @@ test('full-body avatar uses two independent authored hands mounted on the forear
   const right = player.getObjectByName('avatar-right-hand');
   assert.equal(left.parent.name, 'l_forearm');
   assert.equal(right.parent.name, 'r_forearm');
-  assert.equal(bodyOnly.getObjectByName('avatar-right-hand'), undefined);
-  assert.equal(bodyOnly.getObjectByName('avatar-left-hand'), undefined);
+  assert.equal(bodyOnly.getObjectByName('avatar-right-hand').parent.name, 'r_forearm');
+  assert.equal(bodyOnly.getObjectByName('avatar-left-hand').parent.name, 'l_forearm');
 
   for (let i = 0; i < 100 && (!left.getObjectByName('hand_r') || !right.getObjectByName('hand_r')); i++) {
     await new Promise((resolve) => setImmediate(resolve));

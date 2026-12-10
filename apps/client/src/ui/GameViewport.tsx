@@ -49,10 +49,6 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const inventoryOpen = useAppStore((s) => s.inventoryOpen);
   const activeModal = useAppStore((s) => s.activeModal);
   const chatOpen = useAppStore((s) => s.chatOpen);
-  const inventory = useAppStore((s) => s.inventory);
-  const selectedHotbar = useAppStore((s) => s.selectedHotbar);
-  const heldItemId = inventory[selectedHotbar]?.itemId ?? null;
-  const compassTarget = inventory[selectedHotbar]?.compassTarget;
 
   const avatarDna = useAvatarStore((s) => s.dna);
   const previewAction = useAvatarStore((s) => s.previewAction);
@@ -355,8 +351,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   );
 
   useEffect(() => {
-    const pickup = () => managerRef.current?.playLocalHandAction('pickup');
-    const interact = () => managerRef.current?.playLocalHandAction('interact');
+    const handAction = (action: 'pickup' | 'interact') => (event: Event) => {
+      const contact = (event as CustomEvent<() => void>).detail;
+      if (typeof contact === 'function' && managerRef.current?.playLocalHandAction(action, contact)) {
+        event.preventDefault();
+      }
+    };
+    const pickup = handAction('pickup');
+    const interact = handAction('interact');
     window.addEventListener('drift:hand-pickup', pickup);
     window.addEventListener('drift:hand-interact', interact);
     return () => {
@@ -365,10 +367,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     };
   }, []);
 
-  // 同步当前快捷栏手持物品到第一人称（仅显示物品本身）
-  useEffect(() => {
-    managerRef.current?.setLocalHeldItem(heldItemId, compassTarget);
-  }, [heldItemId, compassTarget]);
+  // The selected inventory item drives the local avatar hand, not the camera.
+  useEffect(() => useAppStore.subscribe((state, previous) => {
+    const selected = state.inventory[state.selectedHotbar];
+    const prior = previous.inventory[previous.selectedHotbar];
+    if (selected?.itemId === prior?.itemId && selected?.compassTarget === prior?.compassTarget) return;
+    const removed = state.selectedHotbar === previous.selectedHotbar && Boolean(prior) && !selected;
+    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, selected?.compassTarget, removed);
+  }), []);
 
   // 控制输入开关与暂停/背包/弹窗时的 Pointer Lock 释放
   useEffect(() => {

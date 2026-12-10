@@ -15,7 +15,6 @@ type GripProfile = {
   modelContact: XYZ;
   handContact: XYZ;
   modelToHand: THREE.Quaternion;
-  viewRoll: number;
   fingers?: readonly XYZ[];
   thumb?: Thumb;
 };
@@ -28,7 +27,7 @@ const modelBasis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>
   new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 const cradle = axisRotation(X_AXIS, Math.PI / 2);
 
-// Preserve the existing bevelled hammer grip and its original view angle.
+// Preserve the existing bevelled hammer grip through all avatar poses.
 const HAMMER_MODEL_ROTATION = new THREE.Quaternion().setFromEuler(new THREE.Euler(.12, -.28, -.14));
 const HAMMER_MODEL_CENTER = new THREE.Vector3(.004, 0, -.017).applyQuaternion(HAMMER_MODEL_ROTATION)
   .add(new THREE.Vector3(.012, -.010, -.056)).toArray();
@@ -39,41 +38,41 @@ const HAMMER_GRIP_ROTATION = new THREE.Quaternion().setFromUnitVectors(HAMMER_MO
 
 const PROFILES: Readonly<Record<string, GripProfile>> = {
   tool_hammer: {
-    pose: 'power', viewRoll: -.12,
+    pose: 'power',
     modelContact: HAMMER_MODEL_CENTER, handContact: [-.0812, .002, .0468], modelToHand: HAMMER_GRIP_ROTATION,
     fingers: [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]],
     thumb: [2, -30, 68, 20],
   },
   deck_lantern_item: {
-    pose: 'power', viewRoll: -.08,
+    pose: 'power',
     modelContact: [0, .232, 0], handContact: [-.082, .005, .037],
     modelToHand: modelBasis(Y_AXIS, X_AXIS, Z_AXIS.clone().negate()),
     fingers: [[15, 36, 26], [16, 38, 26], [15, 36, 25], [13, 30, 23]],
     thumb: [7, -24, 58, 19],
   },
   tool_compass: {
-    pose: 'support', viewRoll: .02,
+    pose: 'support',
     modelContact: [0, -.045, -.012], handContact: [-.083, .008, .026],
     modelToHand: new THREE.Quaternion(),
     fingers: [[7, 12, 13], [4, 13, 13], [6, 15, 15], [2, 17, 16]],
     thumb: [9, -20, 52, 16],
   },
   plank: {
-    pose: 'support', viewRoll: .79,
+    pose: 'support',
     modelContact: [.053, -.022, .154], handContact: [-.090, .021, .024],
     modelToHand: modelBasis(Y_AXIS, Z_AXIS, X_AXIS),
     fingers: [[-8, -4, -2], [-10, -6, 0], [-6, -6, 1], [-2, -4, 3]],
     thumb: [12, -9, 12, 0],
   },
   plastic: {
-    pose: 'support', viewRoll: .94,
+    pose: 'support',
     modelContact: [.017, -.016, -.005], handContact: [-.083, .002, .023],
     modelToHand: cradle,
     fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
     thumb: [10, -25, 57, 17],
   },
   palm_leaf: {
-    pose: 'pinch', viewRoll: .52,
+    pose: 'pinch',
     // The visible first row of the existing leaf is the pinched, thin stem.
     modelContact: [.077, -.014, -.169], handContact: [-.100, .025, .048],
     modelToHand: modelBasis(Z_AXIS, X_AXIS, Y_AXIS).multiply(axisRotation(Y_AXIS, .41)),
@@ -81,21 +80,21 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     thumb: [22, -19, 34, 18],
   },
   stone: {
-    pose: 'support', viewRoll: .79,
+    pose: 'support',
     modelContact: [0, -.036, 0], handContact: [-.085, -.003, .018],
     modelToHand: cradle,
     fingers: [[11, 21, 17], [10, 22, 22], [9, 24, 22], [8, 25, 25]],
     thumb: [10, -24, 59, 26],
   },
   scrap_metal: {
-    pose: 'support', viewRoll: .69,
+    pose: 'support',
     modelContact: [0, -.025, -.006], handContact: [-.083, .005, .021],
     modelToHand: cradle,
     fingers: [[15, 22, 20], [10, 25, 20], [10, 27, 23], [9, 27, 24]],
     thumb: [6, -24, 56, 21],
   },
   debug_wand: {
-    pose: 'power', viewRoll: -.02,
+    pose: 'power',
     modelContact: [0, -.107, 0], handContact: [-.086, .002, .0346],
     modelToHand: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, HAMMER_GRIP_AXIS),
     fingers: [[16, 40, 27], [15, 40, 26], [13, 39, 26], [14, 32, 26]],
@@ -119,16 +118,8 @@ export function gripPoseForItem(itemId: string | null): FirstPersonGripPose {
   return gripProfile(itemId)?.pose ?? 'relaxed';
 }
 
-export const VIEW_WRIST_OFFSET = [.091, 0, .029] as const;
-const WRIST = new THREE.Vector3(...VIEW_WRIST_OFFSET);
-function overlayRollForItem(itemId: string | null): number {
-  return gripProfile(itemId)?.viewRoll ?? -.20;
-}
-
-// Both cameras use the same hand-local contact and item orientation. Only the
-// perspective view adds its own arm framing and roll.
-export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec,
-  overlayScale?: number): void {
+// Item contact is expressed once in the world avatar's wrist frame.
+export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec): void {
   const profile = gripProfile(itemId);
   if (!profile) {
     socket.position.set(0, 0, 0);
@@ -137,14 +128,8 @@ export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec
   }
   const [width, length, depth] = spec.handScale;
   const [x, y, z] = profile.handContact;
-  const h = overlayScale ?? 1;
-  socket.position.set(x * length * h, y * width * h, z * depth * h);
+  socket.position.set(x * length, y * width, z * depth);
   socket.quaternion.copy(profile.modelToHand);
-  if (overlayScale !== undefined) {
-    const roll = axisRotation(X_AXIS, profile.viewRoll);
-    socket.position.applyQuaternion(roll).add(WRIST);
-    socket.quaternion.premultiply(roll);
-  }
 }
 
 const FINGERS = ['index', 'middle', 'ring', 'pinky'] as const;
@@ -247,7 +232,6 @@ export class FirstPersonGrip {
   private wristProfile?: WristProfile;
   private authoredPoses?: AuthoredPoses;
   private anatomy: GenderAnatomySpec = MALE_ANATOMY;
-  private height = 1;
   private readonly bind = new Map<string, { bone: THREE.Bone; rotation: THREE.Quaternion }>();
   private readonly skeletons = new Set<THREE.Skeleton>();
   private readonly pickupRotation = new THREE.Quaternion();
@@ -256,13 +240,12 @@ export class FirstPersonGrip {
   private itemId: string | null = null;
   private disposed = false;
 
-  public constructor(private readonly overlay = true, private readonly mirrorLeft = false) {
-    this.group.name = overlay ? 'first-person-grip' : 'avatar-rigged-hand';
+  public constructor(private readonly mirrorLeft = false) {
+    this.group.name = 'avatar-rigged-hand';
     this.forearmBone.name = 'hand-forearm-root';
     this.wristMount.name = 'hand-wrist-joint';
     this.forearmBone.add(this.wristMount);
     this.group.add(this.forearmBone);
-    if (overlay) this.wristMount.position.copy(WRIST);
     void loadHand().then(({ scene, clone, alignment, wristProfile, authoredPoses }) => {
       if (this.disposed) return;
       const hand = clone(scene);
@@ -288,8 +271,8 @@ export class FirstPersonGrip {
       this.wristMount.add(mount);
       this.wristProfile = wristProfile;
       this.authoredPoses = authoredPoses;
-      this.skinSleeve = new THREE.Mesh(createWristSleeve(this.overlay, this.mirrorLeft), this.material);
-      this.skinSleeve.name = this.overlay ? 'first-person-forearm-extension' : 'avatar-wrist-transition';
+      this.skinSleeve = new THREE.Mesh(createWristSleeve(this.mirrorLeft), this.material);
+      this.skinSleeve.name = 'avatar-wrist-transition';
       this.skinSleeve.frustumCulled = false;
       this.forearmBone.add(this.skinSleeve);
       this.applyPose();
@@ -310,7 +293,6 @@ export class FirstPersonGrip {
   }
 
   private applyPose(): void {
-    if (this.overlay) this.wristMount.rotation.x = overlayRollForItem(this.itemId);
     this.updateSleeve();
     this.applyDigitPose();
   }
@@ -322,7 +304,7 @@ export class FirstPersonGrip {
     for (const [name, { bone, rotation }] of this.bind) {
       bone.quaternion.copy(rotation);
       const override = name.startsWith('thumb') ? profile?.thumb : profile?.fingers;
-      const sourceRotation = !override && (this.overlay || profile) && authored?.get(name);
+      const sourceRotation = !override && profile && authored?.get(name);
       if (sourceRotation) bone.quaternion.multiply(sourceRotation).normalize();
       if (!profile && this.pickupGrasp > 0) {
         const pinch = this.authoredPoses?.pinch.get(name);
@@ -351,16 +333,14 @@ export class FirstPersonGrip {
 
   private updateSleeve(): void {
     if (!this.skinSleeve || !this.wristProfile) return;
-    updateWristSleeve(this.skinSleeve.geometry, this.wristProfile, this.anatomy, this.wristMount, this.height,
-      this.overlay, this.mirrorLeft);
+    updateWristSleeve(this.skinSleeve.geometry, this.wristProfile, this.anatomy, this.wristMount, this.mirrorLeft);
   }
 
   public applyDNA(dna: AvatarDNA): void {
     this.anatomy = dna.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY;
     const [width, length, depth] = this.anatomy.handScale;
     this.material.color.set(dna.face.skinTone);
-    this.height = this.overlay ? dna.proportions.heightScale : 1;
-    this.wristMount.scale.set(length * this.height, width * this.height, depth * this.height);
+    this.wristMount.scale.set(length, width, depth);
     this.updateSleeve();
   }
 

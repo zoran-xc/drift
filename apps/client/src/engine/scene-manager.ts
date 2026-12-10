@@ -38,8 +38,7 @@ import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
 import type { StudioGripAngle } from './first-person-grip.js';
-import type { ViewHandAction } from './view-hand-motion.js';
-import { FirstPersonHand } from './first-person-hand.js';
+import type { BodyHandAction } from './body-hand-motion.js';
 import { PickupOutline } from './pickup-outline.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
 import { FlotsamSpawnOverlay, type FlotsamSpawnPreview } from './flotsam-spawn-overlay.js';
@@ -138,7 +137,6 @@ export class DriftSceneManager {
   private readonly cameraRig = new CameraRig();
   private readonly atmosphere = new OceanAtmosphere();
   private readonly controller: FirstPersonController;
-  private readonly firstPersonHand: FirstPersonHand;
   private readonly firstPersonBody: FirstPersonBody;
   private readonly remotePlayers: RemotePlayerManager;
   private readonly dropsRenderer: DropsRenderer;
@@ -266,8 +264,6 @@ export class DriftSceneManager {
     this.cameraRig.syncInitial(this.camera);
     this.scene.add(this.camera);
 
-    this.firstPersonHand = new FirstPersonHand(this.camera);
-    this.camera.add(this.firstPersonHand.group);
     this.firstPersonBody = new FirstPersonBody(this.camera);
     this.scene.add(this.firstPersonBody.group);
 
@@ -619,7 +615,6 @@ export class DriftSceneManager {
       applyAvatarDNA(this.menuPlayer, dna);
     }
     this.firstPersonBody.applyDNA(dna);
-    this.firstPersonHand.applyDNA(dna);
   }
 
   public setStudioConfig(config: StudioPreviewConfig): void {
@@ -724,13 +719,14 @@ export class DriftSceneManager {
 
   private localCompassTarget: string | undefined;
 
-  public playLocalHandAction(action: ViewHandAction): void {
-    if (this.mode === 'room' && this.worldClock.pausedAtMs === null) this.firstPersonHand.playAction(action);
+  public playLocalHandAction(action: BodyHandAction, onContact?: () => void): boolean {
+    return this.mode === 'room' && this.worldClock.pausedAtMs === null && !this.localLifeBlocked &&
+      this.controller.getHudState().posture !== 'swim' && this.firstPersonBody.playAction(action, onContact);
   }
 
-  public setLocalHeldItem(itemId: string | null, compassTarget?: string): void {
+  public setLocalHeldItem(itemId: string | null, compassTarget?: string, removed = false): void {
     this.localCompassTarget = compassTarget;
-    this.firstPersonHand.setHeldItem(itemId);
+    this.firstPersonBody.setHeldItem(itemId, removed || this.mode !== 'room');
   }
 
   public applyUserSettings(settings: UserSettings): void {
@@ -829,7 +825,6 @@ export class DriftSceneManager {
     if (fov !== this.camera.fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
-      this.firstPersonHand.syncProjection();
     }
     const oldScale = this.renderScale ?? DEFAULT_USER_SETTINGS.graphics.renderScale;
     const scale = settings.renderScale === undefined ? oldScale : normalizeGraphicsRenderScale(settings.renderScale);
@@ -885,7 +880,6 @@ export class DriftSceneManager {
         applyAvatarDNA(this.menuPlayer, this.menuAvatarDna);
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
       }
-      this.firstPersonHand.group.visible = false;
       this.firstPersonBody.group.visible = false;
       this.menuPlayer.visible = true;
       this.updateStudioTerrainVisibility();
@@ -897,7 +891,6 @@ export class DriftSceneManager {
 
     this.menuPlayer.visible = false;
     this.studioTerrainStage.update(false, 'flat', 0);
-    this.firstPersonHand.group.visible = true;
     this.updateStudioTerrainVisibility();
     const construct = this.roomConstruct ?? this.starterConstruct;
     this.raftRenderer.setConstruct(construct);
@@ -916,7 +909,6 @@ export class DriftSceneManager {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.firstPersonHand.syncProjection();
     this.renderer.setSize(width, height, false);
   }
 
@@ -941,7 +933,6 @@ export class DriftSceneManager {
         this.update(step, nowMs, worldTimeMs, worldFrozen);
         if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, this.getDebugFocusDistance(), dtSec, this.flotsamSpawnPreview?.flight)) {
           this.firstPersonBody.group.visible = false;
-          this.firstPersonHand.group.visible = false;
           const eye = this.camera.position;
           this.underwater = !!sky.preview && eye.y < getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale);
         }
@@ -1277,7 +1268,6 @@ export class DriftSceneManager {
       // Local developer weather can keep animating without advancing the player.
       const closeup = Boolean(sky.preview && this.splashCloseup);
       this.firstPersonBody.group.visible = this.frozenBodyVisible && !closeup;
-      this.firstPersonHand.group.visible = !closeup;
       if (closeup) this.aimAtWaterline();
       else {
         this.camera.position.copy(this.frozenCameraPosition);
@@ -1323,7 +1313,7 @@ export class DriftSceneManager {
       facingYaw: hud.yaw + Math.PI,
       verticalVelocity,
       onRaft: hud.onRaft,
-    }, construct, waveTransform, hud.pitch);
+    }, construct, waveTransform, hud.pitch, this.localLifeBlocked);
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
     const regularDrop = this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
@@ -1334,11 +1324,9 @@ export class DriftSceneManager {
       ? regularDrop ? this.dropsRenderer.getPickupMesh(regularDrop.id) : this.flotsamAmbience.pickupMesh
       : null, this.camera);
     this.syncFocusedDrop(focused);
-    this.firstPersonHand.setCompassHeading(getCompassHeading(construct, this.localCompassTarget, hud));
-    this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
+    this.firstPersonBody.setCompassHeading(getCompassHeading(construct, this.localCompassTarget, hud));
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);
-    this.firstPersonHand.group.visible = !waterlineView;
     if (waterlineView) {
       this.firstPersonBody.group.visible = false;
       this.aimAtWaterline();
@@ -1381,8 +1369,6 @@ export class DriftSceneManager {
     this.lastFocusedDropId = null;
     this.lastFocusedDropCount = null;
     this.controller.dispose();
-    this.camera.remove(this.firstPersonHand.group);
-    this.firstPersonHand.dispose();
     this.firstPersonBody.dispose();
     this.scene.remove(this.camera);
     this.remotePlayers.clear();
