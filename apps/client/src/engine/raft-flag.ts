@@ -15,12 +15,13 @@ export class RaftFlag {
   private readonly wood: THREE.MeshStandardMaterial;
   private readonly ties = new THREE.MeshStandardMaterial({ color: 0x514334, roughness: 1 });
   private readonly glow = new THREE.MeshStandardMaterial({
-    color: 0x91b882, emissive: 0x80c576, emissiveIntensity: .29, roughness: .72,
+    color: 0x91b882, emissive: 0x80c576, emissiveIntensity: .47, roughness: .72,
   });
   private readonly red = new THREE.MeshStandardMaterial({
     color: 0xdf3828, emissive: 0x8c2118, emissiveIntensity: .12,
     vertexColors: true, roughness: .96, side: THREE.DoubleSide,
   });
+  private readonly glowStick: THREE.Mesh;
   private lastTime = -Infinity;
   private lastChop = -1;
 
@@ -33,7 +34,7 @@ export class RaftFlag {
     const top = new THREE.Vector3(.09, 1.98, .023);
     this.stick(foot, fork, .034, .024);
     this.stick(fork, top, .024, .012);
-    this.attachGlowStick(fork, top);
+    this.glowStick = this.attachGlowStick(fork, top);
     const joint = new THREE.Vector3(.018, .39, -.006);
     this.brace(new THREE.Vector3(-.24, .016, .045), joint, .068);
     this.brace(new THREE.Vector3(.07, .016, -.22), joint, .055);
@@ -83,7 +84,7 @@ export class RaftFlag {
     this.group.add(mesh);
   }
 
-  private attachGlowStick(fork: THREE.Vector3, top: THREE.Vector3): void {
+  private attachGlowStick(fork: THREE.Vector3, top: THREE.Vector3): THREE.Mesh {
     const axis = top.clone().sub(fork).normalize();
     const rotation = new THREE.Quaternion().setFromUnitVectors(UP, axis);
     const offset = new THREE.Vector3(-.021, 0, 0).applyQuaternion(rotation);
@@ -104,6 +105,7 @@ export class RaftFlag {
       this.group.add(tie);
     }
     this.geometry.push(tube, wrap);
+    return rod;
   }
 
   private stick(start: THREE.Vector3, end: THREE.Vector3, base: number, tip: number): void {
@@ -112,6 +114,13 @@ export class RaftFlag {
 
   private brace(start: THREE.Vector3, end: THREE.Vector3, width: number): void {
     this.attach(new THREE.BoxGeometry(width, start.distanceTo(end), .026), start, end);
+  }
+
+  public getGlowPose(center: THREE.Vector3, axis: THREE.Vector3): boolean {
+    if (!this.group.visible) return false;
+    this.glowStick.getWorldPosition(center);
+    axis.set(0, 1, 0).transformDirection(this.glowStick.matrixWorld);
+    return true;
   }
 
   public update(time: number, chop: number): void {

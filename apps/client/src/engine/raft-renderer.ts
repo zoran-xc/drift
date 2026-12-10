@@ -447,6 +447,23 @@ export class RaftRenderer {
     if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2);
   }
 
+  public getFlagGlowPose(center: THREE.Vector3, axis: THREE.Vector3): boolean {
+    return this.group.visible && this.flag.getGlowPose(center, axis);
+  }
+
+  public obscuresFlagGlow(start: THREE.Vector3, end: THREE.Vector3): boolean {
+    const { origin, direction } = this.cameraRay;
+    this.group.worldToLocal(origin.copy(start));
+    this.group.worldToLocal(direction.copy(end)).sub(origin);
+    const lengthSq = direction.lengthSq();
+    if (lengthSq <= 1e-6) return false;
+    direction.normalize();
+    return this.solidBounds.some(box =>
+      this.cameraRay.intersectBox(box, this.occlusionHit) !== null &&
+      this.occlusionHit.distanceToSquared(origin) < lengthSq,
+    );
+  }
+
   public updateLocalLights(eye: THREE.Vector3, quality: GraphicsQuality, enabled = true): void {
     this.lanterns.update(eye, quality, enabled);
   }

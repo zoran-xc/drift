@@ -170,7 +170,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
       // Calmer low-quality waves use the continuous ripple slope to soften mesh-facet edges.
       vec3 waterNormal=normalize(mix(vec3(0.,1.,0.),geom,.60+.28*wind)+vec3(ripple.x,0.,ripple.y)*detail);
       vec3 reflectedWater=glass*(.36+.42*relief+.13*riff);
-      color=undersideColor(-V,waterNormal,L,uFogColor,uSunColor,reflectedWater,daylight,foam);
+      color=undersideColor(vWorldPos,-V,waterNormal,L,uFogColor,uSunColor,reflectedWater,daylight,foam);
     }
 
     float fogArg=uFogDensity*dist;

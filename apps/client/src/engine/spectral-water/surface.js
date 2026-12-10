@@ -208,7 +208,7 @@ void main() {
   if (!gl_FrontFacing) {
     vec3 reflectedWater = body * (.20 + .36 * crestLight + .21 * textureMask * fine);
     float focusing = 1. + .22 * clamp(fold, -.6, .9) * fine;
-    color = undersideColor(-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
+    color = undersideColor(vWorld,-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }
   float a = uFogDensity * depth;
   if (gl_FrontFacing) {

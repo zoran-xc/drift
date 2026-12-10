@@ -68,6 +68,7 @@ import { StormLightning } from './storm-lightning.js';
 import { createFftWater } from './spectral-water/index.js';
 import { SolarGlare } from './solar-glare.js';
 import { CasterShadows } from './caster-shadows.js';
+import { FlagThroughWater } from './flag-through-water.js';
 import { WaterCasterShadow } from './water-caster-shadow.js';
 import { CLOUD_SHADOW_SAMPLE_GLSL } from './cloud-shadows.js';
 import { ScreenGi } from './screen-gi.js';
@@ -168,6 +169,7 @@ export class DriftSceneManager {
 
   private readonly solarGlare: SolarGlare;
   private readonly casterShadows: CasterShadows;
+  private readonly flagThroughWater = new FlagThroughWater();
   private readonly waterCasterShadow = new WaterCasterShadow();
   private readonly screenGi: ScreenGi;
   private readonly glareOccluders: THREE.Object3D[];
@@ -782,6 +784,7 @@ export class DriftSceneManager {
 
   private attachWaterLighting(mesh: THREE.Object3D): void {
     this.waterCasterShadow.attach(mesh);
+    this.flagThroughWater.attach(mesh);
     if (mesh instanceof THREE.Mesh && mesh.material instanceof THREE.ShaderMaterial) {
       this.weatherEffects.applyWaterCloudShadows(mesh.material);
     }
@@ -972,6 +975,7 @@ export class DriftSceneManager {
         this.skyDome.updateCloudShadows(this.renderer, this.camera.position,
           lighting.cloudShadows || lighting.solarGlare, this.quality);
         this.raftRenderer.updateLocalLights(this.camera.position, this.quality, lighting.placedLights);
+        this.flagThroughWater.update(this.camera.position, this.raftRenderer, this.sampleDebrisWater);
         const bounceQuality = lighting.indirect && surface?.renderOpaque && this.quality !== 'low' ? this.quality : null;
         this.screenGi.prepare(this.scene, bounceQuality);
         this.waterCasterShadow.update(this.sunLight, this.renderer);
