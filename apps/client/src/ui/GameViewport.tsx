@@ -261,10 +261,6 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   useEffect(() => {
     const mgr = managerRef.current;
     if (!mgr) return;
-    mgr.applyGraphics({
-      fov: settings.graphics.fov,
-      quality: settings.graphics.quality,
-    });
     mgr.applyUserSettings(settings);
   }, [settings]);
 

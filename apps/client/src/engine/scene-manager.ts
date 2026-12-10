@@ -9,6 +9,7 @@ import {
   getSnapshotWorldTimeMs,
   getWaveHeight,
   isPositionOverRaft,
+  normalizeGraphicsBrightness,
   RUNNING_ROOM_CLOCK,
   type AvatarDNA,
   type ConstructData,
@@ -23,6 +24,7 @@ import {
   type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
+import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
 import { FirstPersonHand } from './first-person-hand.js';
@@ -54,6 +56,7 @@ export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestM
 export type SceneMode = 'menu' | 'studio' | 'room';
 
 export interface GraphicsApplyOptions {
+  brightness?: number;
   fov: number;
   quality: GraphicsQuality;
 }
@@ -161,6 +164,8 @@ export class DriftSceneManager {
 
   private mode: SceneMode = 'menu';
   private quality: GraphicsQuality;
+  private brightness: number;
+  private previewNightBrightnessFloor: number | null = null;
   private disposed = false;
   private rafId: number | null = null;
   private lastFrameMs = 0;
@@ -187,6 +192,7 @@ export class DriftSceneManager {
   public constructor(container: HTMLElement, options?: Partial<GraphicsApplyOptions>) {
     this.container = container;
     this.quality = options?.quality ?? DEFAULT_USER_SETTINGS.graphics.quality;
+    this.brightness = normalizeGraphicsBrightness(options?.brightness);
     const initialFov = clampFov(options?.fov ?? DEFAULT_USER_SETTINGS.graphics.fov);
 
     const width = Math.max(1, container.clientWidth);
@@ -215,7 +221,7 @@ export class DriftSceneManager {
       Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]),
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.updateExposure();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = this.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -400,6 +406,7 @@ export class DriftSceneManager {
     if (this.menuWorld === snapshot) return;
     this.menuWorld = snapshot;
     this.menuWorldTimeMs = snapshot ? getSnapshotWorldTimeMs(snapshot) : null;
+    this.setPreviewNightBrightnessFloor(snapshot ? 1.35 : null);
     if (this.mode === 'menu') this.applyMenuWorld();
   }
 
@@ -511,7 +518,7 @@ export class DriftSceneManager {
   }
 
   public applyUserSettings(settings: UserSettings): void {
-    this.applyGraphics({ fov: settings.graphics.fov, quality: settings.graphics.quality });
+    this.applyGraphics(settings.graphics);
     this.controller.applySettings(settings);
   }
 
@@ -555,13 +562,32 @@ export class DriftSceneManager {
     return this.mode === 'room' ? this.controller.getNetworkPose() : null;
   }
 
-  public applyGraphics(settings: GraphicsApplyOptions): void {
+  public setPreviewNightBrightnessFloor(brightness: number | null): void {
+    this.previewNightBrightnessFloor = brightness === null ? null : normalizeGraphicsBrightness(brightness);
+    this.updateExposure();
     this.frozenSceneNeedsDraw = true;
-    if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
+  }
+
+  private updateExposure(): void {
+    const previewFloor = this.mode === 'menu' ? this.previewNightBrightnessFloor : null;
+    this.renderer.toneMappingExposure = getSceneExposure(this.brightness, this.atmosphere.daylight, previewFloor);
+  }
+
+  public applyGraphics(settings: GraphicsApplyOptions): void {
     if (this.disposed) return;
+    this.frozenSceneNeedsDraw = true;
+    if (settings.brightness !== undefined) {
+      this.brightness = normalizeGraphicsBrightness(settings.brightness);
+      this.updateExposure();
+    }
+    const fov = clampFov(settings.fov);
+    if (fov !== this.camera.fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.quality === settings.quality) return;
+    if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
     this.quality = settings.quality;
-    this.camera.fov = clampFov(settings.fov);
-    this.camera.updateProjectionMatrix();
 
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[settings.quality]),
@@ -697,6 +723,7 @@ export class DriftSceneManager {
     const visualDt = sky.preview?.playing === false ? 0 : dtSec;
     if (!worldFrozen) this.elapsedSec += visualDt;
     sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs, this.mode === 'menu' ? this.menuWorldTimeMs : null);
+    this.updateExposure();
     this.skyFogColor.copy(sky.horizonColor);
     this.skyBgColor.copy(sky.horizonColor);
     if (this.scene.fog instanceof THREE.FogExp2) {

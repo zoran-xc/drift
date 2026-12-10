@@ -208,6 +208,8 @@ export const english: Readonly<Record<string, string>> = {
   "实时调整海面网格细分度与渲染分辨率": "Adjust ocean mesh detail and rendering resolution",
   "显示帧率 (FPS)": "Show frame rate (FPS)",
   "在屏幕右上角显示实时渲染帧率": "Show the live frame rate in the top-right corner",
+  "画面亮度": "Scene brightness",
+  "只调整游戏画面；高亮度可让夜间更清楚。": "Adjusts the game scene only. Increase it to see better at night.",
   "主音量": "Master volume",
   "海浪环境音": "Ocean ambience",
   "客户端版本": "Client version",

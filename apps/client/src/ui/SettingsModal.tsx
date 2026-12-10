@@ -3,6 +3,7 @@ import { getLanguage, setLanguage, t } from '../i18n/language.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   APP_VERSION,
+  GRAPHICS_BRIGHTNESS,
   KEY_ACTION_META,
   PROTOCOL_VERSION,
   WORLD_SCHEMA_VERSION,
@@ -366,6 +367,27 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
 
           {tab === 'graphics' && (
             <div className="settings-section">
+              <div className="setting-row">
+                <div className="setting-label">
+                  <label htmlFor="graphics-brightness">{t('画面亮度')}</label>
+                  <small id="graphics-brightness-hint">{t('只调整游戏画面；高亮度可让夜间更清楚。')}</small>
+                </div>
+                <div className="setting-control">
+                  <input
+                    id="graphics-brightness"
+                    type="range"
+                    min={GRAPHICS_BRIGHTNESS.min}
+                    max={GRAPHICS_BRIGHTNESS.max}
+                    step={GRAPHICS_BRIGHTNESS.step}
+                    value={settings.graphics.brightness}
+                    aria-describedby="graphics-brightness-hint"
+                    aria-valuetext={`${Math.round(settings.graphics.brightness * 100)}%`}
+                    onChange={(event) => updateGraphics({ brightness: event.currentTarget.valueAsNumber })}
+                  />
+                  <span className="setting-val" aria-hidden="true">{Math.round(settings.graphics.brightness * 100)}%</span>
+                </div>
+              </div>
+
               <div className="setting-row">
                 <div className="setting-label">
                   <span>{t("视野角度 (FOV)")}</span>

@@ -10,7 +10,15 @@ export interface ControlSettings {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
+export const GRAPHICS_BRIGHTNESS = { min: 0.6, max: 1.8, step: 0.05, standard: 1 } as const;
+
+export function normalizeGraphicsBrightness(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return GRAPHICS_BRIGHTNESS.standard;
+  return Math.max(GRAPHICS_BRIGHTNESS.min, Math.min(GRAPHICS_BRIGHTNESS.max, value));
+}
+
 export interface GraphicsSettings {
+  brightness: number;
   fov: number;
   quality: GraphicsQuality;
   showFps: boolean;
@@ -147,6 +155,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     toggleCrouch: false,
   },
   graphics: {
+    brightness: GRAPHICS_BRIGHTNESS.standard,
     fov: 75,
     quality: 'medium',
     showFps: false,
