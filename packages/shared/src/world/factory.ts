@@ -169,7 +169,8 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     ...player,
     inventory: Array.isArray(player?.inventory)
       ? player.inventory.map(slot => slot && Object.hasOwn(ITEM_REGISTRY, slot.itemId) ? slot : null) : [],
-    equipment: {},
+    equipment: Object.fromEntries(Object.entries(player?.equipment ?? {})
+      .filter(([, item]) => item?.count === 1 && isWearableItem(item.itemId))),
   }]));
   return {
     schemaVersion: WORLD_SCHEMA_VERSION,

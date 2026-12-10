@@ -101,12 +101,13 @@
   min-width: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: clamp(34px, 4vw, 57px) minmax(0, 1fr) clamp(34px, 4vw, 57px);
   align-items: center;
   justify-items: center;
   gap: clamp(5px, 1vw, 13px);
   padding-block: 8px;
 }
+.inventory-equipment { display: grid; width: 100%; gap: 8px; }
 .inventory-portrait {
   width: min(100%, 175px);
   height: min(29vh, 285px);
@@ -214,7 +215,7 @@
   .inventory-content { padding-block: 18px; }
   .inventory-layout { grid-template-columns: minmax(0, 1fr); }
   .inventory-side-panel { height: 290px; }
-  .inventory-character { grid-template-columns: minmax(80px, 150px); justify-content: center; }
+  .inventory-character { grid-template-columns: 39px minmax(80px, 150px) 39px; justify-content: center; }
   .inventory-portrait { height: 180px; }
 }
 @media (max-width: 420px) {

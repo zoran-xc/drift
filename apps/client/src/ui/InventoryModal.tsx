@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, type InventorySlot } from '@drift/shared';
+import { EQUIPMENT_SLOTS, GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, isWearableItem, type InventorySlot } from '@drift/shared';
 import { t } from '../i18n/language.js';
-import { sendCraftRecipe, sendInventoryDrop, sendInventoryMove } from '../net/room-client.js';
+import { sendCraftRecipe, sendInventoryDrop, sendInventoryEquipmentMove, sendInventoryMove } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -23,6 +23,7 @@ type Vitals = Record<VitalKind, number>;
 
 export function InventoryModal({ onClose, vitals }: { onClose: () => void; vitals: Vitals }) {
   const inventory = useAppStore((s) => s.inventory);
+  const equipment = useAppStore((s) => s.equipment);
   const legacySlots = inventory.flatMap((item, slot) => item && slot >= GAME_CONFIG.INVENTORY_SIZE ? [slot] : []);
   const username = useAppStore((s) => s.user?.username);
   const avatar = useAvatarStore((s) => s.dna);
@@ -42,15 +43,27 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
   }, []);
 
   function current(location: InventoryLocation): InventorySlot | null {
-    return inventory[location.slot] ?? null;
+    return ('slot' in location ? inventory[location.slot] : equipment[location.gear]) ?? null;
   }
 
   function eligible(from: InventoryLocation, to: InventoryLocation): boolean {
-    return from.slot !== to.slot && to.slot < GAME_CONFIG.INVENTORY_SIZE;
+    if ('slot' in from && 'slot' in to) return from.slot !== to.slot && to.slot < GAME_CONFIG.INVENTORY_SIZE;
+    if ('gear' in from && 'slot' in to) {
+      const target = current(to);
+      return to.slot < GAME_CONFIG.INVENTORY_SIZE && (!target || isWearableItem(target.itemId));
+    }
+    if ('slot' in from && 'gear' in to) {
+      const item = current(from);
+      return from.slot < GAME_CONFIG.INVENTORY_SIZE && !!item && isWearableItem(item.itemId);
+    }
+    return false;
   }
 
   function transfer(from: InventoryLocation, to: InventoryLocation) {
-    if (eligible(from, to)) sendInventoryMove(from.slot, to.slot, false);
+    if (!eligible(from, to)) return;
+    if ('slot' in from && 'slot' in to) sendInventoryMove(from.slot, to.slot, false);
+    else if ('slot' in from && 'gear' in to) sendInventoryEquipmentMove({ direction: 'equip', inventorySlot: from.slot, equipmentSlot: to.gear });
+    else if ('gear' in from && 'slot' in to) sendInventoryEquipmentMove({ direction: 'unequip', inventorySlot: to.slot, equipmentSlot: from.gear });
   }
 
   function start(e: PointerEvent<HTMLButtonElement>, from: InventoryLocation) {
@@ -66,7 +79,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     if (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
     d.active = true;
     const { location, safe } = inventoryLocationAt(document.elementFromPoint(e.clientX, e.clientY));
-    setGhost({ item: d.item, x: e.clientX, y: e.clientY, outside: !safe,
+    setGhost({ item: d.item, x: e.clientX, y: e.clientY, outside: !safe && 'slot' in d.from,
       over: location && eligible(d.from, location) ? inventoryLocationKey(location) : null });
   }
 
@@ -80,12 +93,12 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     if (!hit) return;
     const { location, safe } = inventoryLocationAt(hit);
     if (location) transfer(d.from, location);
-    else if (!safe) sendInventoryDrop(d.from.slot, d.item.count);
+    else if (!safe && 'slot' in d.from) sendInventoryDrop(d.from.slot, d.item.count);
   }
 
   function activate(location: InventoryLocation) {
     if (split !== null) {
-      if (eligible({ slot: split }, location) && !current(location)) sendInventoryMove(split, location.slot, true);
+      if ('slot' in location && eligible({ slot: split }, location) && !current(location)) sendInventoryMove(split, location.slot, true);
       setSplit(null);
     } else if (keyboard) {
       const item = current(keyboard);
@@ -98,7 +111,9 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     const key = inventoryLocationKey(location);
     const holding = current(location);
     const name = holding ? t(getItemDef(holding.itemId)?.name ?? holding.itemId) : t('空槽位');
-    const accessible = holding ? `${name} ×${holding.count}` : name;
+    const slotLabel = 'gear' in location ? t('装备槽 {0}', EQUIPMENT_SLOTS.indexOf(location.gear) + 1) : undefined;
+    const itemLabel = holding ? `${name} ×${holding.count}` : name;
+    const accessible = slotLabel ? `${slotLabel} · ${itemLabel}` : itemLabel;
     return (
       <button key={key} type="button" data-inv-location={key}
         className={`inventory-slot${ghost?.over === key ? ' is-target' : ''}${(keyLabel && key === String(selectedHotbar)) || (keyboard && inventoryLocationKey(keyboard) === key) || String(split) === key ? ' is-active' : ''}`}
@@ -108,7 +123,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
         onClick={e => { if (e.detail === 0 || split !== null) activate(location); }}
         onContextMenu={e => {
           e.preventDefault();
-          if ((holding?.count ?? 0) > 1) setSplit(split === location.slot ? null : location.slot);
+          if ('slot' in location && (holding?.count ?? 0) > 1) setSplit(split === location.slot ? null : location.slot);
           else setSplit(null);
           setKeyboard(null);
         }}
@@ -137,7 +152,9 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
                 {tab === 'character' ? <div className="inventory-player">
                   <h3>{username === '本地海员' || !username ? t('本地海员') : username}</h3>
                   <div className="inventory-character" role="group" aria-label={t('装备')}>
-                    <InventoryPortrait dna={avatar}  />
+                    <div className="inventory-equipment">{EQUIPMENT_SLOTS.slice(0, 3).map(gear => cell({ gear }))}</div>
+                    <InventoryPortrait dna={avatar} />
+                    <div className="inventory-equipment">{EQUIPMENT_SLOTS.slice(3).map(gear => cell({ gear }))}</div>
                   </div>
                   <div className="inventory-vitals">
                     <VitalBar kind="health" value={vitals.health} labeled />

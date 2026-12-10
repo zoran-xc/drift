@@ -61,7 +61,7 @@ export function planInventoryEquipmentMove(
   inventory: (InventorySlot | null)[], equipment: EquipmentSlots, move: InventoryEquipmentMovePayload,
 ): EquipmentMovePlan | null {
   const { inventorySlot, equipmentSlot, direction } = move;
-  if (!isEquipmentSlot(equipmentSlot) || !isInventorySlotIndex(inventorySlot, inventory.length)
+  if (!isEquipmentSlot(equipmentSlot) || !isInventorySlotIndex(inventorySlot, Math.min(inventory.length, GAME_CONFIG.INVENTORY_SIZE))
       || (direction !== 'equip' && direction !== 'unequip')) return null;
   const incoming = inventory[inventorySlot] ?? null;
   const worn = equipment[equipmentSlot];
@@ -86,7 +86,7 @@ export function planInventoryEquipmentMove(
   }
   plan.equipment[equipmentSlot] = incoming;
   for (const [index, item] of displaced.entries()) {
-    const destination = index === 0 ? inventorySlot : plan.inventory.findIndex(slot => !slot);
+    const destination = index === 0 ? inventorySlot : plan.inventory.findIndex((slot, index) => index < GAME_CONFIG.INVENTORY_SIZE && !slot);
     if (destination < 0) plan.overflow.push(item);
     else plan.inventory[destination] = item;
   }
