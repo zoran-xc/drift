@@ -96,6 +96,28 @@ test('invalid geometric aim still supplies a preview target', () => {
   assert.equal(getRaftBuildPlan(ship,target,player,'tool_hammer'),null);
 });
 
+test('deck expansion snaps from the inside seam and keeps exact placement ahead of assistance', () => {
+  const ship = fresh().constructs[0];
+  ship.yaw = Math.PI / 2;
+  ship.origin = { x: 1, y: .2, z: 1 };
+  ship.blocks = { '0,0,0': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 } };
+  const verticallyAt = (localX, localZ) => ({
+    x: ship.origin.x + localZ, z: ship.origin.z - localX,
+    y: ship.origin.y + .12, pitch: -Math.PI / 2, yaw: 0, eyeHeight: .81,
+  });
+  for (const kind of ['deck','deck_standard']) {
+    const interior = verticallyAt(.19,0);
+    const picked = getAimedRaftBuildTarget(ship,interior,kind,3);
+    assert.deepEqual(picked,{kind,gx:1,gz:0,rotation:3});
+    assert.ok(getRaftBuildPlan(ship,picked,interior,'tool_hammer'));
+    assert.deepEqual(getAimedRaftBuildTarget(ship,verticallyAt(0,0),kind),{kind,gx:0,gz:0,rotation:0});
+    assert.deepEqual(getAimedRaftBuildTarget(ship,verticallyAt(0,1),kind),{kind,gx:0,gz:1,rotation:0});
+    const distant = verticallyAt(0,2);
+    assert.equal(getRaftBuildPlan(ship,getAimedRaftBuildTarget(ship,distant,kind),distant,'tool_hammer'),null);
+    assert.equal(getAimedRaftBuildTarget(ship,interior,'repair').gx,0);
+  }
+});
+
 test('flag-bearing core is permanently pinned, invulnerable, and reserves exactly two cells', () => {
   const world = fresh();
   const ship = world.constructs[0];

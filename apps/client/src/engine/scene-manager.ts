@@ -232,7 +232,7 @@ export class DriftSceneManager {
   private frozenBodyVisible = false;
   private readonly frozenCameraRotation = new THREE.Quaternion();
   private lastHudEmitMs = 0;
-  private onHudUpdateCb: ((hud: LocalPlayerHudState) => void) | null = null;
+  private onHudUpdateCb: ((hud: LocalPlayerHudState & { eyeHeight: number }) => void) | null = null;
   private onFocusedDropChangeCb: ((drop: WorldDropData | null) => void) | null = null;
   private lastFocusedDropId: string | null = null;
   private lastFocusedDropCount: number | null = null;
@@ -754,7 +754,7 @@ export class DriftSceneManager {
     this.controller.setOnPointerLockChange(cb);
   }
 
-  public setOnHudUpdate(cb: (hud: LocalPlayerHudState) => void): void {
+  public setOnHudUpdate(cb: (hud: LocalPlayerHudState & { eyeHeight: number }) => void): void {
     this.onHudUpdateCb = cb;
   }
 
@@ -1334,7 +1334,7 @@ export class DriftSceneManager {
     this.underwater = !waterlineView && underwater;
     if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
       this.lastHudEmitMs = nowMs;
-      this.onHudUpdateCb({ ...hud, underwater });
+      this.onHudUpdateCb({ ...hud, underwater, eyeHeight: this.camera.position.y - hud.y });
     }
 
     this.remotePlayers.update(dtSec, this.elapsedSec, construct, waveTransform);

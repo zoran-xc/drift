@@ -1,7 +1,7 @@
 import { getAimedRaftBlock, getAimedRaftBuildTarget, getPlaceableRaftBlock, getRaftBlockMaxHp, getRaftBuildPlan, RAFT_BUILD_RECIPES, type RaftBuildKind } from '@drift/shared';
 import type { AppState } from '../../stores/app-store.js';
 
-type AimState = Pick<AppState, 'roomConstruct' | 'raftMotion' | 'inventory' | 'selectedHotbar' | 'players' | 'user'>;
+type AimState = Pick<AppState, 'roomConstruct' | 'raftMotion' | 'inventory' | 'selectedHotbar' | 'players' | 'user'> & Partial<Pick<AppState, 'telemetry'>>;
 export type HammerBuildMode = Exclude<RaftBuildKind, 'place'>;
 export type BuildRotation = 0 | 1 | 2 | 3;
 
@@ -11,8 +11,11 @@ export function heldBuildingItem(s: Pick<AimState, 'inventory' | 'selectedHotbar
 }
 
 function sight(s: AimState) {
-  const player = s.players.find(player => player.userId === s.user?.id);
-  if (!s.roomConstruct || !player) return null;
+  const serverPlayer = s.players.find(player => player.userId === s.user?.id);
+  if (!s.roomConstruct || !serverPlayer) return null;
+  const { x, y, z, yaw, pitch, eyeHeight } = s.telemetry ?? {};
+  const player = x !== undefined && y !== undefined && z !== undefined && yaw !== undefined && pitch !== undefined
+    ? { ...serverPlayer, x, y, z, yaw, pitch, eyeHeight } : serverPlayer;
   const raft = s.raftMotion ? { ...s.roomConstruct, origin: { ...s.roomConstruct.origin, x: s.raftMotion.x, z: s.raftMotion.z } } : s.roomConstruct;
   return { player, raft };
 }

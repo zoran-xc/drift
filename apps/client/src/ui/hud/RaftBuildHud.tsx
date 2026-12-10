@@ -98,7 +98,6 @@ export function RaftBuildHud() {
       if (e.button !== 0 || !item) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (state().open) { clickMenu(); return; }
-      if (s.focusedDrop) return;
       const b = getHudRaftBuildTarget(s, state().mode, state().rotation);
       if (b?.ready) sendRaftBuild(b.target);
     };
