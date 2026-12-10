@@ -6,6 +6,7 @@ import { RainImpacts, rainRandom } from './rain-impacts.js';
 const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
 const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250 };
 const RAIN_WIDTH = 27;
+const RESERVE_WIDTH_SCALE = .69;
 const RAIN_HEIGHT = 19;
 // Each speed is n / 32; 4096 falls advance an exact multiple of the 128 recycled seeds.
 const RAIN_CLOCK_WRAP = 4096;
@@ -15,13 +16,13 @@ const CLOUD_PERIOD = 64;
 const rainVertex = /* glsl */ `
   attribute vec3 aRain;
   uniform vec2 uCenter;
-  uniform vec2 uTravel;
+  uniform vec2 uTravel, uReserveTravel;
   uniform vec2 uLean;
   uniform float uFall;
-  uniform float uWidth;
+  uniform float uWidth, uReserveWidth;
   uniform float uHeight;
   uniform float uSea;
-  uniform float uDensity, uQuality, uRain, uDownpour, uFogDensity;
+  uniform float uDensity, uQuality, uRain, uDownpour, uReserveStart, uFogDensity;
   varying float vFade;
   void main() {
     float clock = aRain.x + uFall * (25.0 + floor(aRain.y * 15.0)) / 32.0;
@@ -31,11 +32,14 @@ const rainVertex = /* glsl */ `
       + cycle * vec3(.125, .3515625, .2890625));
     p += dot(p, p.yzx + 33.33);
     vec3 spawn = fract((p.xxy + p.yzz) * p.zyx);
-    vec2 group = fract(spawn.xy + uTravel - uCenter / uWidth);
-    vec2 horizontal = uCenter + (group - 0.5) * uWidth;
+    // The extra streaks concentrate in front of the player instead of disappearing at distance.
+    float reserve = step(uReserveStart, aRain.z);
+    float width = mix(uWidth, uReserveWidth, reserve);
+    vec2 group = fract(spawn.xy + mix(uTravel, uReserveTravel, reserve) - uCenter / width);
+    vec2 horizontal = uCenter + (group - 0.5) * width;
     float fall = 1.0 - fract(clock);
     float endpoint = float(gl_VertexID & 1);
-    float dropY = max(uSea - 0.3, cameraPosition.y - 4.0) + fall * uHeight;
+    float dropY = max(uSea - 0.3, cameraPosition.y - 4.0) + fall * uHeight * mix(1., .84, reserve);
     vec3 head = vec3(horizontal.x, dropY, horizontal.y);
     float lengthY = mix(.14, .64, uRain) * mix(.48, 1.48, spawn.z);
     vec2 lean = uLean * mix(.81, 1.18, spawn.z);
@@ -123,15 +127,18 @@ export class WeatherEffects {
       uniforms: {
         uCenter: { value: new THREE.Vector2() },
         uTravel: { value: new THREE.Vector2() },
+        uReserveTravel: { value: new THREE.Vector2() },
         uLean: { value: new THREE.Vector2() },
         uFall: { value: 0 },
         uWidth: { value: RAIN_WIDTH },
+        uReserveWidth: { value: RAIN_WIDTH * RESERVE_WIDTH_SCALE },
         uHeight: { value: RAIN_HEIGHT },
         uSea: { value: GAME_CONFIG.SEA_LEVEL },
         uDensity: { value: 0 },
         uQuality: { value: 1 },
         uRain: { value: 0 },
         uDownpour: { value: 0 },
+        uReserveStart: { value: 1 },
         uFogDensity: { value: 0 },
         uColor: { value: this.rainColor.clone() },
         uOpacity: { value: 0 },
@@ -164,8 +171,13 @@ export class WeatherEffects {
       const windScale = 1.18 + 1.45 * rain;
       // Keep offsets bounded on the CPU; epoch-scale floats jitter in a vertex shader.
       const travel = u.uTravel!.value as THREE.Vector2;
-      travel.x = (travel.x + atmosphere.cloudWind.x * windScale * dt / RAIN_WIDTH) % 1;
-      travel.y = (travel.y + atmosphere.cloudWind.y * windScale * dt / RAIN_WIDTH) % 1;
+      const reserveTravel = u.uReserveTravel!.value as THREE.Vector2;
+      const dx = atmosphere.cloudWind.x * windScale * dt / RAIN_WIDTH;
+      const dz = atmosphere.cloudWind.y * windScale * dt / RAIN_WIDTH;
+      travel.x = (travel.x + dx) % 1;
+      travel.y = (travel.y + dz) % 1;
+      reserveTravel.x = (reserveTravel.x + dx / RESERVE_WIDTH_SCALE) % 1;
+      reserveTravel.y = (reserveTravel.y + dz / RESERVE_WIDTH_SCALE) % 1;
       (u.uCenter!.value as THREE.Vector2).set(camera.position.x, camera.position.z);
       (u.uLean!.value as THREE.Vector2).copy(atmosphere.cloudWind).multiplyScalar(windScale / fallSpeed);
       (u.uColor!.value as THREE.Color).copy(this.rainNightColor).lerp(this.rainColor, atmosphere.daylight);
@@ -180,6 +192,7 @@ export class WeatherEffects {
       const density = Math.sqrt(rain);
       const count = limit * density;
       u.uDownpour!.value = downpour;
+      u.uReserveStart!.value = RAIN_LIMIT[quality] / RAIN_LIMIT.high;
       u.uDensity!.value = density;
       u.uQuality!.value = RAIN_LIMIT.high / limit;
       this.rain.geometry.setDrawRange(0, Math.ceil(count) * 2);
