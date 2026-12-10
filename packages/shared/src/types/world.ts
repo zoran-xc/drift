@@ -42,6 +42,10 @@ export interface InventorySlot {
   durability?: number;
 }
 
+export const EQUIPMENT_SLOTS = ['head', 'body', 'back'] as const;
+export type EquipmentSlot = (typeof EQUIPMENT_SLOTS)[number];
+export type EquipmentSlots = Partial<Record<EquipmentSlot, InventorySlot>>;
+
 export interface PlayerSaveData {
   userId: string;
   username: string;
@@ -52,6 +56,8 @@ export interface PlayerSaveData {
   hp: number;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
+  /** Optional on older saves; omitted when no items are worn. */
+  equipment?: EquipmentSlots;
   avatarDna?: AvatarDNA;
 }
 

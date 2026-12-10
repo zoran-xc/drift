@@ -1,3 +1,4 @@
+import type { EquipmentSlot } from '../types/world.js';
 import { solidWaterBody, type MaterialWaterBody } from './water-materials.js';
 
 export type ItemCategory = 'resource' | 'tool' | 'block' | 'consumable' | 'debug';
@@ -10,6 +11,8 @@ export interface ItemDef {
   colorHex: number;
   /** 若该物品可直接放置为方块，指向对应的 BlockDef.id */
   placeBlockId?: string;
+  /** Wearable inventory items are unstackable and fit only this equipment slot. */
+  equipmentSlot?: EquipmentSlot;
   description: string;
   waterBody: MaterialWaterBody;
 }
@@ -89,6 +92,15 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0x827c6d,
     description: '沉水材质，当前可在测试物品中领取',
     waterBody: solidWaterBody('stone', .007),
+  },
+  tool_hammer: {
+    id: 'tool_hammer',
+    name: '木工锤',
+    category: 'tool',
+    maxStack: 1,
+    colorHex: 0xb78b62,
+    description: '木柄铁头的木工锤',
+    waterBody: { material: 'metal', massKg: .85, volumeM3: .00022 },
   },
   debug_wand: {
     id: 'debug_wand',

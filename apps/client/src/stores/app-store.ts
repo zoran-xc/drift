@@ -5,6 +5,7 @@ import {
   type AvatarDNA,
   type ChatBroadcastPayload,
   type ConstructData,
+  type EquipmentSlots,
   type FlotsamPosition,
   type InventorySlot,
   type PlayerPosture,
@@ -62,6 +63,8 @@ export interface AppState {
   activeModal: ActiveModal;
   paused: boolean;
   inventoryOpen: boolean;
+  craftingOpen: boolean;
+  equipment: EquipmentSlots;
   pointerLocked: boolean;
   chatOpen: boolean;
   selectedHotbar: number;
@@ -93,10 +96,11 @@ export interface AppState {
   setActiveModal: (modal: ActiveModal) => void;
   setPaused: (paused: boolean) => void;
   setInventoryOpen: (open: boolean) => void;
+  setCraftingOpen: (open: boolean) => void;
   setPointerLocked: (locked: boolean) => void;
   setChatOpen: (open: boolean) => void;
   setSelectedHotbar: (slotIndex: number) => void;
-  setInventory: (slots: (InventorySlot | null)[], selectedHotbar?: number) => void;
+  setInventory: (slots: (InventorySlot | null)[], selectedHotbar?: number, equipment?: EquipmentSlots) => void;
   setFocusedDrop: (drop: WorldDropData | null) => void;
   setTelemetry: (telemetry: LocalPlayerTelemetry) => void;
 
@@ -143,6 +147,8 @@ export const useAppStore = create<AppState>()((set) => ({
   activeModal: 'none',
   paused: false,
   inventoryOpen: false,
+  craftingOpen: false,
+  equipment: {},
   pointerLocked: false,
   chatOpen: false,
   selectedHotbar: 0,
@@ -170,13 +176,15 @@ export const useAppStore = create<AppState>()((set) => ({
   setVersionReport: (versionReport) => set({ versionReport }),
   setActiveModal: (activeModal) => set({ activeModal }),
   setPaused: (paused) => set({ paused }),
-  setInventoryOpen: (inventoryOpen) => set({ inventoryOpen }),
+  setInventoryOpen: (inventoryOpen) => set({ inventoryOpen, craftingOpen: false }),
+  setCraftingOpen: (craftingOpen) => set({ craftingOpen, inventoryOpen: craftingOpen }),
   setPointerLocked: (pointerLocked) => set({ pointerLocked }),
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setSelectedHotbar: (selectedHotbar) => set({ selectedHotbar }),
-  setInventory: (slots, selectedHotbar) =>
+  setInventory: (slots, selectedHotbar, equipment) =>
     set((state) => ({
       inventory: slots,
+      equipment: equipment ?? state.equipment,
       selectedHotbar:
         typeof selectedHotbar === 'number' ? selectedHotbar : state.selectedHotbar,
     })),
@@ -193,6 +201,8 @@ export const useAppStore = create<AppState>()((set) => ({
       activeModal: 'none',
       paused: false,
       inventoryOpen: false,
+      craftingOpen: false,
+      equipment: {},
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),
@@ -230,6 +240,8 @@ export const useAppStore = create<AppState>()((set) => ({
       activeModal: 'none',
       paused: false,
       inventoryOpen: false,
+      craftingOpen: false,
+      equipment: {},
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),
@@ -262,6 +274,8 @@ export const useAppStore = create<AppState>()((set) => ({
       inRoom: false,
       paused: false,
       inventoryOpen: false,
+      craftingOpen: false,
+      equipment: {},
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),

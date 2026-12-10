@@ -25,10 +25,19 @@ export function useHudHotkeys(): void {
 
     const onKeyDown = (event: KeyboardEvent): void => {
       const s = store();
-      if (s.activeModal !== 'none' || s.chatOpen || s.paused) return;
+      if (s.activeModal !== 'none' || s.chatOpen || s.paused || event.metaKey || event.ctrlKey || event.altKey) return;
 
-      if (event.code === keyBindings.toggleInventory || event.code === 'KeyI') {
+      if (event.code === keyBindings.toggleCrafting) {
         event.preventDefault();
+        if (event.repeat) return;
+        if (document.pointerLockElement) document.exitPointerLock();
+        s.setCraftingOpen(!s.craftingOpen);
+        return;
+      }
+
+      if (!event.shiftKey && (event.code === keyBindings.toggleInventory || event.code === 'KeyI')) {
+        event.preventDefault();
+        if (event.repeat) return;
         const next = !s.inventoryOpen;
         if (next && document.pointerLockElement) document.exitPointerLock();
         s.setInventoryOpen(next);

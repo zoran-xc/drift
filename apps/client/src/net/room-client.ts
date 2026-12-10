@@ -24,6 +24,7 @@ import {
   type InventoryDropPayload,
   type InventoryMovePayload,
   type InventorySyncPayload,
+  type InventoryEquipmentMovePayload,
   type JoinWorldRoomOptions,
   type PickupDropPayload,
   type PlayerMovePayload,
@@ -429,7 +430,7 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   });
 
   room.onMessage<InventorySyncPayload>(ServerMessage.INVENTORY_SYNC, (payload) => {
-    if (activeRoom === room) useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar);
+    if (activeRoom === room) useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar, payload.equipment ?? {});
   });
 
   room.onMessage<SnapshotSyncPayload>(ServerMessage.SNAPSHOT_SYNC, (payload) => {
@@ -667,6 +668,14 @@ export function sendInventoryMove(
   if (!activeRoom) return;
   const payload: InventoryMovePayload = { fromSlot, toSlot, splitHalf };
   activeRoom.send(ClientMessage.INVENTORY_MOVE, payload);
+}
+
+export function sendCraftRecipe(recipeId: string): void {
+  activeRoom?.send(ClientMessage.CRAFT_RECIPE, { recipeId });
+}
+
+export function sendInventoryEquipmentMove(payload: InventoryEquipmentMovePayload): void {
+  activeRoom?.send(ClientMessage.INVENTORY_EQUIPMENT_MOVE, payload);
 }
 
 export function sendInventoryDrop(slot: number, count = 1): void {

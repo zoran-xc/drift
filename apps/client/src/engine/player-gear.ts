@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getPixelTexturePack } from './pixel-textures.js';
+import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
 export interface GearResources {
   geometries: THREE.BufferGeometry[];
@@ -164,6 +165,7 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
+  if (isSalvageItem(itemId)) return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood, 'held', castShadow);
   const group = new THREE.Group();
   const res: GearResources = { geometries: [], materials: [] };
   const pack = getPixelTexturePack();
@@ -174,53 +176,7 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
     return m;
   };
 
-  if (itemId === 'plank') {
-    const mat = makeMat({ map: pack.raftDeckWood, roughness: 0.85, metalness: 0.02 });
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.075, -0.22);
-    shape.lineTo(0.075, -0.22);
-    shape.lineTo(0.075, 0.22);
-    shape.lineTo(-0.075, 0.22);
-    shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.036,
-      bevelEnabled: true,
-      bevelThickness: 0.008,
-      bevelSize: 0.008,
-      bevelSegments: 2,
-    });
-    g.center();
-    const mesh = trackMesh(res, g, mat, castShadow);
-    mesh.rotation.set(0.28, 0.32, 0.16);
-    mesh.position.set(0.01, -0.02, -0.09);
-    group.add(mesh);
-  } else if (itemId === 'plastic') {
-    // 车削曲面塑料水瓶
-    const bodyMat = makeMat({
-      color: 0x6ec3f0,
-      roughness: 0.26,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.88,
-    });
-    const capMat = makeMat({ color: 0xeef8ff, roughness: 0.45, metalness: 0.04 });
-    const bottleProfile = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.056, 0.0),
-      new THREE.Vector2(0.062, 0.03),
-      new THREE.Vector2(0.06, 0.15),
-      new THREE.Vector2(0.046, 0.195),
-      new THREE.Vector2(0.024, 0.22),
-      new THREE.Vector2(0.024, 0.25),
-    ];
-    const body = trackMesh(res, new THREE.LatheGeometry(bottleProfile, 16), bodyMat, castShadow);
-    body.position.set(0, -0.1, -0.08);
-    body.rotation.x = 0.25;
-    const cap = trackMesh(res, new THREE.CylinderGeometry(0.027, 0.027, 0.026, 12), capMat, castShadow);
-    cap.position.set(0, 0.16, -0.02);
-    cap.rotation.x = 0.25;
-    group.add(body, cap);
-  } else if (itemId === 'palm_leaf') {
+  if (itemId === 'palm_leaf') {
     const leafMat = makeMat({ color: 0x5ca842, roughness: 0.78, side: THREE.DoubleSide });
     const stemMat = makeMat({ color: 0x3b7827, roughness: 0.84 });
     const stem = trackMesh(res, new THREE.CapsuleGeometry(0.01, 0.34, 4, 8), stemMat, castShadow);

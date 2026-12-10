@@ -1,0 +1,23 @@
+import type { ItemCategory } from './items.js';
+
+export type CraftingCategory = Exclude<ItemCategory, 'debug'>;
+
+export interface CraftingIngredient {
+  readonly itemId: string;
+  readonly count: number;
+}
+
+export interface CraftingRecipe {
+  readonly id: string;
+  readonly category: CraftingCategory;
+  readonly output: CraftingIngredient;
+  readonly ingredients: readonly CraftingIngredient[];
+}
+
+// 建造仍直接消耗原料；配方只产出单独的物品。
+export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [{
+  id: 'tool_hammer',
+  category: 'tool',
+  output: { itemId: 'tool_hammer', count: 1 },
+  ingredients: [{ itemId: 'plank', count: 4 }],
+}];

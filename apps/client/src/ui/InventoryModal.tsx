@@ -1,259 +1,184 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { EQUIPMENT_SLOTS, GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, type EquipmentSlot, type InventorySlot } from '@drift/shared';
 import { t } from '../i18n/language.js';
-import { useState, type DragEvent, type MouseEvent } from 'react';
-import {
-  GAME_CONFIG,
-  HOTBAR_ACTIONS,
-  ITEM_REGISTRY,
-  formatKeyCode,
-  getItemDef,
-  type ItemCategory,
-} from '@drift/shared';
-import {
-  sendDebugGiveItem,
-  sendInventoryDrop,
-  sendInventoryMove,
-} from '../net/room-client.js';
+import { sendCraftRecipe, sendInventoryDrop, sendInventoryEquipmentMove, sendInventoryMove } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
+import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
+import { InventoryPortrait } from './InventoryPortrait.js';
+import { CraftingPanel } from './CraftingPanel.js';
 import { CloseIcon } from './icons.js';
+import { DxHints } from './kit/index.js';
 import { ItemBadge } from './ItemBadge.js';
+import { VitalBar, type VitalKind } from './hud/VitalBar.js';
+import { inventoryLocationAt, inventoryLocationKey, type InventoryLocation } from './hud/inventory-transfer.js';
+import '../styles/inventory.css';
 
-const CATEGORY_LABELS: Record<ItemCategory, string> = {
-  resource: '基础材料',
-  tool: '生存工具',
-  block: '建筑构件',
-  consumable: '消耗品',
-  debug: '测试道具',
+const gearLabels: Record<EquipmentSlot, string> = { head: '头部', body: '上身', back: '背部' };
+
+const gearPaths: Record<EquipmentSlot, string> = {
+  head: 'M3 15h18v2H3zm3-1 2-7h8l2 7',
+  body: 'm8 5-4 2-2 5 4 2 1-3v9h10v-9l1 3 4-2-2-5-4-2-2 3h-4z',
+  back: 'M9 7V5h6v2M6 10l2-3h8l2 3v10H6zm3 4h6v4H9z',
 };
 
+type Drag = { from: InventoryLocation; item: InventorySlot; pointer: number; x: number; y: number; active: boolean };
+type Ghost = { item: InventorySlot; x: number; y: number; outside: boolean; over: string | null };
+type Vitals = Record<VitalKind, number>;
 
-interface InventoryModalProps {
-  onClose: () => void;
-}
-
-export function InventoryModal({ onClose }: InventoryModalProps) {
+export function InventoryModal({ onClose, crafting, vitals }: { onClose: () => void; crafting: boolean; vitals: Vitals }) {
   const inventory = useAppStore((s) => s.inventory);
-  const keyBindings = useSettingsStore((s) => s.settings.keyBindings);
+  const equipment = useAppStore((s) => s.equipment);
+  const username = useAppStore((s) => s.user?.username);
+  const avatar = useAvatarStore((s) => s.dna);
+  const selectedHotbar = useAppStore((s) => s.selectedHotbar);
+  const keys = useSettingsStore((s) => s.settings.keyBindings);
 
-  const [selectedSlot, setSelectedSlot] = useState<number | null>(0);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [splitSource, setSplitSource] = useState<number | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [split, setSplit] = useState<number | null>(null);
+  const [keyboard, setKeyboard] = useState<InventoryLocation | null>(null);
 
-  const inspectedSlot = selectedSlot !== null ? inventory[selectedSlot] ?? null : null;
-  const inspectedDef = inspectedSlot ? getItemDef(inspectedSlot.itemId) : undefined;
+  function resetDrag() { drag.current = null; setGhost(null); }
+  useEffect(() => {
+    window.addEventListener('blur', resetDrag);
+    return () => window.removeEventListener('blur', resetDrag);
+  }, []);
 
-  function handleSlotClick(index: number): void {
-    // 若处于右键「拆分一半」待放置态，点击任意空格即拆分
-    if (splitSource !== null) {
-      if (splitSource !== index) {
-        sendInventoryMove(splitSource, index, true);
-      }
-      setSplitSource(null);
-      setSelectedSlot(index);
-      return;
-    }
-
-    // 双击或两步点击交换/合并：已选中一个有物品的格，点击另一格直接移动
-    if (selectedSlot !== null && selectedSlot !== index && inventory[selectedSlot]) {
-      sendInventoryMove(selectedSlot, index, false);
-      setSelectedSlot(index);
-      return;
-    }
-
-    setSelectedSlot(index);
+  function current(location: InventoryLocation): InventorySlot | null {
+    return ('slot' in location ? inventory[location.slot] : equipment[location.gear]) ?? null;
   }
 
-  function handleSlotContextMenu(event: MouseEvent<HTMLButtonElement>, index: number): void {
-    event.preventDefault();
-    const slot = inventory[index];
-    if (!slot || slot.count < 2) {
-      setSplitSource(null);
-      return;
+  function eligible(from: InventoryLocation, to: InventoryLocation, item: InventorySlot): boolean {
+    if ('slot' in from && 'slot' in to) return from.slot !== to.slot;
+    if ('gear' in from && 'slot' in to) {
+      const there = current(to);
+      return !there || getItemDef(there.itemId)?.equipmentSlot === from.gear;
     }
-    setSplitSource(splitSource === index ? null : index);
-    setSelectedSlot(index);
+    return 'slot' in from && 'gear' in to && getItemDef(item.itemId)?.equipmentSlot === to.gear;
   }
 
-  function handleDragStart(event: DragEvent<HTMLButtonElement>, index: number): void {
-    if (!inventory[index]) {
-      event.preventDefault();
-      return;
-    }
-    setDragFrom(index);
-    setSplitSource(null);
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', String(index));
+  function transfer(from: InventoryLocation, to: InventoryLocation, item: InventorySlot) {
+    if (!eligible(from, to, item)) return;
+    if ('slot' in from && 'slot' in to) sendInventoryMove(from.slot, to.slot, false);
+    else if ('slot' in from && 'gear' in to) sendInventoryEquipmentMove({ direction: 'equip', inventorySlot: from.slot, equipmentSlot: to.gear });
+    else if ('gear' in from && 'slot' in to) sendInventoryEquipmentMove({ direction: 'unequip', inventorySlot: to.slot, equipmentSlot: from.gear });
   }
 
-  function handleDrop(event: DragEvent<HTMLButtonElement>, targetIndex: number): void {
-    event.preventDefault();
-    const raw = event.dataTransfer.getData('text/plain');
-    const sourceIndex = dragFrom ?? (raw ? Number(raw) : NaN);
-    setDragFrom(null);
-    if (!Number.isInteger(sourceIndex) || sourceIndex === targetIndex) {
-      return;
-    }
-    sendInventoryMove(sourceIndex, targetIndex, false);
-    setSelectedSlot(targetIndex);
+  function start(e: PointerEvent<HTMLButtonElement>, from: InventoryLocation) {
+    const item = current(from);
+    if (e.button !== 0 || !e.isPrimary || !item || split !== null) return;
+    drag.current = { from, item: { ...item }, pointer: e.pointerId, x: e.clientX, y: e.clientY, active: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
   }
 
-  function renderSlot(index: number, hotbarKeyLabel?: string) {
-    const slot = inventory[index] ?? null;
-    const def = slot ? getItemDef(slot.itemId) : undefined;
-    const isSelected = selectedSlot === index;
-    const isSplitSource = splitSource === index;
+  function move(e: PointerEvent<HTMLButtonElement>) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    if (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    d.active = true;
+    const { location, safe } = inventoryLocationAt(document.elementFromPoint(e.clientX, e.clientY));
+    setGhost({ item: d.item, x: e.clientX, y: e.clientY, outside: !safe && 'slot' in d.from,
+      over: location && eligible(d.from, location, d.item) ? inventoryLocationKey(location) : null });
+  }
 
+  function finish(e: PointerEvent<HTMLButtonElement>) {
+    const d = drag.current;
+    resetDrag();
+    if (!d?.active || d.pointer !== e.pointerId) return;
+    const slot = current(d.from);
+    if (!slot || slot.itemId !== d.item.itemId || slot.count !== d.item.count || slot.durability !== d.item.durability) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    if (!hit) return;
+    const { location, safe } = inventoryLocationAt(hit);
+    if (location) transfer(d.from, location, d.item);
+    else if (!safe && 'slot' in d.from) sendInventoryDrop(d.from.slot, d.item.count);
+  }
+
+  function activate(location: InventoryLocation) {
+    if (split !== null) {
+      if ('slot' in location && location.slot !== split && !current(location)) sendInventoryMove(split, location.slot, true);
+      setSplit(null);
+    } else if (keyboard) {
+      const item = current(keyboard);
+      if (item) transfer(keyboard, location, item);
+      setKeyboard(null);
+    } else if (current(location)) setKeyboard(location);
+  }
+
+  function cell(location: InventoryLocation, keyLabel?: string) {
+    const key = inventoryLocationKey(location);
+    const holding = current(location);
+    const gear = 'gear' in location ? location.gear : null;
+    const name = holding ? t(getItemDef(holding.itemId)?.name ?? holding.itemId) : t('空槽位');
+    const prefix = gear ? t(gearLabels[gear]) : '';
+    const accessible = holding ? `${name} ×${holding.count}` : name;
     return (
-      <button
-        key={index}
-        type="button"
-        draggable={Boolean(slot)}
-        className={`inv-slot ${isSelected ? 'is-selected' : ''} ${
-          isSplitSource ? 'is-splitting' : ''
-        }`}
-        onClick={() => handleSlotClick(index)}
-        onContextMenu={(e) => handleSlotContextMenu(e, index)}
-        onDragStart={(e) => handleDragStart(e, index)}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => handleDrop(e, index)}
-        title={def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("空槽位")}
+      <button key={key} type="button" data-inv-location={key}
+        className={`inventory-slot${ghost?.over === key ? ' is-target' : ''}${(keyLabel && key === String(selectedHotbar)) || (keyboard && inventoryLocationKey(keyboard) === key) || String(split) === key ? ' is-active' : ''}`}
+        title={prefix ? `${prefix} · ${accessible}` : accessible} aria-label={prefix ? `${prefix} · ${accessible}` : accessible}
+        onPointerDown={e => start(e, location)} onPointerMove={move} onPointerUp={finish}
+        onPointerCancel={resetDrag} onLostPointerCapture={resetDrag}
+        onClick={e => { if (e.detail === 0 || split !== null) activate(location); }}
+        onContextMenu={e => {
+          e.preventDefault();
+          if ('slot' in location && (holding?.count ?? 0) > 1) setSplit(split === location.slot ? null : location.slot);
+          else setSplit(null);
+          setKeyboard(null);
+        }}
       >
-        {hotbarKeyLabel && <span className="inv-slot-key">{hotbarKeyLabel}</span>}
-        {slot ? (
-          <>
-            <ItemBadge itemId={slot.itemId} size={28} />
-            <span className="inv-slot-count">{slot.count}</span>
-          </>
-        ) : (
-          <span className="inv-slot-empty" aria-hidden="true" />
-        )}
+        {keyLabel && <span className="inventory-slot-key">{keyLabel}</span>}
+        {holding ? <><ItemBadge itemId={holding.itemId} size={30} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
+          : gear ? <svg viewBox="0 0 24 24" width="20" height="20" className="inventory-gear-icon" aria-hidden="true"><path d={gearPaths[gear]} /></svg> : null}
       </button>
     );
   }
 
-  const backpackIndices = Array.from(
-    { length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE },
-    (_, i) => i + GAME_CONFIG.HOTBAR_SIZE,
-  );
-
-  const testItems = Object.values(ITEM_REGISTRY);
-
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <dialog
-        open
-        className="game-dialog game-dialog--wide"
-        aria-labelledby="inventory-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 id="inventory-modal-title" className="dialog-title">{t("随身背包")}</h2>
-            <p className="dialog-subtitle">{t("拖拽或点击两格交换 / 同类堆叠 · 右键点击可拆分一半 · 按")}{' '}
-              {t(formatKeyCode(keyBindings.toggleInventory))} {t("或 ESC 关闭")}</p>
+    <div className={`inventory-layer${crafting ? ' has-crafting' : ''}${ghost?.outside ? ' is-dropping' : ''}`}>
+      <div className="inventory-workspace" role="dialog" aria-modal="true" aria-labelledby="inventory-title">
+        {crafting && <div className="inventory-craft-dock" data-inventory-safe><CraftingPanel inventory={inventory} onCraft={sendCraftRecipe} /></div>}
+        <section className="inventory-panel dx-panel" data-inventory-safe>
+          <header className="inventory-header"><h2 id="inventory-title" className="dx-title">{t('物品栏')}</h2>
+            <button type="button" className="inventory-close" aria-label={t('关闭背包')} onClick={onClose}><CloseIcon size={19} /></button>
+          </header>
+          <div className="inventory-layout">
+            <section className="inventory-player">
+              <h3>{username === '本地海员' || !username ? t('本地海员') : username}</h3>
+              <div className="inventory-character"><InventoryPortrait dna={avatar} />
+                <div className="inventory-equipment" role="group" aria-label={t('装备')}>
+                  {EQUIPMENT_SLOTS.map(gear => cell({ gear }))}
+                </div>
+              </div>
+              <div className="inventory-vitals">
+                <VitalBar kind="health" value={vitals.health} labeled />
+                <VitalBar kind="thirst" value={vitals.thirst} labeled />
+                <VitalBar kind="hunger" value={vitals.hunger} labeled />
+              </div>
+            </section>
+            <section className="inventory-items">
+              <h3 className="dx-label">{t('随身物品')}</h3>
+              <div className="inventory-grid" aria-label={t('随身物品')}>
+                {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
+              </div>
+              <h3 className="dx-label inventory-hand-label">{t('快捷栏')}</h3>
+              <div className="inventory-grid" aria-label={t('快捷栏')}>
+                {HOTBAR_ACTIONS.map((action, i) => cell({ slot: i }, t(formatKeyCode(keys[action]))))}
+              </div>
+            </section>
           </div>
-          <button type="button" className="icon-btn" aria-label={t("关闭背包")} onClick={onClose}>
-            <CloseIcon size={18} />
-          </button>
-        </div>
-
-        <div className="dialog-body inv-layout">
-          <div className="inv-grids">
-            <div className="inv-section">
-              <div className="inv-section-header">
-                <span>{t('背包槽位 ({0})', GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE)}</span>
-                {splitSource !== null && (
-                  <span className="inv-split-tip">{t("已选中拆分源格，请点击一个空格放入一半")}</span>
-                )}
-              </div>
-              <div className="inv-grid inv-grid--bag">
-                {backpackIndices.map((idx) => renderSlot(idx))}
-              </div>
-            </div>
-
-            <div className="inv-section">
-              <div className="inv-section-header">
-                <span>{t('底部快捷栏 (1–{0})', GAME_CONFIG.HOTBAR_SIZE)}</span>
-              </div>
-              <div className="inv-grid inv-grid--hotbar">
-                {HOTBAR_ACTIONS.map((action, idx) =>
-                  renderSlot(idx, t(formatKeyCode(keyBindings[action]))),
-                )}
-              </div>
-            </div>
-
-            {/* Step 4 地基占位测试物资发放条 */}
-            <div className="inv-test-bar">
-              <span className="inv-test-label">{t("测试物资补给")}</span>
-              <div className="inv-test-btns">
-                {testItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="inv-test-chip"
-                    onClick={() => sendDebugGiveItem(item.id, item.maxStack === 1 ? 1 : 5)}
-                  >
-                    <ItemBadge itemId={item.id} size={16} />
-                    <span>
-                      +{item.maxStack === 1 ? 1 : 5} {t(item.name)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 右侧物品详情与丢弃操作 */}
-          <aside className="inv-inspector">
-            {inspectedSlot && inspectedDef ? (
-              <>
-                <div className="inv-inspector-head">
-                  <div className="inv-inspector-icon">
-                    <ItemBadge itemId={inspectedSlot.itemId} size={36} />
-                  </div>
-                  <div>
-                    <h3 className="inv-inspector-name">{t(inspectedDef.name)}</h3>
-                    <span className="save-tag">{t(CATEGORY_LABELS[inspectedDef.category])}</span>
-                  </div>
-                </div>
-                <p className="inv-inspector-desc">{t(inspectedDef.description)}</p>
-                <div className="inv-inspector-stats">
-                  <span>{t('数量：{0} / {1}', inspectedSlot.count, inspectedDef.maxStack)}</span>
-                  <span>{t('位置：{0}', selectedSlot !== null && selectedSlot < GAME_CONFIG.HOTBAR_SIZE
-                      ? t("快捷栏 {0}", selectedSlot + 1)
-                      : t("背包 #{0}", (selectedSlot ?? 0) - GAME_CONFIG.HOTBAR_SIZE + 1))}
-                  </span>
-                </div>
-                <div className="inv-inspector-actions">
-                  <button
-                    type="button"
-                    className="game-btn game-btn--ghost game-btn--sm"
-                    onClick={() => {
-                      if (selectedSlot !== null) sendInventoryDrop(selectedSlot, 1);
-                    }}
-                  >{t("丢弃 1 个 (")}{t(formatKeyCode(keyBindings.dropItem))})
-                  </button>
-                  <button
-                    type="button"
-                    className="game-btn game-btn--ghost game-btn--sm"
-                    onClick={() => {
-                      if (selectedSlot !== null) {
-                        sendInventoryDrop(selectedSlot, inspectedSlot.count);
-                      }
-                    }}
-                  >{t("丢弃整组")}</button>
-                </div>
-              </>
-            ) : (
-              <div className="inv-inspector-empty">
-                <p>{t("选中任意有物品的槽位查看详情，或从下方补给栏领取占位测试物品。")}</p>
-                <p>{t('按 {0} 可将手持物品丢到木筏或海面，瞄准掉落物按 {1} 拾取。',
-                  t(formatKeyCode(keyBindings.dropItem)), t(formatKeyCode(keyBindings.interact)))}</p>
-              </div>
-            )}
-          </aside>
-        </div>
-      </dialog>
+          <footer className="inventory-footer">
+            {split !== null ? <span>{t('选择空格放入一半')}</span> :
+              <span>{t('拖出面板丢弃整组')}</span>}
+            <DxHints items={[[keys.toggleCrafting, t(crafting ? '关闭合成' : '合成')], ['Escape', t('关闭')]]} />
+          </footer>
+        </section>
+      </div>
+      {ghost && <div className="inventory-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
+        <ItemBadge itemId={ghost.item.itemId} size={34} />
+        {ghost.item.count > 1 && <strong>×{ghost.item.count}</strong>}
+        {ghost.outside && <span>{t('松开丢弃')}</span>}
+      </div>}
     </div>
   );
 }

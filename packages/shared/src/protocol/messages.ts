@@ -1,5 +1,5 @@
 import type { AvatarDNA } from '../types/avatar.js';
-import type { ConstructData, DropPhase, InventorySlot, Vec3, WorldSnapshot } from '../types/world.js';
+import type { ConstructData, DropPhase, EquipmentSlot, EquipmentSlots, InventorySlot, Vec3, WorldSnapshot } from '../types/world.js';
 import type { RoomClockState } from '../world/room-clock.js';
 
 export const WORLD_ROOM_NAME = 'world' as const;
@@ -20,6 +20,8 @@ export const ClientMessage = {
   SELECT_HOTBAR: 'select_hotbar',
   /** 背包格子交换 / 合并 / 拆分 */
   INVENTORY_MOVE: 'inventory_move',
+  INVENTORY_EQUIPMENT_MOVE: 'inventory_equipment_move',
+  CRAFT_RECIPE: 'craft_recipe',
   /** 丢弃背包某格物品到世界中 */
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
@@ -74,6 +76,12 @@ export interface InventoryMovePayload {
   splitHalf?: boolean;
 }
 
+export interface InventoryEquipmentMovePayload {
+  inventorySlot: number;
+  equipmentSlot: EquipmentSlot;
+  direction: 'equip' | 'unequip';
+}
+
 export interface InventoryDropPayload {
   slot: number;
   count?: number;
@@ -91,6 +99,7 @@ export interface DebugGiveItemPayload {
 export interface InventorySyncPayload {
   slots: (InventorySlot | null)[];
   selectedHotbar: number;
+  equipment?: EquipmentSlots;
 }
 
 export interface WorldDropData {

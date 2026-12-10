@@ -45,6 +45,8 @@ import { floatingResponse } from '../systems/surface-drift-system.js';
 import { DROP_RADIUS, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
+import { craftInventoryRecipe } from '../systems/crafting-system.js';
+import { normalizeEquipment } from '../systems/inventory-equipment-system.js';
 import { normalizeInventory } from '../systems/inventory-system.js';
 import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
@@ -61,6 +63,7 @@ import {
 import {
   processDebugGiveItem,
   processInventoryDrop,
+  processInventoryEquipmentMove,
   processInventoryMove,
   processPickupDrop,
   type RoomInventoryContext,
@@ -318,6 +321,23 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (sender && this.worldClock.pausedAtMs === null) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
     });
 
+    this.onMessage(ClientMessage.INVENTORY_EQUIPMENT_MOVE, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (sender && this.worldClock.pausedAtMs === null) {
+        processInventoryEquipmentMove(this.getInventoryContext(), client, sender.userId, raw);
+      }
+    });
+
+    this.onMessage(ClientMessage.CRAFT_RECIPE, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (!sender || this.draining || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
+      const save = this.snapshot.players[sender.userId];
+      if (!save || !craftInventoryRecipe(save.inventory, raw.recipeId)) return;
+      this.snapshot.updatedAt = Date.now();
+      this.sendInventoryToClient(client, sender.userId);
+      this.sendSnapshotToHost('player_change');
+    });
+
     this.onMessage(ClientMessage.INVENTORY_DROP, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
       if (sender && this.worldClock.pausedAtMs === null) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
@@ -469,6 +489,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
 
     playerSave.inventory = normalizeInventory(playerSave.inventory);
+    if (playerSave.equipment !== undefined) playerSave.equipment = normalizeEquipment(playerSave.equipment);
     const validHotbar =
       Number.isInteger(playerSave.selectedHotbar) &&
       playerSave.selectedHotbar >= 0 &&
@@ -623,6 +644,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const payload: InventorySyncPayload = {
       slots: playerSave.inventory,
       selectedHotbar: playerSave.selectedHotbar,
+      equipment: playerSave.equipment ?? {},
     };
     try {
       client.send(ServerMessage.INVENTORY_SYNC, payload);

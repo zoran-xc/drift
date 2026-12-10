@@ -32,6 +32,12 @@ export function GameHud() {
   const setSelectedHotbar = useAppStore((s) => s.setSelectedHotbar);
   const setChatOpen = useAppStore((s) => s.setChatOpen);
   const setInventoryOpen = useAppStore((s) => s.setInventoryOpen);
+  const craftingOpen = useAppStore((s) => s.craftingOpen);
+  const hitPoints = useAppStore((s) => {
+    const id = s.user?.id;
+    return id ? s.activeSnapshot?.players[id]?.hp ?? 100 : 100;
+  });
+  const vitals = { ...PLACEHOLDER_VITALS, health: hitPoints / 100 };
   const keyBindings = useSettingsStore((s) => s.settings.keyBindings);
 
   useHudHotkeys();
@@ -82,16 +88,16 @@ export function GameHud() {
 
       <ChatFeed messages={chatMessages} open={chatOpen} onClose={() => setChatOpen(false)} />
 
-      <Hotbar
+      {!inventoryOpen && <Hotbar
         inventory={inventory}
         selected={selectedHotbar}
         keyBindings={keyBindings}
         onSelect={selectSlot}
-        vitals={PLACEHOLDER_VITALS}
-      />
+        vitals={vitals}
+      />}
 
       {inventoryOpen && activeModal === 'none' && !paused && (
-        <InventoryModal onClose={() => setInventoryOpen(false)} />
+        <InventoryModal crafting={craftingOpen} vitals={vitals} onClose={() => setInventoryOpen(false)} />
       )}
       {paused && activeModal === 'none' && <PauseMenu />}
     </div>

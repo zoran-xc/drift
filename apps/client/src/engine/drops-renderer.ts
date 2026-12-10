@@ -6,6 +6,7 @@ import {
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
+import { createSalvageItemModel, isSalvageItem, type SalvageItemId } from './salvage-item-models.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
 const MAX_FOCUS_DISTANCE_SQ = MAX_FOCUS_DISTANCE * MAX_FOCUS_DISTANCE;
@@ -25,6 +26,7 @@ type DropMaterial = StandardMaterial | StandardMaterial[];
 interface WetSurface {
   mesh: THREE.Mesh<THREE.BufferGeometry, DropMaterial>;
   original: DropMaterial;
+  kind: WaterImpactMaterial;
 }
 const WET_LEVELS = 3;
 
@@ -35,6 +37,7 @@ interface DropEntry {
   surfaceKind: WaterImpactMaterial;
   floats: boolean;
   floatingY: number;
+  floatingCorrection: number;
   surfaces: WetSurface[];
   wetness: number;
   wetStage: number;
@@ -61,6 +64,7 @@ export class DropsRenderer {
   private readonly scene: THREE.Scene;
   private readonly raftMountGroup: THREE.Group;
   private readonly entries = new Map<string, DropEntry>();
+  private readonly salvageModels = new Map<SalvageItemId, ReturnType<typeof createSalvageItemModel>>();
   private readonly itemMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly itemDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
   private readonly wetMaterials = new Map<DropMaterial, Map<string, DropMaterial>>();
@@ -194,27 +198,32 @@ export class DropsRenderer {
       group.position.set(drop.x, drop.y, drop.z);
       const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
       targetParent.add(group);
+      const body = getItemWaterBody(drop.itemId);
       const surfaces: WetSurface[] = [];
       for (const child of group.children) {
         if (!(child instanceof THREE.Mesh)) continue;
         const original = child.material as DropMaterial;
-        surfaces.push({ mesh: child, original });
+        const kind = Array.isArray(original) ? body.material : (original.userData['waterMaterial'] as WaterImpactMaterial | undefined) ?? body.material;
+        surfaces.push({ mesh: child, original, kind });
       }
-      let halfHeight = DROP_FOCUS_CENTER_Y;
-      if (drop.phase) {
+      const solid = isSalvageItem(drop.itemId) ? this.salvageModels.get(drop.itemId) : undefined;
+      let halfHeight = solid?.halfHeight ?? DROP_FOCUS_CENTER_Y;
+      if (drop.phase && !solid) {
         const first = surfaces[0]?.mesh;
         first?.geometry.computeBoundingBox();
         const bounds = first?.geometry.boundingBox;
         if (bounds) halfHeight = (bounds.max.y - bounds.min.y) * 0.5;
         for (const { mesh } of surfaces) mesh.position.y = 0;
       }
-      const body = getItemWaterBody(drop.itemId);
       this.entries.set(drop.id, {
         data: drop,
         group,
         phaseOffset: hashDropPhase(drop.id),
         surfaceKind: body.material,
-        floats: floatsInSeawater(body), floatingY: getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
+        floats: floatsInSeawater(body),
+        floatingY: solid ? getFloatingCenterOffset(body, halfHeight) : getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
+        floatingCorrection: solid
+          ? getFloatingCenterOffset(body, halfHeight) - getFloatingCenterOffset(body, WORLD_DROP_HALF_HEIGHT) : 0,
         surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, needsSnap: true, lod: 'near',
       });
     }
@@ -286,7 +295,7 @@ export class DropsRenderer {
       for (const entry of this.entries.values()) {
         if (entry.data.phase === 'air') continue;
         this.dropWorldPos.copy(entry.group.position);
-        if (!entry.data.phase) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
+        if (!entry.data.phase && !isSalvageItem(entry.data.itemId)) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
         if (entry.data.onRaft) {
           this.dropWorldPos.applyMatrix4(this.raftMountGroup.matrixWorld);
         }
@@ -398,7 +407,7 @@ export class DropsRenderer {
     if (phase === 'floating') {
       surfaceFollow = 1 - THREE.MathUtils.smoothstep(Math.abs(y - GAME_CONFIG.SEA_LEVEL), .20, .55);
       const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
-      this.targetPos.y += surfaceFollow * (waveY - GAME_CONFIG.SEA_LEVEL);
+      this.targetPos.y += surfaceFollow * (waveY - GAME_CONFIG.SEA_LEVEL + entry.floatingCorrection);
     }
 
     if (entry.needsSnap || phase === 'raft' || phase === 'settled') {
@@ -434,8 +443,8 @@ export class DropsRenderer {
     const stage = Math.round(entry.wetness * WET_LEVELS);
     if (stage === entry.wetStage) return;
     entry.wetStage = stage;
-    for (const { mesh, original } of entry.surfaces) {
-      mesh.material = stage === 0 ? original : this.wetVariant(original, entry.surfaceKind, stage);
+    for (const { mesh, original, kind } of entry.surfaces) {
+      mesh.material = stage === 0 ? original : this.wetVariant(original, kind, stage);
     }
   }
 
@@ -501,6 +510,15 @@ export class DropsRenderer {
     const group = new THREE.Group();
     group.name = `drop-${drop.itemId}`;
 
+    if (isSalvageItem(drop.itemId)) {
+      let model = this.salvageModels.get(drop.itemId);
+      if (!model) {
+        model = createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true);
+        this.salvageModels.set(drop.itemId, model);
+      }
+      return model.group.clone();
+    }
+
     const def = getItemDef(drop.itemId);
     const category: ItemCategory = def?.category ?? 'resource';
 
@@ -531,7 +549,7 @@ export class DropsRenderer {
       return group;
     }
 
-    // 物品类（plank / plastic / palm_leaf / debug_wand 等）：有厚度的多层双面像素片
+    // 其他非实体物品（palm_leaf / debug_wand 等）：有厚度的多层双面像素片
     const { material, depthMaterial } = this.getItemSpriteMaterial(drop.itemId);
     for (let i = 0; i < ITEM_SLICE_OFFSETS.length; i += 1) {
       const zOffset = ITEM_SLICE_OFFSETS[i] ?? 0;
@@ -550,6 +568,8 @@ export class DropsRenderer {
       entry.group.parent?.remove(entry.group);
     }
     this.entries.clear();
+    for (const model of this.salvageModels.values()) model.dispose();
+    this.salvageModels.clear();
 
     this.highlightFrame.parent?.remove(this.highlightFrame);
     this.lastRingDropId = null;

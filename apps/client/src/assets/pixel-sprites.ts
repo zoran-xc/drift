@@ -162,55 +162,80 @@ export function drawPalmLeafCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-export function drawPlasticCanvas(): HTMLCanvasElement {
+function drawItemPixels(rows: readonly string[], palette: Record<string, string>): HTMLCanvasElement {
   const { canvas, ctx } = createPixelCanvas(16, 16);
-  const shape = [
-    '......1111......',
-    '......1221......',
-    '.....111111.....',
-    '....13344331....',
-    '....13444331....',
-    '....13455331....',
-    '....13444331....',
-    '....12222221....',
-    '....13455331....',
-    '....13444331....',
-    '....13455331....',
-    '....13344331....',
-    '....13333331....',
-    '.....133331.....',
-    '......1111......',
-    '................',
-  ];
-  const map: Record<string, string> = {
-    '1': '#1d4f73',
-    '2': '#e3f5ff',
-    '3': '#479ad1',
-    '4': '#75c4f0',
-    '5': '#bce8ff',
-  };
-  for (let y = 0; y < 16; y++) {
-    const row = shape[y] ?? '';
-    for (let x = 0; x < 16; x++) {
-      const ch = row[x];
-      if (ch && map[ch]) px(ctx, x, y, map[ch]);
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const color = palette[row[x] ?? ''];
+      if (color) px(ctx, x, y, color);
     }
-  }
+  });
   return canvas;
 }
 
-export function drawPlankItemCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  px(ctx, 1, 3, '#543519', 14, 5);
-  px(ctx, 2, 4, '#c8945a', 12, 3);
-  px(ctx, 2, 4, '#ddb078', 12, 1);
-  px(ctx, 5, 5, '#8c5d30', 4, 1);
+export function drawPlasticCanvas(): HTMLCanvasElement {
+  // Broken barrel plastic: irregular chipped edges and pale curved molding lines.
+  return drawItemPixels([
+    '................',
+    '.........111....',
+    '......1114421...',
+    '....1144443321..',
+    '...14544333321..',
+    '..155444333321..',
+    '..14433333211...',
+    '..144333321.....',
+    '..14433221......',
+    '..154332221.....',
+    '...155443221....',
+    '...144433211....',
+    '....133221......',
+    '....11111.......',
+    '................',
+    '................',
+  ], { 1: '#164359', 2: '#22698c', 3: '#2e87ae', 4: '#55acc8', 5: '#90d8e7' });
+}
 
-  px(ctx, 2, 9, '#543519', 13, 5);
-  px(ctx, 3, 10, '#b57f47', 11, 3);
-  px(ctx, 3, 10, '#cf9c62', 11, 1);
-  px(ctx, 8, 11, '#7c5027', 3, 1);
-  return canvas;
+export function drawPlankItemCanvas(): HTMLCanvasElement {
+  // A single broad board, placed diagonally with a dark end and a readable grain.
+  return drawItemPixels([
+    '................',
+    '..........111...',
+    '.........14421..',
+    '........1445321.',
+    '.......1455331..',
+    '......1454531...',
+    '.....1445331....',
+    '....1443431.....',
+    '...1443541......',
+    '..1443531.......',
+    '.1454441........',
+    '.144431.........',
+    '.12331..........',
+    '..121...........',
+    '...11...........',
+    '................',
+  ], { 1: '#614129', 2: '#85562f', 3: '#9f6b40', 4: '#be8b56', 5: '#dbad79' });
+}
+
+export function drawHammerItemCanvas(): HTMLCanvasElement {
+  return drawItemPixels([
+    '................',
+    '.......111111...',
+    '......14443311..',
+    '.....144333221..',
+    '.....143332211..',
+    '......122311.1..',
+    '......1131......',
+    '......1551......',
+    '.....1551.......',
+    '.....1561.......',
+    '....1551........',
+    '...1651.........',
+    '...1551.........',
+    '..1651..........',
+    '..111...........',
+    '................',
+  ], { 1: '#343635', 2: '#596d77', 3: '#778c97', 4: '#b9ccd3', 5: '#a96d37', 6: '#d6a46a' });
 }
 
 export function drawFoundationItemCanvas(): HTMLCanvasElement {
@@ -345,6 +370,8 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawPlankItemCanvas();
     case 'plastic':
       return drawPlasticCanvas();
+    case 'tool_hammer':
+      return drawHammerItemCanvas();
     case 'palm_leaf':
       return drawPalmLeafCanvas();
     case 'foundation_block':

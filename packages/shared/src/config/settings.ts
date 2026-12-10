@@ -50,6 +50,7 @@ export type KeyAction =
   | 'secondaryAction'
   | 'interact'
   | 'toggleInventory'
+  | 'toggleCrafting'
   | 'rotate'
   | 'mirror'
   | 'remove'
@@ -95,6 +96,7 @@ export const KEY_ACTION_META: readonly KeyActionMeta[] = [
   { action: 'secondaryAction', label: '操作二（副操作）', hint: '蓄力、副手动作或取消', group: 'actions' },
   { action: 'interact', label: '互动 / 拾取', group: 'actions' },
   { action: 'toggleInventory', label: '打开 / 关闭背包', group: 'actions' },
+  { action: 'toggleCrafting', label: '打开 / 关闭合成', group: 'actions' },
   { action: 'dropItem', label: '丢弃物品', group: 'actions' },
 
   { action: 'rotate', label: '旋转建筑', group: 'building' },
@@ -124,6 +126,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   secondaryAction: 'Mouse2',
   interact: 'KeyE',
   toggleInventory: 'Tab',
+  toggleCrafting: 'KeyT',
   rotate: 'KeyR',
   mirror: 'KeyZ',
   remove: 'KeyX',

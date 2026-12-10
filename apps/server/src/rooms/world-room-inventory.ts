@@ -10,6 +10,7 @@ import {
   parsePickupDropPayload,
   removeItemFromSlot,
 } from '../systems/inventory-system.js';
+import { moveInventoryEquipment, parseInventoryEquipmentMovePayload } from '../systems/inventory-equipment-system.js';
 import { releaseWorldDrop } from '../systems/world-drop-system.js';
 import { WorldDropState, type WorldRoomState } from './world-state.js';
 
@@ -64,6 +65,22 @@ export function processInventoryMove(
   if (!moved) {
     return;
   }
+  ctx.snapshot.updatedAt = Date.now();
+  ctx.sendInventoryToClient(client, userId);
+}
+
+export function processInventoryEquipmentMove(
+  ctx: RoomInventoryContext,
+  client: Client,
+  userId: string,
+  raw: unknown,
+): void {
+  const playerSave = ctx.snapshot.players[userId];
+  const payload = parseInventoryEquipmentMovePayload(raw);
+  if (!playerSave || !payload) return;
+  const equipment = playerSave.equipment ?? {};
+  if (!moveInventoryEquipment(playerSave.inventory, equipment, payload)) return;
+  playerSave.equipment = equipment;
   ctx.snapshot.updatedAt = Date.now();
   ctx.sendInventoryToClient(client, userId);
 }
