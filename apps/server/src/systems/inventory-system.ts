@@ -1,20 +1,16 @@
 import {
   GAME_CONFIG,
   ITEM_REGISTRY,
-  readCompassTarget,
   getItemDef,
   isParcelResource,
   isWearableItem,
   LEGACY_RESOURCE_STACK_LIMIT,
-  type DebugGiveItemPayload,
   type InventoryDropPayload,
   type InventoryMovePayload,
   type InventorySlot,
   type ItemDef,
   type PickupDropPayload,
 } from '@drift/shared';
-
-const MAX_DEBUG_GIVE_COUNT = 64;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -63,8 +59,6 @@ export function normalizeInventory(
     if (isParcelResource(def.id) && floored > def.maxStack) {
       legacyExcess.push({ index: i, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
     }
-    const compassTarget = readCompassTarget(entry.itemId, entry.compassTarget);
-    if (compassTarget) slot.compassTarget = compassTarget;
     if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
       slot.durability = entry.durability;
     }
@@ -86,7 +80,6 @@ export function addItemToInventory(
   slots: (InventorySlot | null)[],
   itemId: string,
   count: number,
-  compassTarget?: string,
   durability?: number,
 ): { added: number; remaining: number } {
   if (!Number.isInteger(count) || count <= 0) {
@@ -118,8 +111,7 @@ export function addItemToInventory(
       continue;
     }
     const transfer = Math.min(def.maxStack, remaining);
-    const target = readCompassTarget(def.id, compassTarget);
-    slots[i] = { itemId: def.id, count: transfer, ...(target ? { compassTarget: target } : {}),
+    slots[i] = { itemId: def.id, count: transfer,
       ...(typeof durability === 'number' && Number.isFinite(durability) && isWearableItem(def.id) ? { durability } : {}) };
 
     remaining -= transfer;
@@ -283,16 +275,4 @@ export function parsePickupDropPayload(raw: unknown): PickupDropPayload | null {
     return null;
   }
   return { dropId: raw.dropId };
-}
-
-export function parseDebugGiveItemPayload(raw: unknown): DebugGiveItemPayload | null {
-  if (!isRecord(raw) || typeof raw.itemId !== 'string') {
-    return null;
-  }
-  const def = getSafeItemDef(raw.itemId);
-  if (!def || typeof raw.count !== 'number' || !Number.isFinite(raw.count)) {
-    return null;
-  }
-  const count = Math.max(1, Math.min(MAX_DEBUG_GIVE_COUNT, Math.floor(raw.count)));
-  return { itemId: def.id, count };
 }

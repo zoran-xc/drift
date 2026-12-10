@@ -153,7 +153,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       mgr.setWorldDrops(state.worldDrops);
       mgr.setFlotsam(state.flotsam);
       const held = state.inventory[state.selectedHotbar];
-      mgr.setLocalHeldItem(held?.itemId ?? null, held?.compassTarget);
+      mgr.setLocalHeldItem(held?.itemId ?? null);
       unbindInput = bindGameplayInput(mgr, container);
       window.requestAnimationFrame(() => {
         if (!disposed) window.dispatchEvent(new Event('drift:scene-ready'));
@@ -325,9 +325,9 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   useEffect(() => useAppStore.subscribe((state, previous) => {
     const selected = state.inventory[state.selectedHotbar];
     const prior = previous.inventory[previous.selectedHotbar];
-    if (selected?.itemId === prior?.itemId && selected?.compassTarget === prior?.compassTarget) return;
+    if (selected?.itemId === prior?.itemId) return;
     const removed = state.selectedHotbar === previous.selectedHotbar && Boolean(prior) && !selected;
-    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, selected?.compassTarget, removed);
+    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, removed);
   }), []);
 
   // 20Hz 上报本地玩家位姿到服务端

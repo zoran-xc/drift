@@ -50,8 +50,6 @@ export interface InventorySlot {
   itemId: string;
   count: number;
   durability?: number;
-  /** The active ship flag selected for this individual compass. */
-  compassTarget?: string;
 }
 
 export const EQUIPMENT_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6'] as const;
@@ -89,7 +87,6 @@ export interface WorldDropSaveData extends Vec3 {
   createdAt: number;
   waterImpactAt: number;
   waterImpactSpeed: number;
-  compassTarget?: string;
   durability?: number;
 }
 

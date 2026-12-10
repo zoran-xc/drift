@@ -305,9 +305,9 @@ function stepAirDrop(body: DropPhysics, construct: ConstructData | undefined, se
   body.vy = Math.abs(end.y - target.y) > 1e-6 ? 0 : body.vy - WORLD_GRAVITY_MPS2 * dt;
 }
 
-export function saveWorldDrop(body: DropPhysics & Pick<WorldDropSaveData, 'id' | 'count' | 'createdAt' | 'compassTarget' | 'durability'>): WorldDropSaveData {
-  const { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, compassTarget, durability } = body;
-  return { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(compassTarget ? { compassTarget } : {}), ...(Number.isFinite(durability) ? { durability } : {}) };
+export function saveWorldDrop(body: DropPhysics & Pick<WorldDropSaveData, 'id' | 'count' | 'createdAt' | 'durability'>): WorldDropSaveData {
+  const { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, durability } = body;
+  return { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(Number.isFinite(durability) ? { durability } : {}) };
 }
 
 type ParcelDrop = DropPhysics & { id: string; count: number; createdAt: number };

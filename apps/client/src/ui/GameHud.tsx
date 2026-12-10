@@ -1,4 +1,3 @@
-import { CompassHud } from './hud/CompassHud.js';
 import { t } from '../i18n/language.js';
 import { getItemDef, isResourceParcel } from '@drift/shared';
 import { sendSelectHotbar } from '../net/room-client.js';
@@ -73,7 +72,6 @@ export function GameHud() {
       )}
 
       <RaftBuildHud />
-      <CompassHud />
 
       {playing && !chatOpen && !pointerLocked && (
         <div className="hud-resume-hint">

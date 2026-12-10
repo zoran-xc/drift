@@ -23,14 +23,12 @@ export const ClientMessage = {
   INVENTORY_MOVE: 'inventory_move',
   INVENTORY_EQUIPMENT_MOVE: 'inventory_equipment_move',
   CRAFT_RECIPE: 'craft_recipe',
-  BIND_COMPASS: 'bind_compass',
   /** 丢弃背包某格物品到世界中 */
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
   PICKUP_DROP: 'pickup_drop',
   BUILD_RAFT_PART: 'build_raft_part',
   /** 地基测试用：发放占位测试物品 */
-  DEBUG_GIVE_ITEM: 'debug_give_item',
   /** 更新玩家自定义形象 DNA 并广播全房间 */
   UPDATE_AVATAR_DNA: 'update_avatar_dna',
 } as const;
@@ -104,11 +102,6 @@ export interface InventoryDropPayload {
 
 export interface PickupDropPayload {
   dropId: string;
-}
-
-export interface DebugGiveItemPayload {
-  itemId: string;
-  count: number;
 }
 
 export interface InventorySyncPayload {

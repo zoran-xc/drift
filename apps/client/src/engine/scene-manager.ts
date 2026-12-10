@@ -6,7 +6,6 @@ import {
   DEFAULT_AVATAR_DNA,
   GAME_CONFIG,
   getRaftSpawnPoint,
-  getCompassHeading,
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
   getSnapshotDayOffsetSec,
@@ -698,15 +697,12 @@ export class DriftSceneManager {
     this.controller.setPose(pose);
   }
 
-  private localCompassTarget: string | undefined;
-
   public playLocalHandAction(action: BodyHandAction, onContact?: () => void): boolean {
     return this.mode === 'room' && this.worldClock.pausedAtMs === null && !this.localLifeBlocked &&
       this.controller.getHudState().posture !== 'swim' && this.firstPersonBody.playAction(action, onContact);
   }
 
-  public setLocalHeldItem(itemId: string | null, compassTarget?: string, removed = false): void {
-    this.localCompassTarget = compassTarget;
+  public setLocalHeldItem(itemId: string | null, removed = false): void {
     this.firstPersonBody.setHeldItem(itemId, removed || this.mode !== 'room');
   }
 
@@ -1307,7 +1303,6 @@ export class DriftSceneManager {
       ? regularDrop ? this.dropsRenderer.getPickupMesh(regularDrop.id) : this.flotsamAmbience.pickupMesh
       : null, this.camera);
     this.syncFocusedDrop(focused);
-    this.firstPersonBody.setCompassHeading(getCompassHeading(construct, this.localCompassTarget, hud));
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);
     if (waterlineView) {

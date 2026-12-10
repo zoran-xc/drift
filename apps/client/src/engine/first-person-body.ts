@@ -12,7 +12,6 @@ import {
   type PlayerLocomotionParams,
 } from './player-asset.js';
 import { BodyHandMotion, type BodyHandAction } from './body-hand-motion.js';
-import { COMPASS_NEEDLE_NAME } from './compass-model.js';
 
 const SWIM_EYE_HEIGHT = 1.22;
 const NECK_PITCH_AXIS = new Vector3(1, 0, 0);
@@ -46,13 +45,6 @@ export class FirstPersonBody {
 
   public playAction(action: BodyHandAction, onContact?: () => void): boolean {
     return this.hands.play(action, onContact);
-  }
-
-  public setCompassHeading(heading: number | null): void {
-    const needle = this.group.getObjectByName(COMPASS_NEEDLE_NAME);
-    if (!needle) return;
-    needle.visible = heading !== null;
-    if (heading !== null) needle.rotation.z = -heading;
   }
 
   public update(

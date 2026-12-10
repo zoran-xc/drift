@@ -31,8 +31,7 @@ export function createThrowCharge(show: (level: ThrowLevel | null) => void) {
   function matches(selection: ThrowSelection | null): boolean {
     if (!hold || !selection || hold.slot !== selection.slot) return false;
     const { item } = selection;
-    return hold.item.itemId === item.itemId && hold.item.durability === item.durability &&
-      hold.item.compassTarget === item.compassTarget;
+    return hold.item.itemId === item.itemId && hold.item.durability === item.durability;
   }
 
   return {

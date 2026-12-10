@@ -4,7 +4,6 @@ import { FLOTSAM_VARIANTS, MAX_WORLD_DROPS, splitWorldDropCount, type WorldSnaps
 import {
   addItemToInventory,
   moveInventorySlot,
-  parseDebugGiveItemPayload,
   parseInventoryDropPayload,
   parseInventoryMovePayload,
   parsePickupDropPayload,
@@ -123,7 +122,7 @@ export function processInventoryDrop(
     const drop = Object.assign(
       new WorldDropState(),
       releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count, payload.chargeLevel),
-      { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, compassTarget: removed.compassTarget, durability: removed.durability },
+      { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, durability: removed.durability },
     );
     ctx.state.drops.set(drop.id, drop);
   }
@@ -183,7 +182,6 @@ export function processPickupDrop(
     playerSave.inventory,
     drop.itemId,
     drop.count,
-    drop.compassTarget,
     drop.durability,
   );
 
@@ -199,26 +197,4 @@ export function processPickupDrop(
   }
 
   ctx.sendSystemMessageToClient(client, '背包已满，无法拾取');
-}
-
-export function processDebugGiveItem(
-  ctx: RoomInventoryContext,
-  client: Client,
-  userId: string,
-  raw: unknown,
-): void {
-  const playerSave = ctx.snapshot.players[userId];
-  if (!playerSave) {
-    return;
-  }
-  const payload = parseDebugGiveItemPayload(raw);
-  if (!payload) {
-    return;
-  }
-
-  const { added } = addItemToInventory(playerSave.inventory, payload.itemId, payload.count);
-  if (added > 0) {
-    ctx.snapshot.updatedAt = Date.now();
-  }
-  ctx.sendInventoryToClient(client, userId);
 }

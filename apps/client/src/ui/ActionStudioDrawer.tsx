@@ -2,14 +2,13 @@ import { t } from '../i18n/language.js';
 import {
   BODY_PRESETS,
   ITEM_REGISTRY,
-  SHIP_COMPASS_ITEM,
   SKIN_TONE_SWATCHES,
   type AvatarDNA,
   type AvatarGender,
   type BodyPresetId,
 } from '@drift/shared';
 import type { PreviewActionId, TerrainTestMode } from '../engine/player-animation.js';
-import { sendDebugGiveItem, sendUpdateAvatarDNA } from '../net/room-client.js';
+import { sendUpdateAvatarDNA } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore, type StudioCameraPreset, type StudioGripAngle } from '../stores/avatar-store.js';
 import { DxMenuTabs } from './kit/MenuTabs.js';
@@ -91,8 +90,6 @@ function formatSignedMeters(v: number): string {
 
 export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanChange }: ActionStudioDrawerProps) {
   const inRoom = useAppStore((s) => s.inRoom);
-  const canReceiveCompass = useAppStore((s) => import.meta.env.DEV && s.inRoom && s.user?.id === 'drift-local-developer'
-    && !s.inventory.some(item => item?.itemId === SHIP_COMPASS_ITEM) && s.inventory.some(item => !item));
 
   const dna = useAvatarStore((s) => s.dna);
   const previewAction = useAvatarStore((s) => s.previewAction);
@@ -281,8 +278,6 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
               {/* 右手挂点道具 */}
               <div className="studio-section">
                 <span className="studio-section-title">{t("手持物品")}</span>
-                {canReceiveCompass && <button type="button" className="studio-chip"
-                  onClick={() => sendDebugGiveItem(SHIP_COMPASS_ITEM, 1)}>{t('领取测试指南针')}</button>}
                 <div className="studio-chip-grid studio-chip-grid--4">
                   {HELD_ITEMS.map((item) => (
                     <button

@@ -1,4 +1,3 @@
-import { bindEquippedCompass } from '../systems/compass-system.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { Room, ServerError, type Client } from '@colyseus/core';
@@ -14,7 +13,6 @@ import {
   GAME_CONFIG,
   PROTOCOL_VERSION,
   ServerMessage,
-  SHIP_COMPASS_ITEM,
   RUNNING_ROOM_CLOCK,
   ROOM_HOST_RECONNECTING,
   ROOM_RESUME_GRACE_SEC,
@@ -74,7 +72,6 @@ import {
   validateInitialRaftBounds,
 } from './room-validation.js';
 import {
-  processDebugGiveItem,
   processInventoryDrop,
   processInventoryEquipmentMove,
   processInventoryMove,
@@ -402,21 +399,6 @@ export class WorldRoom extends Room<WorldRoomState> {
       }
     });
 
-    this.onMessage(ClientMessage.BIND_COMPASS, (client, raw: unknown) => {
-      const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || !this.canPlay(sender.userId) || this.draining || this.hostReconnectUntil !== null
-          || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
-      const player = this.state.players.get(sender.userId);
-      const save = this.snapshot.players[sender.userId];
-      // All currently rendered vessels are supplied from this room's active construct.
-      const raft = this.snapshot.constructs[0];
-      if (!raft || !player || !save || !bindEquippedCompass(save.inventory,
-        player.selectedHotbar, [raft], player, raw.raftId)) return;
-      this.snapshot.updatedAt = Date.now();
-      this.sendInventoryToClient(client, sender.userId);
-      this.sendSnapshotToHost('player_change');
-    });
-
     this.onMessage(ClientMessage.CRAFT_RECIPE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
       if (!sender || !isRecord(raw) || typeof raw.recipeId !== 'string') return;
@@ -462,14 +444,6 @@ export class WorldRoom extends Room<WorldRoomState> {
       this.sendInventoryToClient(client, userId);
       this.broadcast(ServerMessage.RAFT_CONSTRUCT, raft);
       this.sendSnapshotToHost('player_change');
-    });
-
-    this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
-      const sender = this.sessionToUser.get(client.sessionId);
-      // The only in-room developer grant is the compass in the local action studio.
-      if (!serverConfig.localDevLogin || sender?.userId !== LOCAL_DEV_USER.id ||
-          !this.canPlay(sender.userId) || this.draining || !isRecord(raw) || raw.itemId !== SHIP_COMPASS_ITEM) return;
-      processDebugGiveItem(this.getInventoryContext(), client, sender.userId, { itemId: SHIP_COMPASS_ITEM, count: 1 });
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {

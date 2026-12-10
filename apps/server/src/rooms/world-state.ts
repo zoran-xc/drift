@@ -89,7 +89,6 @@ export class WorldDropState extends Schema {
   // Runtime-only owner for the post-release pickup grace; it is never sent to clients or saved.
   throwerId?: string;
   // Private server metadata, delivered only with the next owner's inventory sync.
-  compassTarget?: string;
   durability?: number;
 }
 

@@ -21,7 +21,6 @@ import {
   type ChatBroadcastPayload,
   type CraftRecipeRejection,
   type CreateWorldRoomOptions,
-  type DebugGiveItemPayload,
   type FlotsamBody,
   type InventoryDropPayload,
   type InventoryMovePayload,
@@ -734,12 +733,6 @@ export function sendPickupDrop(dropId: string): void {
   sendAtHandContact('pickup', () => { if (activeRoom === room) room.send(ClientMessage.PICKUP_DROP, payload); });
 }
 
-export function sendDebugGiveItem(itemId: string, count: number): void {
-  if (!activeRoom) return;
-  const payload: DebugGiveItemPayload = { itemId, count };
-  activeRoom.send(ClientMessage.DEBUG_GIVE_ITEM, payload);
-}
-
 export function sendUpdateAvatarDNA(avatarDna: AvatarDNA): void {
   if (!activeRoom) return;
   activeRoom.send(ClientMessage.UPDATE_AVATAR_DNA, {
@@ -806,8 +799,4 @@ export function sendRaftBuild(target: RaftBuildTarget): void {
   const room = activeRoom;
   if (!room) return;
   sendAtHandContact('interact', () => { if (activeRoom === room) room.send(ClientMessage.BUILD_RAFT_PART, target); });
-}
-
-export function sendBindCompass(raftId: string): void {
-  activeRoom?.send(ClientMessage.BIND_COMPASS, { raftId });
 }

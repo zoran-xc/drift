@@ -1,7 +1,6 @@
-import { getCompassBindTarget } from './CompassHud.js';
 import { useEffect } from 'react';
 import { GAME_CONFIG, HOTBAR_ACTIONS } from '@drift/shared';
-import { sendBindCompass, sendInventoryDrop, sendPickupDrop, sendPlayerLife, sendSelectHotbar } from '../../net/room-client.js';
+import { sendInventoryDrop, sendPickupDrop, sendPlayerLife, sendSelectHotbar } from '../../net/room-client.js';
 import { useAppStore, type AppState } from '../../stores/app-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
 import { getRescuePrompt } from './PlayerLifeHud.js';
@@ -70,12 +69,6 @@ export function useHudHotkeys(): void {
         if (rescue) {
           event.preventDefault();
           if (rescue !== 'return' && !event.repeat) sendPlayerLife('rescue');
-          return;
-        }
-        const target = getCompassBindTarget(s);
-        if (target) {
-          event.preventDefault();
-          if (!event.repeat) sendBindCompass(target);
           return;
         }
         if (event.repeat) return;
