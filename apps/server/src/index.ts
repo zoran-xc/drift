@@ -1,7 +1,79 @@
-// @drift/server 入口骨架
-// 遵循 AGENTS.md：此应用严禁引入 three / react，专注基础认证与 Colyseus 权威内存房间。
-// 业务功能将在 M1 里程碑开始实现。
+import { Server } from '@colyseus/core';
+import { WebSocketTransport } from '@colyseus/ws-transport';
+import cors from '@fastify/cors';
+import Fastify from 'fastify';
+import { WORLD_ROOM_NAME } from '@drift/shared';
+import { closeAuthDb, initAuthDb } from './auth/db.js';
+import { LOOPBACK_ORIGIN } from './auth/local-dev.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import { serverConfig } from './config.js';
+import { registerRoomDirectoryRoutes } from './rooms/room-directory.js';
+import { WorldRoom } from './rooms/world-room.js';
 
-import { WORLD_SCHEMA_VERSION } from '@drift/shared';
+async function bootstrap(): Promise<void> {
+  if (!serverConfig.localDevLogin || serverConfig.databaseUrl) await initAuthDb();
 
-console.log(`[drift-server] scaffold ready (worldSchemaVersion=${WORLD_SCHEMA_VERSION})`);
+  const fastify = Fastify({
+    logger: serverConfig.nodeEnv === 'development',
+  });
+
+  const configuredOrigins = [serverConfig.corsOrigin].flat();
+  await fastify.register(cors, {
+    origin: serverConfig.localDevLogin && !configuredOrigins.includes('*')
+      ? [...configuredOrigins, LOOPBACK_ORIGIN]
+      : serverConfig.corsOrigin,
+    credentials: true,
+  });
+
+  registerAuthRoutes(fastify);
+  registerRoomDirectoryRoutes(fastify);
+
+  await fastify.ready();
+
+  const gameServer = new Server({
+    gracefullyShutdown: false,
+    transport: new WebSocketTransport({
+      server: fastify.server,
+      maxPayload: 2 * 1024 * 1024,
+    }),
+  });
+
+  gameServer.define(WORLD_ROOM_NAME, WorldRoom);
+
+  await gameServer.listen(serverConfig.port, '0.0.0.0');
+  console.log(`[drift-server] listening on http://0.0.0.0:${serverConfig.port}`);
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    console.log(`[drift-server] received ${signal}, shutting down...`);
+    try {
+      await gameServer.gracefullyShutdown(false);
+    } catch (error) {
+      console.error('[drift-server] error during gameServer shutdown:', error);
+    }
+    try {
+      await closeAuthDb();
+    } catch (error) {
+      console.error('[drift-server] error during database shutdown:', error);
+    }
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+}
+
+bootstrap().catch((error) => {
+  console.error('[drift-server] failed to start:', error);
+  void closeAuthDb().finally(() => {
+    process.exit(1);
+  });
+});

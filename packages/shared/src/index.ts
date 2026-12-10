@@ -1,4 +1,18 @@
 // @drift/shared 统一导出入口
 // 遵循 AGENTS.md：此包保持零外部运行时依赖，仅导出类型、数据注册表、协议与纯世界工具函数。
 
-export const WORLD_SCHEMA_VERSION = 1 as const;
+export * from './config/game-config.js';
+export * from './config/version.js';
+export * from './config/settings.js';
+export * from './types/world.js';
+export * from './types/auth.js';
+export * from './types/avatar.js';
+export * from './protocol/messages.js';
+export * from './registries/items.js';
+export * from './registries/blocks.js';
+export * from './world/ocean.js';
+export * from './world/flotsam.js';
+export * from './world/raft-collision.js';
+export * from './world/player-physics.js';
+export * from './world/terrain.js';
+export * from './world/factory.js';

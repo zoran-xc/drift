@@ -1,17 +1,51 @@
 services:
+  postgres:
+    image: ${IMAGE_PREFIX:-}postgres:16-alpine
+    container_name: drift-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-drift}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drift_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-drift}
+    volumes:
+      - drift_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drift} -d ${POSTGRES_DB:-drift}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   drift-server:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.server
+      args:
+        NODE_IMAGE: ${IMAGE_PREFIX:-}node:20-alpine
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
     container_name: drift-server
     restart: unless-stopped
-    ports:
-      - "${PORT:-2567}:2567"
     env_file:
       - ../.env
+    environment:
+      NODE_ENV: production
+      PORT: 2567
+      DATABASE_URL: postgres://${POSTGRES_USER:-drift}:${POSTGRES_PASSWORD:-drift_dev_password}@postgres:5432/${POSTGRES_DB:-drift}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  drift-web:
+    image: ${IMAGE_PREFIX:-}nginx:alpine
+    container_name: drift-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-18080}:80"
     volumes:
-      # 仅持久化用户账号 SQLite；世界存档保存在玩家浏览器 IndexedDB 中
-      - drift_auth_data:/app/apps/server/data
+      - ../apps/client/dist:/usr/share/nginx/html:ro
+      - ./nginx.web.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - drift-server
 
 volumes:
-  drift_auth_data:
+  drift_pg_data:

@@ -1,0 +1,844 @@
+import * as THREE from 'three';
+import {
+  createStarterShipConstruct,
+  DEFAULT_USER_SETTINGS,
+  GAME_CONFIG,
+  getRaftSpawnPoint,
+  type AvatarDNA,
+  type ConstructData,
+  type FlotsamPosition,
+  type GraphicsQuality,
+  type SeaState,
+  type PlayerMovePayload,
+  type UserSettings,
+  type WorldDropData,
+} from '@drift/shared';
+import { CameraRig } from './camera-rig.js';
+import { DropsRenderer } from './drops-renderer.js';
+import { FirstPersonHand } from './first-person-hand.js';
+import { FlotsamAmbience } from './flotsam-ambience.js';
+import { OceanAtmosphere, type OceanPreviewControls } from './ocean-atmosphere.js';
+import { OceanRenderer } from './ocean-renderer.js';
+import type { TerrainTestMode } from './player-animation.js';
+import { StudioTerrainStage } from './studio-terrain-stage.js';
+import {
+  applyAvatarDNA,
+  createStylizedPlayerMesh,
+  disposePlayerMesh,
+  getPlayerAnimDebug,
+  setPlayerHeldItem,
+  updatePlayerLocomotionAnimation,
+  type AnimDebugSnapshot,
+  type PreviewActionId,
+} from './player-asset.js';
+import { FirstPersonController, type LocalPlayerHudState } from './player-controller.js';
+import { RAFT_DECK_TOP_Y, RaftRenderer } from './raft-renderer.js';
+import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js';
+import { SkyDome } from './sky-dome.js';
+import { OceanContactEffects } from './ocean-contact-effects.js';
+import { WeatherEffects } from './weather-effects.js';
+import { createFftWater } from './spectral-water/index.js';
+
+export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestMode };
+export type SceneMode = 'menu' | 'studio' | 'room';
+
+export interface GraphicsApplyOptions {
+  fov: number;
+  quality: GraphicsQuality;
+}
+
+export interface StudioPreviewConfig {
+  action: PreviewActionId;
+  terrainMode: TerrainTestMode;
+  speed: number;
+  paused: boolean;
+  heldItemId: string | null;
+  orbitYaw: number;
+  orbitPitch: number;
+  orbitDistance: number;
+}
+
+/** Advanced ocean surface, also used to switch renderers in the comparison preview. */
+export interface OceanExperiment {
+  mesh?: THREE.Object3D;
+  update?(dt: number, time: number, sea: SeaState, environment: OceanAtmosphere, camera: THREE.Camera, raft: THREE.Vector3): void;
+  renderOpaque?(scene: THREE.Scene, camera: THREE.Camera, omit: readonly THREE.Object3D[]): void;
+  setImpacts?(sources: readonly THREE.Vector4[]): void;
+  dispose(): void;
+}
+export type OceanExperimentFactory = (
+  original: OceanRenderer, renderer: THREE.WebGLRenderer,
+) => OceanExperiment;
+
+interface SceneOptions extends Partial<GraphicsApplyOptions> {
+  oceanPreview?: OceanPreviewControls;
+}
+
+const PIXEL_RATIO_CAP: Record<GraphicsQuality, number> = {
+  low: 1,
+  medium: 1.5,
+  high: 2,
+};
+
+const SKY_FOG_COLOR_HEX = 0xbfe7f5;
+const SKY_FOG_DENSITY = 0.0048;
+const SKY_BG_COLOR_HEX = 0x9bd7f0;
+const UNDERWATER_FOG_COLOR_HEX = 0x0a4966;
+const UNDERWATER_FOG_DENSITY = 0.052;
+
+function clampFov(fov: number): number {
+  return Math.max(45, Math.min(110, fov));
+}
+
+export class DriftSceneManager {
+  private readonly container: HTMLElement;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly renderer: THREE.WebGLRenderer;
+
+  private readonly cameraRig = new CameraRig();
+  private readonly atmosphere = new OceanAtmosphere();
+  private readonly controller: FirstPersonController;
+  private readonly firstPersonHand: FirstPersonHand;
+  private readonly remotePlayers: RemotePlayerManager;
+  private readonly dropsRenderer: DropsRenderer;
+  private readonly skyDome: SkyDome;
+  private readonly oceanRenderer: OceanRenderer;
+  private readonly contactEffects: OceanContactEffects;
+  private readonly weatherEffects = new WeatherEffects();
+  private readonly skipInRefraction: readonly THREE.Object3D[];
+  private underwater = false;
+  private advancedQuality: GraphicsQuality = 'low';
+  private contactDrops: readonly WorldDropData[] = [];
+  private oceanExperiment: OceanExperiment | null = null;
+  private oceanProbe: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null;
+  private readonly raftRenderer: RaftRenderer;
+  private readonly flotsamAmbience: FlotsamAmbience;
+
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+
+  private readonly skyFogColor = new THREE.Color(SKY_FOG_COLOR_HEX);
+  private readonly skyBgColor = new THREE.Color(SKY_BG_COLOR_HEX);
+  private readonly underwaterFogColor = new THREE.Color(UNDERWATER_FOG_COLOR_HEX);
+  private readonly studioFocusWorld = new THREE.Vector3();
+
+  private readonly starterConstruct: ConstructData;
+  private roomConstruct: ConstructData | null = null;
+  private roomPlayersData: RoomPlayerVisual[] = [];
+  private localUserId: string | null = null;
+  private hasInitialLocalPose = false;
+  private desiredInputEnabled = false;
+
+  private readonly menuPlayer: THREE.Group;
+  private readonly studioTerrainStage = new StudioTerrainStage();
+  private studioConfig: StudioPreviewConfig = {
+    action: 'idle',
+    terrainMode: 'flat',
+    speed: 1,
+    paused: false,
+    heldItemId: null,
+    orbitYaw: 0.62,
+    orbitPitch: 0.14,
+    orbitDistance: 2.85,
+  };
+  private studioAnimTimeSec = 0;
+  private pendingStudioStepSec = 0;
+  private onAnimDebugCb: ((debug: AnimDebugSnapshot) => void) | null = null;
+  private lastAnimDebugEmitMs = 0;
+
+  private mode: SceneMode = 'menu';
+  private quality: GraphicsQuality;
+  private disposed = false;
+  private rafId: number | null = null;
+  private lastFrameMs = 0;
+  private elapsedSec = 0;
+  private lastHudEmitMs = 0;
+  private onHudUpdateCb: ((hud: LocalPlayerHudState) => void) | null = null;
+  private onFocusedDropChangeCb: ((drop: WorldDropData | null) => void) | null = null;
+  private lastFocusedDropId: string | null = null;
+  private lastFocusedDropCount: number | null = null;
+  private hasPrevLocalPos = false;
+  private prevLocalX = 0;
+  private prevLocalZ = 0;
+
+  private readonly resizeObserver: ResizeObserver | null = null;
+  private readonly onWindowResizeBound: () => void;
+
+  public constructor(container: HTMLElement, options?: SceneOptions) {
+    this.atmosphere.preview = options?.oceanPreview ?? null;
+    this.container = container;
+    this.quality = options?.quality ?? DEFAULT_USER_SETTINGS.graphics.quality;
+    const initialFov = clampFov(options?.fov ?? DEFAULT_USER_SETTINGS.graphics.fov);
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = this.skyBgColor.clone();
+    this.scene.fog = new THREE.FogExp2(SKY_FOG_COLOR_HEX, SKY_FOG_DENSITY);
+
+    this.camera = new THREE.PerspectiveCamera(initialFov, width / height, 0.1, 420);
+    this.cameraRig.syncInitial(this.camera);
+    this.scene.add(this.camera);
+
+    this.firstPersonHand = new FirstPersonHand();
+    this.camera.add(this.firstPersonHand.group);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: this.quality !== 'low',
+      preserveDrawingBuffer: Boolean(options?.oceanPreview),
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height, false);
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]),
+    );
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = this.quality !== 'low';
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.container.appendChild(this.renderer.domElement);
+
+    this.controller = new FirstPersonController(
+      this.renderer.domElement,
+      this.camera,
+      DEFAULT_USER_SETTINGS,
+    );
+
+    this.skyDome = new SkyDome();
+    this.skyDome.setQuality(this.quality);
+    this.scene.add(this.skyDome.group);
+
+    this.hemiLight = new THREE.HemisphereLight(0x8fd3ff, 0x1d5a73, 1.15);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff4dc, 1.9);
+    this.sunLight.position.copy(this.skyDome.sunDirection).multiplyScalar(32);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 90;
+    this.sunLight.shadow.camera.left = -14;
+    this.sunLight.shadow.camera.right = 14;
+    this.sunLight.shadow.camera.top = 14;
+    this.sunLight.shadow.camera.bottom = -14;
+    this.sunLight.shadow.bias = -0.0008;
+    this.scene.add(this.sunLight, this.sunLight.target);
+
+    this.fillLight = new THREE.DirectionalLight(0x9bdcff, 0.38);
+    this.fillLight.position.set(-18, 12, 20);
+    this.scene.add(this.fillLight);
+
+    this.oceanRenderer = new OceanRenderer({
+      quality: this.quality,
+      sunDirection: this.skyDome.sunDirection,
+      fogColor: this.skyFogColor,
+      fogDensity: SKY_FOG_DENSITY,
+    });
+    this.scene.add(this.oceanRenderer.mesh);
+
+    this.raftRenderer = new RaftRenderer();
+    this.scene.add(this.raftRenderer.group);
+    this.raftRenderer.setLegacyFoamVisible(false);
+    this.contactEffects = new OceanContactEffects(this.quality);
+    this.scene.add(this.contactEffects.group, this.weatherEffects.rain);
+    this.skipInRefraction = [this.skyDome.group, this.contactEffects.group, this.weatherEffects.rain];
+    this.weatherEffects.addCloudShadowsTo(this.scene);
+    this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
+    this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
+
+    this.flotsamAmbience = new FlotsamAmbience();
+    this.scene.add(this.flotsamAmbience.group);
+
+    this.starterConstruct = createStarterShipConstruct();
+    this.raftRenderer.setConstruct(this.starterConstruct);
+
+    this.menuPlayer = createStylizedPlayerMesh({
+      username: 'navigator',
+      heldItemId: null,
+    });
+    this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+    this.menuPlayer.rotation.y = 0.52;
+    this.raftRenderer.playerMountGroup.add(this.menuPlayer);
+
+    // 动作预览室专用 1:1 位移同步滚动楼梯/斜坡/甲板校准台
+    this.studioTerrainStage.root.position.copy(this.menuPlayer.position);
+    this.studioTerrainStage.root.rotation.copy(this.menuPlayer.rotation);
+    this.raftRenderer.playerMountGroup.add(this.studioTerrainStage.root);
+
+    this.onWindowResizeBound = () => this.handleResize();
+    window.addEventListener('resize', this.onWindowResizeBound);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
+
+    this.applyModeVisuals();
+    this.syncOceanQuality();
+    this.startLoop();
+  }
+
+  public setEnvironmentSeed(seed: number): void {
+    this.atmosphere.seed = seed;
+  }
+
+  private syncOceanQuality(): void {
+    if (this.atmosphere.preview) return;
+    const quality = this.renderer.extensions.has('EXT_color_buffer_float') ? this.quality : 'low';
+    if (quality === this.advancedQuality) return;
+    this.advancedQuality = quality;
+    this.replaceOceanSurface(quality === 'low' ? null : (_ocean, renderer) => createFftWater(renderer, true, quality));
+  }
+
+  public setOceanExperiment(factory: OceanExperimentFactory | null): void {
+    if (this.atmosphere.preview) this.replaceOceanSurface(factory);
+  }
+
+  private replaceOceanSurface(factory: OceanExperimentFactory | null): void {
+    if (this.oceanExperiment?.mesh) this.scene.remove(this.oceanExperiment.mesh);
+    this.oceanExperiment?.dispose();
+    this.oceanExperiment = null;
+    this.contactEffects.setRippleSurfaceMode(false);
+    this.oceanRenderer.mesh.visible = true;
+    if (!factory) return;
+    const experiment = factory(this.oceanRenderer, this.renderer);
+    this.oceanExperiment = experiment;
+    this.contactEffects.setRippleSurfaceMode(Boolean(experiment.setImpacts));
+    if (experiment.mesh) {
+      this.scene.add(experiment.mesh);
+      this.oceanRenderer.mesh.visible = false;
+    }
+  }
+
+  public setOceanProbe(enabled: boolean): void {
+    if (!this.atmosphere.preview) return;
+    if (enabled && !this.oceanProbe) {
+      const geometry = new THREE.BoxGeometry(.27, .32, .27);
+      const material = new THREE.MeshStandardMaterial({ roughness: .58 });
+      const probe = new THREE.InstancedMesh(geometry, material, 21);
+      const transform = new THREE.Matrix4();
+      for (let i = 0; i < 21; i++) {
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        transform.makeTranslation(3.5 + (col - 1) * .9, .95 - row * .33, 3.65);
+        probe.setMatrixAt(i, transform);
+        probe.setColorAt(i, new THREE.Color((i + row) % 2 ? 0xecce92 : 0xBD643B));
+      }
+      probe.instanceMatrix.needsUpdate = true;
+      this.oceanProbe = probe;
+      this.scene.add(probe);
+    }
+    if (this.oceanProbe) this.oceanProbe.visible = enabled;
+  }
+
+  public demoOceanSplash(): void {
+    if (this.atmosphere.preview) this.contactEffects.spawnDemoDrop(3.15, 2.55, 2.4, 1.45);
+  }
+
+  public getOceanPreviewEffects() {
+    return { ...this.contactEffects.getStats(), precipitation: this.atmosphere.precipitation };
+  }
+
+  public setOceanPreview(controls: OceanPreviewControls): void {
+    this.atmosphere.preview = controls;
+  }
+
+  public getOceanPreviewReadout(): {
+    hour: number;
+    heave: number;
+    roll: number;
+    pitch: number;
+    onRaft: boolean;
+  } {
+    const wave = this.raftRenderer.getCurrentWaveTransform();
+    return {
+      hour: this.atmosphere.hour,
+      heave: wave.y,
+      roll: wave.roll,
+      pitch: wave.pitch,
+      onRaft: this.controller.getHudState().onRaft,
+    };
+  }
+
+  public setMode(mode: SceneMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.applyModeVisuals();
+  }
+
+  public setMenuAvatarDNA(dna: AvatarDNA): void {
+    applyAvatarDNA(this.menuPlayer, dna);
+  }
+
+  public setStudioConfig(config: StudioPreviewConfig): void {
+    this.studioConfig = config;
+    if (this.mode === 'studio') {
+      setPlayerHeldItem(this.menuPlayer, config.heldItemId);
+    }
+  }
+
+  public stepStudioFrame(stepSec = 0.05): void {
+    this.pendingStudioStepSec += Math.max(0.01, stepSec);
+  }
+
+  public setOnAnimDebug(cb: ((debug: AnimDebugSnapshot) => void) | null): void {
+    this.onAnimDebugCb = cb;
+  }
+
+  public setConstruct(construct: ConstructData | null): void {
+    this.roomConstruct = construct;
+    if (this.mode === 'room') {
+      this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
+      this.remotePlayers.sync(
+        this.roomPlayersData,
+        this.localUserId,
+        this.raftRenderer.getCurrentConstruct(),
+      );
+    }
+  }
+
+  public setPlayers(players: RoomPlayerVisual[]): void {
+    this.roomPlayersData = players.slice();
+    if (this.mode === 'room') {
+      this.remotePlayers.sync(
+        this.roomPlayersData,
+        this.localUserId,
+        this.raftRenderer.getCurrentConstruct(),
+      );
+    }
+  }
+
+  public setLocalUserId(userId: string | null): void {
+    if (this.localUserId === userId) return;
+    this.localUserId = userId;
+    if (this.mode === 'room') {
+      this.remotePlayers.sync(
+        this.roomPlayersData,
+        this.localUserId,
+        this.raftRenderer.getCurrentConstruct(),
+      );
+    }
+  }
+
+  public setInitialLocalPose(pose: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    pitch: number;
+  }): void {
+    this.hasInitialLocalPose = true;
+    this.hasPrevLocalPos = false;
+    this.controller.setPose(pose);
+  }
+
+  public setLocalHeldItem(itemId: string | null): void {
+    this.firstPersonHand.setHeldItem(itemId);
+  }
+
+  public applyUserSettings(settings: UserSettings): void {
+    this.applyGraphics({ fov: settings.graphics.fov, quality: settings.graphics.quality });
+    this.controller.applySettings(settings);
+  }
+
+  public setInputEnabled(enabled: boolean): void {
+    this.desiredInputEnabled = enabled;
+    this.controller.setInputEnabled(this.mode === 'room' && enabled);
+  }
+
+  public requestPointerLock(): void {
+    if (this.mode === 'room') {
+      this.controller.requestPointerLock();
+    }
+  }
+
+  public exitPointerLock(): void {
+    this.controller.exitPointerLock();
+  }
+
+  public setOnPointerLockChange(cb: (locked: boolean) => void): void {
+    this.controller.setOnPointerLockChange(cb);
+  }
+
+  public setOnHudUpdate(cb: (hud: LocalPlayerHudState) => void): void {
+    this.onHudUpdateCb = cb;
+  }
+
+  public setFlotsam(positions: readonly FlotsamPosition[]): void {
+    this.flotsamAmbience.setRoomPositions(positions);
+  }
+
+  public setWorldDrops(drops: WorldDropData[]): void {
+    this.contactDrops = drops;
+    this.dropsRenderer.syncDrops(drops);
+  }
+
+  public setOnFocusedDropChange(cb: (drop: WorldDropData | null) => void): void {
+    this.onFocusedDropChangeCb = cb;
+  }
+
+  public getLocalNetworkPose(): PlayerMovePayload | null {
+    return this.mode === 'room' ? this.controller.getNetworkPose() : null;
+  }
+
+  public applyGraphics(settings: GraphicsApplyOptions): void {
+    if (this.disposed) return;
+    this.quality = settings.quality;
+    this.camera.fov = clampFov(settings.fov);
+    this.camera.updateProjectionMatrix();
+
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[settings.quality]),
+    );
+    this.renderer.shadowMap.enabled = settings.quality !== 'low';
+    this.oceanRenderer.setQuality(settings.quality);
+    this.skyDome.setQuality(settings.quality);
+    this.contactEffects.setQuality(settings.quality);
+    this.syncOceanQuality();
+  }
+
+  private applyModeVisuals(): void {
+    this.hasPrevLocalPos = false;
+    if (this.mode === 'menu' || this.mode === 'studio') {
+      this.controller.setInputEnabled(false);
+      this.controller.exitPointerLock();
+      this.setUnderwaterFog(false);
+      if (this.mode === 'menu') {
+        this.hasInitialLocalPose = false;
+        this.raftRenderer.setConstruct(this.starterConstruct);
+        this.remotePlayers.clear();
+        setPlayerHeldItem(this.menuPlayer, null);
+        this.studioTerrainStage.update(false, 'flat', 0, false);
+      } else {
+        this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
+        setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
+      }
+      this.firstPersonHand.group.visible = false;
+      this.menuPlayer.visible = true;
+      this.flotsamAmbience.group.visible = true;
+      if (this.mode === 'menu') {
+        this.cameraRig.syncInitial(this.camera);
+      }
+      return;
+    }
+
+    this.menuPlayer.visible = false;
+    this.studioTerrainStage.update(false, 'flat', 0, false);
+    this.firstPersonHand.group.visible = true;
+    this.flotsamAmbience.group.visible = true;
+    const construct = this.roomConstruct ?? this.starterConstruct;
+    this.raftRenderer.setConstruct(construct);
+    if (!this.hasInitialLocalPose) {
+      const spawn = getRaftSpawnPoint(construct);
+      this.controller.setPose({ x: spawn.x, y: spawn.y, z: spawn.z, yaw: 0, pitch: 0 });
+    }
+    this.controller.setInputEnabled(this.desiredInputEnabled);
+    this.remotePlayers.sync(this.roomPlayersData, this.localUserId, construct);
+  }
+
+  private setUnderwaterFog(underwater: boolean): void {
+    this.underwater = underwater;
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.FogExp2) {
+      fog.color.copy(underwater ? this.underwaterFogColor : this.skyFogColor);
+      fog.density = underwater ? UNDERWATER_FOG_DENSITY : this.atmosphere.fogDensity;
+    }
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(underwater ? this.underwaterFogColor : this.skyBgColor);
+    }
+    this.oceanRenderer.setFog(
+      underwater ? this.underwaterFogColor : this.skyFogColor,
+      underwater ? UNDERWATER_FOG_DENSITY : this.atmosphere.fogDensity,
+    );
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  private startLoop(): void {
+    this.lastFrameMs = performance.now();
+    const tick = (nowMs: number): void => {
+      if (this.disposed) return;
+      const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) * 0.001));
+      this.lastFrameMs = nowMs;
+      this.update(dtSec, nowMs);
+      const sky = this.atmosphere;
+      const visualDt = sky.preview?.playing === false ? 0 : dtSec;
+      this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
+      this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
+        this.contactDrops, sky.daylight, undefined, this.flotsamAmbience.group);
+      this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
+      this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
+      const surface = this.oceanExperiment;
+      const shadow = this.renderer.shadowMap;
+      const previousAutoUpdate = shadow.autoUpdate;
+      try {
+        if (surface?.renderOpaque) {
+          surface.renderOpaque(this.scene, this.camera, this.skipInRefraction);
+          // Opaque capture already rendered the same scene's shadow map.
+          shadow.autoUpdate = false;
+        }
+        this.renderer.render(this.scene, this.camera);
+      } finally {
+        shadow.autoUpdate = previousAutoUpdate;
+      }
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  private update(dtSec: number, nowMs: number): void {
+    const sky = this.atmosphere;
+    const visualDt = sky.preview?.playing === false ? 0 : dtSec;
+    this.elapsedSec += visualDt;
+    sky.update(dtSec, this.elapsedSec, this.mode === 'room');
+    this.skyFogColor.copy(sky.horizonColor);
+    this.skyBgColor.copy(sky.horizonColor);
+    this.skyDome.setAtmosphere({
+      ...sky.sky,
+      sunDirection: sky.sunDirection,
+      moonDirection: sky.moonDirection,
+      daylight: sky.daylight,
+      horizonColor: sky.horizonColor,
+      cloudWind: sky.cloudWind,
+    });
+    this.skyDome.update(visualDt);
+    this.sunLight.color.copy(sky.sunColor);
+    this.sunLight.intensity = sky.keyIntensity;
+    this.sunLight.shadow.radius = sky.shadowRadius;
+    this.sunLight.target.position.set(this.camera.position.x, 0, this.camera.position.z);
+    this.sunLight.position
+      .copy(sky.lightDirection)
+      .multiplyScalar(32)
+      .add(this.sunLight.target.position);
+    this.hemiLight.color.copy(sky.horizonColor);
+    this.hemiLight.groundColor.copy(sky.groundColor);
+    this.hemiLight.intensity = sky.hemiIntensity;
+    this.fillLight.intensity = sky.fillIntensity;
+    this.fillLight.color.copy(sky.fillColor);
+    if (this.oceanRenderer.mesh.visible) {
+      this.oceanRenderer.setSeaState(sky.sea, {
+        sunDirection: sky.lightDirection,
+        sunColor: sky.sunColor,
+        skyColor: sky.horizonColor,
+        night: 1 - sky.daylight,
+        lightStrength: sky.reflectionStrength,
+        storm: sky.sky.storm,
+      });
+      this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
+      this.oceanRenderer.update(sky.waveTime);
+    }
+    this.raftRenderer.update(sky.waveTime, sky.sea);
+    this.flotsamAmbience.update(
+      visualDt,
+      this.elapsedSec,
+      sky.waveTime,
+      sky.sea.waveScale,
+      this.mode === 'room',
+    );
+
+    const waveTransform = this.raftRenderer.getCurrentWaveTransform();
+
+    if (this.mode === 'studio') {
+      const cfg = this.studioConfig;
+      let animDt = 0;
+      if (this.pendingStudioStepSec > 0) {
+        animDt = this.pendingStudioStepSec;
+        this.pendingStudioStepSec = 0;
+        this.studioAnimTimeSec += animDt;
+      } else if (!cfg.paused) {
+        animDt = dtSec * cfg.speed;
+        this.studioAnimTimeSec += animDt;
+      }
+
+      if (animDt > 0 || !cfg.paused) {
+        updatePlayerLocomotionAnimation(this.menuPlayer, {
+          dtSec: animDt,
+          timeSec: this.studioAnimTimeSec,
+          phaseOffset: 0,
+          posture: 'stand',
+          moving: false,
+          sprinting: cfg.action === 'run' || cfg.action === 'swim_move',
+          onRaft: true,
+          raftRoll: cfg.action === 'idle' && cfg.terrainMode === 'flat' ? waveTransform.roll : 0,
+          raftPitch: cfg.action === 'idle' && cfg.terrainMode === 'flat' ? waveTransform.pitch : 0,
+          previewAction: cfg.action,
+          terrainMode: cfg.terrainMode,
+        });
+      }
+
+      const debug = getPlayerAnimDebug(this.menuPlayer);
+      const showFlatBelt =
+        cfg.action === 'walk' || cfg.action === 'run' || cfg.action === 'crouch_walk';
+      this.studioTerrainStage.update(true, cfg.terrainMode, debug.travelZ, showFlatBelt);
+
+      this.menuPlayer.updateWorldMatrix(true, false);
+      this.studioFocusWorld.set(0, 1.02, 0).applyMatrix4(this.menuPlayer.matrixWorld);
+      this.cameraRig.updateStudioOrbit(
+        this.camera,
+        this.studioFocusWorld,
+        this.menuPlayer.rotation.y,
+        cfg.orbitYaw,
+        cfg.orbitPitch,
+        cfg.orbitDistance,
+        dtSec,
+      );
+      this.setUnderwaterFog(false);
+
+      if (this.onAnimDebugCb && nowMs - this.lastAnimDebugEmitMs >= 65) {
+        this.lastAnimDebugEmitMs = nowMs;
+        this.onAnimDebugCb(debug);
+      }
+      return;
+    }
+
+    if (this.mode === 'menu') {
+      updatePlayerLocomotionAnimation(this.menuPlayer, {
+        dtSec: visualDt,
+        timeSec: this.elapsedSec,
+        phaseOffset: 0.4,
+        posture: 'stand',
+        moving: false,
+        sprinting: false,
+        onRaft: true,
+        raftRoll: waveTransform.roll,
+        raftPitch: waveTransform.pitch,
+      });
+      if (sky.preview) {
+        this.camera.position.set(7.9, 3.9, 9.3);
+        this.camera.lookAt(0.2, 0.48, -0.8);
+      } else {
+        this.cameraRig.updateMenu(this.camera, dtSec, this.elapsedSec);
+      }
+      this.setUnderwaterFog(false);
+      this.syncFocusedDrop(
+        this.dropsRenderer.update(
+          this.elapsedSec,
+          this.camera,
+          false,
+          sky.waveTime,
+          sky.sea.waveScale,
+        ),
+      );
+      return;
+    }
+
+    const construct = this.raftRenderer.getCurrentConstruct();
+    this.controller.update(
+      dtSec,
+      this.elapsedSec,
+      construct,
+      waveTransform,
+      sky.waveTime,
+      sky.sea.waveScale,
+    );
+    this.syncFocusedDrop(
+      this.dropsRenderer.update(
+        this.elapsedSec,
+        this.camera,
+        true,
+        sky.waveTime,
+        sky.sea.waveScale,
+      ),
+    );
+
+    const hud = this.controller.getHudState();
+    let localMoving = false;
+    let localSprinting = false;
+    if (this.hasPrevLocalPos) {
+      const horizSpeed = Math.hypot(hud.x - this.prevLocalX, hud.z - this.prevLocalZ) / dtSec;
+      localMoving = horizSpeed > 0.25;
+      const sprintThreshold =
+        hud.posture === 'swim'
+          ? GAME_CONFIG.SWIM_SPEED * 1.12
+          : (GAME_CONFIG.WALK_SPEED + GAME_CONFIG.SPRINT_SPEED) * 0.5;
+      localSprinting = localMoving && horizSpeed > sprintThreshold;
+    }
+    this.hasPrevLocalPos = true;
+    this.prevLocalX = hud.x;
+    this.prevLocalZ = hud.z;
+
+    this.firstPersonHand.update(
+      dtSec,
+      this.elapsedSec,
+      localMoving,
+      localSprinting,
+      hud.underwater,
+    );
+
+    this.setUnderwaterFog(hud.underwater);
+    if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
+      this.lastHudEmitMs = nowMs;
+      this.onHudUpdateCb(hud);
+    }
+
+    this.remotePlayers.update(dtSec, this.elapsedSec, construct, waveTransform);
+  }
+
+  private syncFocusedDrop(focused: WorldDropData | null): void {
+    const nextId = focused?.id ?? null;
+    const nextCount = focused?.count ?? null;
+    if (nextId === this.lastFocusedDropId && nextCount === this.lastFocusedDropCount) {
+      return;
+    }
+    this.lastFocusedDropId = nextId;
+    this.lastFocusedDropCount = nextCount;
+    this.onFocusedDropChangeCb?.(focused);
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    window.removeEventListener('resize', this.onWindowResizeBound);
+    this.resizeObserver?.disconnect();
+
+    this.onHudUpdateCb = null;
+    this.onFocusedDropChangeCb = null;
+    this.onAnimDebugCb = null;
+    this.lastFocusedDropId = null;
+    this.lastFocusedDropCount = null;
+    this.controller.dispose();
+    this.camera.remove(this.firstPersonHand.group);
+    this.firstPersonHand.dispose();
+    this.scene.remove(this.camera);
+    this.remotePlayers.clear();
+    this.dropsRenderer.dispose();
+    this.raftRenderer.playerMountGroup.remove(this.menuPlayer);
+    this.raftRenderer.playerMountGroup.remove(this.studioTerrainStage.root);
+    disposePlayerMesh(this.menuPlayer);
+    this.studioTerrainStage.dispose();
+
+    this.replaceOceanSurface(null);
+    this.oceanProbe?.geometry.dispose();
+    this.oceanProbe?.material.dispose();
+    this.oceanRenderer.dispose();
+    this.skyDome.dispose();
+    this.contactEffects.dispose();
+    this.weatherEffects.dispose();
+    this.raftRenderer.dispose();
+    this.flotsamAmbience.dispose();
+
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

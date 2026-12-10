@@ -1,0 +1,59 @@
+export interface BlockDef {
+  id: string;
+  name: string;
+  maxHp: number;
+  solid: boolean;
+  colorHex: number;
+  heightScale: number;
+  /** 是否为核心方块（不可随意拆除） */
+  isCore?: boolean;
+}
+
+export const BLOCK_REGISTRY: Record<string, BlockDef> = {
+  ship_core: {
+    id: 'ship_core',
+    name: '船只核心',
+    maxHp: 500,
+    solid: true,
+    colorHex: 0x2980b9,
+    heightScale: 0.45,
+    isCore: true,
+  },
+  base_core: {
+    id: 'base_core',
+    name: '基地核心',
+    maxHp: 1000,
+    solid: true,
+    colorHex: 0xe67e22,
+    heightScale: 0.85,
+    isCore: true,
+  },
+  foundation: {
+    id: 'foundation',
+    name: '浮木甲板',
+    maxHp: 100,
+    solid: true,
+    colorHex: 0xb07d4f,
+    heightScale: 0.28,
+  },
+  pillar: {
+    id: 'pillar',
+    name: '木柱',
+    maxHp: 80,
+    solid: true,
+    colorHex: 0x7c4d2b,
+    heightScale: 1.0,
+  },
+  crate: {
+    id: 'crate',
+    name: '木箱',
+    maxHp: 100,
+    solid: true,
+    colorHex: 0x8d5b32,
+    heightScale: 0.72,
+  },
+};
+
+export function getBlockDef(blockId: string): BlockDef | undefined {
+  return BLOCK_REGISTRY[blockId];
+}

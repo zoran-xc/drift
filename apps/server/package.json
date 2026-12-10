@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "DRIFT_LOCAL_DEV_LOGIN=1 tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
@@ -13,19 +13,19 @@
   "dependencies": {
     "@colyseus/core": "^0.15.27",
     "@colyseus/schema": "^2.0.35",
-    "@colyseus/ws-transport": "^0.15.16",
+    "@colyseus/ws-transport": "^0.15.3",
     "@drift/shared": "workspace:*",
     "@fastify/cors": "^10.0.1",
-    "better-sqlite3": "^11.7.0",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.0",
-    "jsonwebtoken": "^9.0.2"
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.12",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "@types/pg": "^8.11.10"
   }
 }

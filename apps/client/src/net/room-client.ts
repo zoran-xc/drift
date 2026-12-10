@@ -1,0 +1,575 @@
+import { Client, type Room } from 'colyseus.js';
+import {
+  APP_VERSION,
+  ClientMessage,
+  PROTOCOL_VERSION,
+  RAFT_DECK_TOP_Y,
+  ServerMessage,
+  WORLD_ROOM_NAME,
+  migrateWorldSnapshot,
+  sanitizeAvatarDNA,
+  type AvatarDNA,
+  type ChatBroadcastPayload,
+  type CreateWorldRoomOptions,
+  type DebugGiveItemPayload,
+  type FlotsamPosition,
+  type InventoryDropPayload,
+  type InventoryMovePayload,
+  type InventorySyncPayload,
+  type JoinWorldRoomOptions,
+  type PickupDropPayload,
+  type PlayerMovePayload,
+  type PlayerPosture,
+  type RoomMetaPayload,
+  type SelectHotbarPayload,
+  type SnapshotSyncPayload,
+  type WorldDropData,
+  type WorldSnapshot,
+} from '@drift/shared';
+import { listWorlds, saveWorld } from '../storage/world-db.js';
+import { useAppStore, type RoomPlayerItem } from '../stores/app-store.js';
+import { resolveRoomCode } from './api.js';
+
+function resolveDefaultWsUrl(): string {
+  if (import.meta.env.VITE_WS_URL) {
+    return import.meta.env.VITE_WS_URL;
+  }
+  if (import.meta.env.DEV) {
+    return 'ws://localhost:2567';
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}`;
+}
+
+export const WS_BASE_URL = resolveDefaultWsUrl().replace(/\/+$/, '');
+
+interface RemotePlayerLike {
+  sessionId?: unknown;
+  userId?: unknown;
+  username?: unknown;
+  isHost?: unknown;
+  x?: unknown;
+  y?: unknown;
+  z?: unknown;
+  yaw?: unknown;
+  pitch?: unknown;
+  posture?: unknown;
+  moving?: unknown;
+  sprinting?: unknown;
+  selectedHotbar?: unknown;
+  avatarDnaJson?: unknown;
+}
+
+function parseAvatarDnaJson(raw: unknown): AvatarDNA | undefined {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return undefined;
+  }
+  try {
+    return sanitizeAvatarDNA(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePosture(raw: unknown): PlayerPosture {
+  if (raw === 'crouch' || raw === 'jump' || raw === 'swim') {
+    return raw;
+  }
+  return 'stand';
+}
+
+function finiteOr(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+}
+
+interface PlayersMapLike {
+  forEach?: (callback: (player: RemotePlayerLike, key: string) => void) => void;
+}
+
+interface RemoteDropLike {
+  id?: unknown;
+  itemId?: unknown;
+  count?: unknown;
+  x?: unknown;
+  y?: unknown;
+  z?: unknown;
+  onRaft?: unknown;
+  createdAt?: unknown;
+}
+
+interface DropsMapLike {
+  forEach?: (callback: (drop: RemoteDropLike, key: string) => void) => void;
+}
+
+interface WorldRoomStateLike {
+  players?: PlayersMapLike;
+  drops?: DropsMapLike;
+  flotsam?: ArrayLike<{ x?: unknown; z?: unknown }>;
+  hostUserId?: unknown;
+}
+
+const colyseusClient = new Client(WS_BASE_URL);
+
+let activeRoom: Room<WorldRoomStateLike> | null = null;
+let latestHostSnapshot: WorldSnapshot | null = null;
+let intentionalLeave = false;
+let beforeUnloadBound = false;
+
+function toErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return fallback;
+}
+
+function extractPlayersFromState(
+  state: WorldRoomStateLike | undefined,
+  knownHostUserId: string | null,
+): RoomPlayerItem[] {
+  if (!state || !state.players) {
+    return [];
+  }
+
+  const stateHostUserId =
+    typeof state.hostUserId === 'string' && state.hostUserId.length > 0
+      ? state.hostUserId
+      : knownHostUserId;
+
+  const list: RoomPlayerItem[] = [];
+  const pushPlayer = (raw: RemotePlayerLike, key: string): void => {
+    const userId = typeof raw.userId === 'string' && raw.userId.length > 0 ? raw.userId : key;
+    const sessionId =
+      typeof raw.sessionId === 'string' && raw.sessionId.length > 0 ? raw.sessionId : key;
+    const username =
+      typeof raw.username === 'string' && raw.username.length > 0 ? raw.username : '未知玩家';
+    const isHost =
+      typeof raw.isHost === 'boolean'
+        ? raw.isHost
+        : Boolean(stateHostUserId && userId === stateHostUserId);
+
+    list.push({
+      sessionId,
+      userId,
+      username,
+      isHost,
+      x: finiteOr(raw.x, 0.75),
+      y: finiteOr(raw.y, RAFT_DECK_TOP_Y),
+      z: finiteOr(raw.z, 0.75),
+      yaw: finiteOr(raw.yaw, 0),
+      pitch: finiteOr(raw.pitch, 0),
+      posture: parsePosture(raw.posture),
+      moving: typeof raw.moving === 'boolean' ? raw.moving : false,
+      sprinting: typeof raw.sprinting === 'boolean' ? raw.sprinting : false,
+      selectedHotbar: finiteOr(raw.selectedHotbar, 0),
+      avatarDna: parseAvatarDnaJson(raw.avatarDnaJson),
+    });
+  };
+
+  if (typeof state.players.forEach === 'function') {
+    state.players.forEach((player, key) => {
+      pushPlayer(player, key);
+    });
+  } else {
+    const record = state.players as Record<string, RemotePlayerLike>;
+    for (const [key, player] of Object.entries(record)) {
+      if (player && typeof player === 'object') {
+        pushPlayer(player, key);
+      }
+    }
+  }
+
+  return list.sort((a, b) => {
+    if (a.isHost !== b.isHost) {
+      return a.isHost ? -1 : 1;
+    }
+    return a.username.localeCompare(b.username, 'zh-CN');
+  });
+}
+
+function extractDropsFromState(state: WorldRoomStateLike | undefined): WorldDropData[] {
+  if (!state || !state.drops) {
+    return [];
+  }
+  const drops: WorldDropData[] = [];
+  const pushDrop = (raw: RemoteDropLike, key: string): void => {
+    const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : key;
+    const itemId = typeof raw.itemId === 'string' ? raw.itemId : '';
+    if (!itemId) return;
+    drops.push({
+      id,
+      itemId,
+      count: finiteOr(raw.count, 1),
+      x: finiteOr(raw.x, 0),
+      y: finiteOr(raw.y, 0),
+      z: finiteOr(raw.z, 0),
+      onRaft: typeof raw.onRaft === 'boolean' ? raw.onRaft : true,
+      createdAt: finiteOr(raw.createdAt, 0),
+    });
+  };
+
+  if (typeof state.drops.forEach === 'function') {
+    state.drops.forEach((drop, key) => pushDrop(drop, key));
+  } else {
+    const record = state.drops as Record<string, RemoteDropLike>;
+    for (const [key, drop] of Object.entries(record)) {
+      if (drop && typeof drop === 'object') {
+        pushDrop(drop, key);
+      }
+    }
+  }
+  return drops;
+}
+
+function syncRoomState(state: WorldRoomStateLike | undefined): void {
+  const store = useAppStore.getState();
+  const hostUserId = store.roomMeta?.hostUserId ?? null;
+  const flotsam: FlotsamPosition[] = Array.from(state?.flotsam ?? [], (body) => ({
+    x: finiteOr(body?.x, 0),
+    z: finiteOr(body?.z, 0),
+  }));
+  const players = extractPlayersFromState(state, hostUserId);
+  const playersUnchanged = players.length === store.players.length && players.every((player, i) => {
+    const prev = store.players[i];
+    if (!prev) return false;
+    return (Object.keys(player) as (keyof RoomPlayerItem)[]).every((key) => {
+      if (key === 'avatarDna') {
+        return JSON.stringify(player.avatarDna) === JSON.stringify(prev.avatarDna);
+      }
+      return player[key] === prev[key];
+    });
+  });
+  useAppStore.setState({
+    players: playersUnchanged ? store.players : players,
+    worldDrops: extractDropsFromState(state),
+    flotsam,
+  });
+}
+
+async function persistSnapshot(snapshot: WorldSnapshot): Promise<void> {
+  latestHostSnapshot = snapshot;
+  await saveWorld(snapshot);
+  const worlds = await listWorlds();
+  const store = useAppStore.getState();
+  store.setWorlds(worlds);
+  store.setActiveSnapshot(snapshot);
+  store.setLastSavedAt(Date.now());
+}
+
+function handleBeforeUnload(): void {
+  if (!activeRoom) {
+    return;
+  }
+  const { isHost } = useAppStore.getState();
+  if (!isHost) {
+    return;
+  }
+
+  try {
+    activeRoom.send(ClientMessage.REQUEST_SNAPSHOT);
+  } catch {
+    // 页面卸载阶段忽略发送异常
+  }
+
+  if (latestHostSnapshot) {
+    void saveWorld(latestHostSnapshot);
+  }
+}
+
+function attachBeforeUnload(): void {
+  if (!beforeUnloadBound) {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    beforeUnloadBound = true;
+  }
+}
+
+function detachBeforeUnload(): void {
+  if (beforeUnloadBound) {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    beforeUnloadBound = false;
+  }
+}
+
+function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
+  activeRoom = room;
+  intentionalLeave = false;
+  attachBeforeUnload();
+
+  room.onStateChange((state) => {
+    syncRoomState(state);
+  });
+
+  room.onMessage<RoomMetaPayload>(ServerMessage.ROOM_META, (meta) => {
+    const store = useAppStore.getState();
+    store.setRoomMeta(meta);
+    if (store.user && meta.hostUserId === store.user.id) {
+      // 确保房主身份与最新房间元信息一致
+      useAppStore.setState({ isHost: true });
+    }
+    syncRoomState(room.state);
+  });
+
+  room.onMessage<ChatBroadcastPayload>(ServerMessage.CHAT_BROADCAST, (message) => {
+    useAppStore.getState().appendChatMessage(message);
+  });
+
+  room.onMessage<InventorySyncPayload>(ServerMessage.INVENTORY_SYNC, (payload) => {
+    useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar);
+  });
+
+  room.onMessage<SnapshotSyncPayload>(ServerMessage.SNAPSHOT_SYNC, (payload) => {
+    void persistSnapshot(payload.snapshot)
+      .then(() => {
+        if (payload.reason === 'manual') {
+          useAppStore.getState().setNotice('世界存档已保存到本地 IndexedDB');
+        }
+      })
+      .catch((err: unknown) => {
+        useAppStore
+          .getState()
+          .setError(toErrorMessage(err, '自动保存世界快照失败'));
+      });
+  });
+
+  room.onError((code, message) => {
+    useAppStore
+      .getState()
+      .setError(`房间连接出现异常 (${code})${message ? `：${message}` : ''}`);
+  });
+
+  room.onLeave((code) => {
+    const wasIntentional = intentionalLeave;
+    intentionalLeave = false;
+    activeRoom = null;
+    latestHostSnapshot = null;
+    detachBeforeUnload();
+
+    const store = useAppStore.getState();
+    store.resetRoomState();
+
+    if (!wasIntentional) {
+      if (code === 1000) {
+        store.setNotice('已退出房间');
+      } else {
+        store.setError(`与房间的连接已断开（关闭码: ${code}）`);
+      }
+    }
+  });
+
+  if (room.state) {
+    syncRoomState(room.state);
+  }
+}
+
+/**
+ * 房主创建并托管联机世界房间
+ */
+export async function createHostedRoom(
+  token: string,
+  snapshot: WorldSnapshot,
+  avatarDna?: AvatarDNA,
+): Promise<void> {
+  const store = useAppStore.getState();
+  store.clearAlerts();
+
+  if (activeRoom) {
+    await leaveCurrentRoom();
+  }
+
+  store.setConnecting(true);
+  const migratedSnapshot = migrateWorldSnapshot(snapshot);
+  latestHostSnapshot = migratedSnapshot;
+
+  try {
+    const options: CreateWorldRoomOptions = {
+      token,
+      action: 'create',
+      clientVersion: APP_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+      snapshot: migratedSnapshot,
+      ...(avatarDna ? { avatarDna } : {}),
+    };
+    const room = await colyseusClient.create<WorldRoomStateLike>(WORLD_ROOM_NAME, options);
+    store.enterRoom(true, migratedSnapshot.updatedAt, migratedSnapshot);
+    bindRoomEvents(room);
+    store.setNotice(`已启航进入世界「${migratedSnapshot.name}」`);
+  } catch (err: unknown) {
+    latestHostSnapshot = null;
+    store.setConnecting(false);
+    store.setError(toErrorMessage(err, '创建联机房间失败'));
+  }
+}
+
+/**
+ * 访客通过 6 位房间码加入好友房间
+ */
+export async function joinRoomByCode(
+  token: string,
+  roomCode: string,
+  avatarDna?: AvatarDNA,
+): Promise<void> {
+  const store = useAppStore.getState();
+  store.clearAlerts();
+
+  const normalizedCode = roomCode.trim().toUpperCase();
+  if (!normalizedCode) {
+    store.setError('请输入 6 位房间码');
+    return;
+  }
+
+  if (activeRoom) {
+    await leaveCurrentRoom();
+  }
+
+  store.setConnecting(true);
+
+  try {
+    const resolved = await resolveRoomCode(normalizedCode);
+    if (
+      resolved.protocolVersion !== PROTOCOL_VERSION ||
+      resolved.serverVersion !== APP_VERSION
+    ) {
+      store.setConnecting(false);
+      store.setError(
+        `版本不匹配（本地 ${APP_VERSION} / 房间 ${resolved.serverVersion}），请先刷新更新客户端后再加入`,
+      );
+      return;
+    }
+    const options: JoinWorldRoomOptions = {
+      token,
+      action: 'join',
+      clientVersion: APP_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+      roomCode: resolved.roomCode,
+      ...(avatarDna ? { avatarDna } : {}),
+    };
+    const room = await colyseusClient.joinById<WorldRoomStateLike>(resolved.roomId, options);
+    store.enterRoom(false, null, null);
+    bindRoomEvents(room);
+    store.setNotice(`已登上好友木筏「${resolved.worldName}」`);
+  } catch (err: unknown) {
+    store.setConnecting(false);
+    store.setError(toErrorMessage(err, '加入房间失败'));
+  }
+}
+
+/**
+ * 房主主动向服务端请求一份最新快照用于本地落盘
+ */
+export function requestManualSave(): void {
+  const store = useAppStore.getState();
+  if (!activeRoom) {
+    store.setError('当前未连接到任何房间');
+    return;
+  }
+  activeRoom.send(ClientMessage.REQUEST_SNAPSHOT);
+}
+
+/**
+ * 发送实时聊天消息（Step 1 联机连通性验证）
+ */
+export function sendChatMessage(text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed || !activeRoom) {
+    return;
+  }
+  activeRoom.send(ClientMessage.CHAT_MESSAGE, { text: trimmed });
+}
+
+/**
+ * 20Hz 上报本地玩家位姿与动作状态给服务端同步
+ */
+export function sendPlayerMove(payload: PlayerMovePayload): void {
+  if (!activeRoom) {
+    return;
+  }
+  try {
+    activeRoom.send(ClientMessage.PLAYER_MOVE, payload);
+  } catch {
+    // 房间关闭过渡期忽略残余移动帧
+  }
+}
+
+/**
+ * 上报当前选中的快捷栏槽位
+ */
+export function sendSelectHotbar(slot: number): void {
+  if (!activeRoom) {
+    return;
+  }
+  const payload: SelectHotbarPayload = { slot };
+  activeRoom.send(ClientMessage.SELECT_HOTBAR, payload);
+}
+
+export function sendInventoryMove(
+  fromSlot: number,
+  toSlot: number,
+  splitHalf = false,
+): void {
+  if (!activeRoom) return;
+  const payload: InventoryMovePayload = { fromSlot, toSlot, splitHalf };
+  activeRoom.send(ClientMessage.INVENTORY_MOVE, payload);
+}
+
+export function sendInventoryDrop(slot: number, count = 1): void {
+  if (!activeRoom) return;
+  const payload: InventoryDropPayload = { slot, count };
+  activeRoom.send(ClientMessage.INVENTORY_DROP, payload);
+}
+
+export function sendPickupDrop(dropId: string): void {
+  if (!activeRoom) return;
+  const payload: PickupDropPayload = { dropId };
+  activeRoom.send(ClientMessage.PICKUP_DROP, payload);
+}
+
+export function sendDebugGiveItem(itemId: string, count: number): void {
+  if (!activeRoom) return;
+  const payload: DebugGiveItemPayload = { itemId, count };
+  activeRoom.send(ClientMessage.DEBUG_GIVE_ITEM, payload);
+}
+
+export function sendUpdateAvatarDNA(avatarDna: AvatarDNA): void {
+  if (!activeRoom) return;
+  activeRoom.send(ClientMessage.UPDATE_AVATAR_DNA, {
+    avatarDna: sanitizeAvatarDNA(avatarDna),
+  });
+}
+
+/**
+ * 离开当前房间；若为房主，先尝试落盘最近一份快照
+ */
+export async function leaveCurrentRoom(): Promise<void> {
+  const store = useAppStore.getState();
+  const room = activeRoom;
+
+  if (!room) {
+    store.resetRoomState();
+    return;
+  }
+
+  intentionalLeave = true;
+  activeRoom = null;
+
+  if (store.isHost) {
+    try {
+      room.send(ClientMessage.REQUEST_SNAPSHOT);
+    } catch {
+      // 忽略离开前的发送错误
+    }
+    if (latestHostSnapshot) {
+      try {
+        await persistSnapshot(latestHostSnapshot);
+      } catch {
+        // 即使落盘失败也继续退房清理
+      }
+    }
+  }
+
+  try {
+    await room.leave(true);
+  } catch {
+    latestHostSnapshot = null;
+    detachBeforeUnload();
+    store.resetRoomState();
+  }
+}

@@ -1,0 +1,256 @@
+/* ==========================================================================
+   浮木 · DRIFT — 减法 HUD
+   常驻：底部「状态条 + 9 格快捷栏」；其余（提示 / 聊天 / 锁定提示）按需出现。
+   ========================================================================== */
+
+.hud {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  color: var(--hud-bone);
+  font-family: var(--hud-sans);
+  text-shadow: var(--hud-text-shadow);
+  user-select: none;
+}
+
+/* 极轻底部托影：仅保证底部可读性，不压暗海面 */
+.hud-vignette {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.24), transparent 18%);
+}
+
+/* ---------- 准星 ---------- */
+.hud-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1.2px rgb(0 0 0 / 0.55);
+  opacity: 0.9;
+  transition: transform 0.16s var(--hud-ease), background-color 0.16s;
+}
+.hud-reticle.is-focus {
+  transform: scale(1.65);
+  background: transparent;
+  box-shadow: 0 0 0 1.5px var(--hud-accent-hot), 0 0 6px rgb(0 0 0 / 0.65);
+}
+
+/* ---------- 交互提示：键帽 + 动词 + 物名 ---------- */
+.hud-prompt {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 38px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  animation: hud-rise 0.18s var(--hud-ease);
+}
+.hud-prompt-verb { font: 600 13px/1 var(--hud-sans); color: var(--hud-bone-dim); letter-spacing: 0.06em; }
+.hud-prompt-name { font: 700 16px/1 var(--hud-display); letter-spacing: 0.04em; color: #ffffff; }
+.hud-prompt-count { font: 700 13px/1 var(--hud-num); color: var(--hud-accent-hot); }
+
+.hud-resume-hint {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translate(-50%, -50%);
+  font: 600 14px/1 var(--hud-sans);
+  letter-spacing: 0.14em;
+  color: var(--hud-bone);
+  animation: hud-breathe 2.4s ease-in-out infinite;
+}
+
+/* ---------- 底部常驻组 ---------- */
+.hud-dock {
+  --slot: clamp(48px, 3.5vw, 58px);
+  --gap: 5px;
+  --tray-pad: 6px;
+  --dock-w: calc(var(--slot) * 9 + var(--gap) * 8 + var(--tray-pad) * 2 + 2px);
+  position: fixed;
+  left: 50%;
+  bottom: var(--hud-safe);
+  width: var(--dock-w);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  transition: opacity 0.25s;
+}
+.hud.is-dimmed .hud-dock { opacity: 0.28; }
+
+.hud-held {
+  align-self: center;
+  margin-bottom: 10px;
+  font: 700 15px/1 var(--hud-display);
+  letter-spacing: 0.1em;
+  color: #ffffff;
+  animation: hud-held 2.2s var(--hud-ease) forwards;
+}
+
+/* 状态条：三列等宽，与快捷栏底板同宽对齐 */
+.hud-vitals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 10px;
+  padding: 0 4px;
+}
+.vital { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.vital--health { --vital-hi: #f5826c; --vital-lo: #bd3a2c; }
+.vital--thirst { --vital-hi: #87daf5; --vital-lo: #2e89b3; }
+.vital--hunger { --vital-hi: #f7cf80; --vital-lo: #bf7e2b; }
+
+.vital-icon {
+  flex: none;
+  width: 16px;
+  height: 15px;
+  fill: var(--vital-hi);
+  stroke: rgb(0 0 0 / 0.55);
+  stroke-width: 0.8;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.7));
+}
+.vital-bar { flex: 1; min-width: 0; height: 12px; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
+.vital-track { fill: rgb(10 17 22 / 0.75); }
+.vital-edge { fill: none; stroke: rgb(248 245 236 / 0.42); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vital-fill { transition: width 0.45s var(--hud-ease); }
+.vital-gloss { fill: rgb(255 255 255 / 0.4); }
+.vital-tick { stroke: rgb(0 0 0 / 0.32); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.vital.is-low .vital-icon { fill: var(--hud-danger); animation: hud-beat 0.9s ease-in-out infinite; }
+.vital.is-low .vital-fill { animation: hud-blink 0.9s ease-in-out infinite; }
+.vital.is-low .vital-edge { stroke: rgb(226 92 71 / 0.85); }
+
+/* 快捷栏：清晰半透明托盘底板 + 高对比度槽位（原位不变，选中物品放大） */
+.hud-hotbar {
+  display: grid;
+  grid-template-columns: repeat(9, var(--slot));
+  gap: var(--gap);
+  padding: var(--tray-pad);
+  border-radius: 7px;
+  background: linear-gradient(to bottom, rgb(18 29 37 / 0.76), rgb(10 17 23 / 0.86));
+  backdrop-filter: blur(12px) saturate(1.1);
+  border: 1px solid rgb(248 245 236 / 0.28);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    inset 0 -1px 0 rgb(0 0 0 / 0.45);
+}
+.hud-slot {
+  position: relative;
+  width: var(--slot);
+  height: var(--slot);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgb(248 245 236 / 0.2);
+  border-radius: 4px;
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.04));
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35);
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.14s var(--hud-ease), background-color 0.14s, box-shadow 0.14s;
+}
+.hud-slot.is-empty {
+  background: rgb(0 0 0 / 0.24);
+  border-color: rgb(248 245 236 / 0.12);
+}
+.hud-slot:hover:not(.is-active) {
+  border-color: rgb(248 245 236 / 0.45);
+  background: rgb(255 255 255 / 0.14);
+}
+.hud-slot-key {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font: 700 10px/1 var(--hud-num);
+  color: rgb(248 245 236 / 0.68);
+  z-index: 1;
+}
+.hud-slot-count {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font: 700 12px/1 var(--hud-num);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.95), 0 0 4px rgb(0 0 0 / 0.85);
+  z-index: 1;
+}
+.hud-slot .pixel-item-img {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.6));
+  transition: transform 0.16s var(--hud-ease), filter 0.16s;
+}
+
+/* 选中态：原位不变，高对比度高亮边框与底色，内部物品放大 */
+.hud-slot.is-active {
+  z-index: 1;
+  border-color: #ffffff;
+  background: linear-gradient(to bottom, rgb(250 224 158 / 0.38), rgb(224 184 101 / 0.2));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 250 238 / 0.9),
+    inset 0 10px 20px rgb(255 238 190 / 0.24),
+    0 0 14px rgb(250 224 158 / 0.34);
+}
+.hud-slot.is-active .hud-slot-key { color: #ffffff; }
+.hud-slot.is-active .pixel-item-img {
+  transform: scale(1.22);
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.72));
+}
+
+/* ---------- 聊天：仅在有消息或输入时出现 ---------- */
+.hud-chat {
+  position: fixed;
+  left: var(--hud-safe);
+  bottom: calc(var(--hud-safe) + 124px);
+  width: min(420px, 34vw);
+  pointer-events: none;
+}
+.hud-chat.is-open { pointer-events: auto; }
+.hud-chat-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hud-chat-line {
+  font: 500 13px/1.5 var(--hud-sans);
+  padding: 4px 10px;
+  background: linear-gradient(to right, rgb(10 18 24 / 0.66), transparent);
+  animation: hud-line-in 0.22s var(--hud-ease);
+  transition: opacity 1.4s;
+}
+.hud-chat-line b { margin-right: 8px; font-weight: 700; color: var(--hud-accent-hot); }
+.hud-chat-line.is-system { color: var(--hud-bone-dim); }
+.hud-chat-line.is-fading { opacity: 0; }
+.hud-chat-form { margin-top: 8px; }
+.hud-chat-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  font: 500 13px/1.4 var(--hud-sans);
+  color: #ffffff;
+  background: rgb(10 18 24 / 0.8);
+  border: 0;
+  border-bottom: 1.5px solid var(--hud-accent-hot);
+  outline: none;
+}
+.hud-chat-form input::placeholder { color: var(--hud-bone-faint); }
+
+/* ---------- 动效 ---------- */
+@keyframes hud-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes hud-line-in { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes hud-held { 0% { opacity: 0; transform: translateY(4px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes hud-breathe { 50% { opacity: 0.55; } }
+@keyframes hud-beat { 50% { transform: scale(1.2); } }
+@keyframes hud-blink { 50% { opacity: 0.45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud *, .hud *::before { animation-duration: 0.01ms !important; transition: none !important; }
+  .hud-held { animation: none; opacity: 1; }
+}

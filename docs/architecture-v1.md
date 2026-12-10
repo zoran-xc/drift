@@ -27,7 +27,7 @@
 
 ```text
 packages/shared   ──► 唯一真相源：基础类型、数据注册表接口、世界种子地形算法、通信协议
-apps/server       ──► Fastify (极简 Auth API) + Colyseus (内存权威房间) + SQLite (仅存账号)
+apps/server       ──► Fastify (极简 Auth API) + Colyseus (内存权威房间) + PostgreSQL (仅存账号)
 apps/client       ──► Vite + Three.js (3D 渲染) + React (HUD/大厅) + Zustand + IndexedDB (世界存档)
 deploy/           ──► Docker 镜像、Compose 编排、发版与部署脚本
 ```
@@ -40,9 +40,9 @@ deploy/           ──► Docker 镜像、Compose 编排、发版与部署脚�
 - **自动回写与防丢**：服务端每 30 秒及房主离开前，将最新 `WorldSnapshot` 推回房主浏览器静默落盘（并可顺带给在线好友缓存一份紧急备份）。
 - **版本兼容**：所有存档强制带 `schemaVersion`，后续迭代通过 `migrations/` 平滑升级老存档。
 
-### 2.2 极简注册登录（SQLite + JWT）
+### 2.2 极简注册登录（PostgreSQL + JWT）
 
-- 服务端本地单文件 SQLite（`data/auth.db`）**只存 `users` 表**（`id`, `username`, `password_hash`, `created_at`）。
+- 服务端通过 `DATABASE_URL` 连接 PostgreSQL **只存 `users` 表**（使用 `pg` 连接池）（`id`, `username`, `password_hash`, `created_at`）。
 - 使用 Node.js 内置 `crypto.scrypt` 加盐哈希 + JWT（7 天有效）；Colyseus 房间通过 `onAuth(token)` 鉴权并绑定稳定 `userId`。
 - V1 不做 OAuth、邮箱验证或复杂权限体系。
 
@@ -57,7 +57,7 @@ deploy/           ──► Docker 镜像、Compose 编排、发版与部署脚�
 - `protocol/`：客户端输入指令与服务端同步消息契约。
 
 ### 3.2 `apps/server`（严禁引入 Three.js / React）
-- `auth/`：注册、登录、会话校验与 SQLite 封装。
+- `auth/`：注册、登录、会话校验与 PostgreSQL 连接池封装。
 - `rooms/world-room.ts`：房间创建/加入/房间码映射、固定帧率权威循环、快照序列化回传。
 - `systems/`：按职责拆分的独立模拟系统（初期仅做玩家移动校准、基础物品/背包操作校验，后续按阶段逐个叠加建造、航行、采集、战斗系统）。
 
@@ -85,5 +85,5 @@ deploy/           ──► Docker 镜像、Compose 编排、发版与部署脚�
 
 ## 5. 部署架构（就绪状态）
 
-- 单台轻量云主机 + Docker Compose：服务端容器挂载 `auth.db` 持久化卷；前端静态构建产物后续由 Nginx/Caddy 同域反向代理（或独立托管至 Cloudflare Pages / Vercel）。
+- 2C2G 云主机 + Docker Compose 运行 `postgres:16-alpine` + `drift-server` + 反向代理托管前端静态产物并提供 HTTPS。
 - 发版与部署脚本骨架已预置在 `deploy/` 目录，随地基完成后即可直接上线联机测试。

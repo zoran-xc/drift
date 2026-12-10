@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import {
+  getOceanEnvironment, mixSea, mixSky, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
+  type SeaState, type SeaStateId, type SkyState, type SkyStateId,
+} from '@drift/shared';
+
+export interface OceanPreviewControls {
+  sea: SeaStateId | 'auto' | number;
+  sky: SkyStateId | 'auto' | number;
+  hour: number | null;
+  playing: boolean;
+  precipitation?: number | null;
+}
+
+const DAY_HORIZON = new THREE.Color(0xa9d7eb);
+const NIGHT_HORIZON = new THREE.Color(0x141e39);
+const STORM_HORIZON = new THREE.Color(0x495e6c);
+const SUNSET_HORIZON = new THREE.Color(0xeeb5a6);
+const SUN_DAY = new THREE.Color(0xfff3dc);
+const SUN_LOW = new THREE.Color(0xffb385);
+const MOON_TINT = new THREE.Color(0xabc9ff);
+const GROUND_DAY = new THREE.Color(0x345c67);
+const GROUND_NIGHT = new THREE.Color(0x1a2540);
+const CLOUD_LIGHT = new THREE.Color(0xc6d3e4);
+const FILL_DAY = new THREE.Color(0x9bdcff);
+const FILL_NIGHT = new THREE.Color(0x92a9e4);
+const FILL_OVERCAST = new THREE.Color(0xb5c8dc);
+const EPOCH_SEC = Date.UTC(2026, 0, 1) / 1000;
+const MENU_HOUR = 15.4;
+
+export class OceanAtmosphere {
+  public readonly sunDirection = new THREE.Vector3();
+  public readonly moonDirection = new THREE.Vector3();
+  public readonly lightDirection = new THREE.Vector3();
+  public readonly sunColor = new THREE.Color();
+  public readonly horizonColor = new THREE.Color();
+  public readonly groundColor = new THREE.Color();
+  public readonly fillColor = new THREE.Color();
+  public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
+  public precipitation = 0;
+  public shadowRadius = 1;
+  public shadowStrength = 0;
+  public weatherTime = 0;
+  public sea: SeaState = SEA_STATES[1];
+  public sky: SkyState = SKY_STATES[1];
+  public daylight = 1;
+  public keyIntensity = 1.9;
+  public fillIntensity = 0.4;
+  public hemiIntensity = 1.15;
+  public fogDensity = 0.0048;
+  public reflectionStrength = 1;
+  public hour = MENU_HOUR;
+  public waveTime = 0;
+  public spectralTime = 0;
+
+  public seed = 0;
+  public preview: OceanPreviewControls | null = null;
+  private previewTime = 0;
+  private previewHour = MENU_HOUR;
+  private initialized = false;
+
+  public update(dt: number, elapsed: number, room: boolean): void {
+    const p = this.preview;
+    if (p?.playing) this.previewTime += dt;
+    const time = room ? Date.now() * 0.001 - EPOCH_SEC : elapsed;
+    const autoTime = p ? this.previewTime + 25 : time;
+    const env = getOceanEnvironment(autoTime, room ? this.seed : 0);
+    const seaBlend = typeof p?.sea === 'number' ? THREE.MathUtils.clamp(p.sea, 0, SEA_STATES.length - 1) : null;
+    const skyBlend = typeof p?.sky === 'number' ? THREE.MathUtils.clamp(p.sky, 0, SKY_STATES.length - 1) : null;
+    const sea = seaBlend !== null ? mixSea(SEA_STATES[Math.floor(seaBlend)]!, SEA_STATES[Math.ceil(seaBlend)]!, seaBlend % 1)
+      : p && p.sea !== 'auto' ? SEA_STATES.find((v) => v.id === p.sea) ?? env.sea
+      : room || p ? env.sea : SEA_STATES[1];
+    const sky = skyBlend !== null ? mixSky(SKY_STATES[Math.floor(skyBlend)]!, SKY_STATES[Math.ceil(skyBlend)]!, skyBlend % 1)
+      : p && p.sky !== 'auto' ? SKY_STATES.find((v) => v.id === p.sky) ?? env.sky
+      : room || p ? env.sky : SKY_STATES[1];
+    const ease = this.initialized && p?.playing !== false ? 1 - Math.exp(-2.5 * dt) : 1;
+    this.initialized = true;
+    this.sea = mixSea(this.sea, sea, ease);
+    this.sky = mixSky(this.sky, sky, ease);
+    this.spectralTime = p ? this.previewTime + 2.2 : time;
+    this.waveTime = this.spectralTime % WAVE_PERIOD_SEC;
+    if (p) this.previewHour = p.hour ?? (this.previewHour + (p.playing ? dt * 0.2 : 0)) % 24;
+    this.hour = p ? this.previewHour : room ? env.day * 24 : MENU_HOUR;
+    const angle = (this.hour - 6) * Math.PI / 12;
+    const across = Math.cos(angle);
+    const overhead = Math.sin(angle);
+    this.sunDirection.set(0.78 * across - 0.42 * overhead, 0.84 * overhead,
+      -0.62 * across - 0.53 * overhead).normalize();
+    this.moonDirection.copy(this.sunDirection).negate();
+    this.daylight = smoothStep(-0.16, 0.22, this.sunDirection.y);
+    const twilight = (1 - smoothStep(0.02, 0.45, Math.abs(this.sunDirection.y))) * this.daylight;
+    const storm = this.sky.storm;
+    const cover = this.sky.cloudCover;
+    this.weatherTime = this.spectralTime;
+    const windAngle = 0.44 + (room ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
+    this.cloudWind.set(Math.cos(windAngle) * 1.55, Math.sin(windAngle) * 1.55);
+    const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
+    const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);
+    const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
+      ? autoRain
+      : THREE.MathUtils.clamp(p.precipitation, 0, 1);
+    this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain, ease);
+    this.horizonColor.copy(NIGHT_HORIZON).lerp(DAY_HORIZON, this.daylight)
+      .lerp(SUNSET_HORIZON, twilight * 0.76)
+      .lerp(STORM_HORIZON, storm * (0.10 + this.daylight * 0.85));
+    this.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, this.daylight);
+    const overcast = smoothStep(0.3, 0.94, Math.max(storm, cover * 0.74));
+    this.sunColor.copy(MOON_TINT).lerp(SUN_DAY, this.daylight)
+      .lerp(SUN_LOW, twilight * 0.85).lerp(CLOUD_LIGHT, overcast * this.daylight * 0.82);
+    this.fillColor.copy(FILL_NIGHT).lerp(FILL_DAY, this.daylight)
+      .lerp(FILL_OVERCAST, overcast * this.daylight);
+    if (this.sunDirection.y > 0) this.lightDirection.copy(this.sunDirection);
+    else this.lightDirection.copy(this.moonDirection);
+    this.lightDirection.y = Math.max(0.12, this.lightDirection.y);
+    this.lightDirection.normalize();
+    const horizonFade = smoothStep(0, 0.20, Math.abs(this.sunDirection.y));
+    // Direct contrast recedes behind cloud while the sky itself becomes the broad fill.
+    this.keyIntensity = (0.13 + 1.96 * this.daylight) * (1 - overcast * 0.79) * horizonFade;
+    this.reflectionStrength = (0.44 + this.daylight * 0.56) * (1 - overcast * 0.89) * horizonFade;
+    this.fillIntensity = 0.15 + 0.19 * this.daylight + 0.10 * overcast * this.daylight;
+    this.hemiIntensity = 0.39 + (0.76 + 0.17 * overcast) * this.daylight;
+    this.shadowRadius = 0.9 + overcast * 2.6;
+    this.shadowStrength = horizonFade * (0.15 + this.daylight * 0.85)
+      * smoothStep(0.02, 0.27, cover) * (1 - smoothStep(0.68, 0.99, cover)) * 0.48;
+    this.fogDensity = 0.0043 + 0.0098 * storm + 0.0032 * this.precipitation
+      + 0.001 * (1 - this.daylight);
+  }
+}

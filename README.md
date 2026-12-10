@@ -45,6 +45,8 @@ pnpm typecheck
 pnpm build
 ```
 
+本地调试运行 `pnpm dev`，打开 [localhost:5173](http://localhost:5173/)。首次打开时会自动进入「本地海员」账号，可直接创建世界并开房。有效的已有账号会优先恢复。仅调试默认账号时可省略 `DATABASE_URL`，正式环境仍通过注册或登录进入。
+
 ## 文档导航
 
 - [工程规约与 AI 协作守则](./AGENTS.md)

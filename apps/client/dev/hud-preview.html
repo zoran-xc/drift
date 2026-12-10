@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Drift HUD 预览</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1013; }
+  /* 仅预览：模拟海面，真实游戏由 3D 视口提供 */
+  .scene { position: fixed; inset: 0; background:
+    radial-gradient(ellipse 60% 18% at 50% 52%, rgb(255 222 170 / .6), transparent 70%),
+    linear-gradient(to bottom, #7b98a3 0%, #d6c39d 46%, #3a6a72 47%, #1d434b 70%, #0f262c 100%); }
+  .raft { position: fixed; left: 50%; top: 64%; width: 420px; height: 80px; transform: translateX(-50%) perspective(400px) rotateX(55deg);
+    background: repeating-linear-gradient(90deg, #7a5532 0 58px, #4f341e 58px 61px); box-shadow: 0 30px 40px rgb(0 0 0 / .45); }
+</style>
+</head>
+<body>
+<div class="scene"></div><div class="raft"></div>
+<div id="root"></div>
+<script type="module" src="./hud-preview.tsx"></script>
+</body>
+</html>

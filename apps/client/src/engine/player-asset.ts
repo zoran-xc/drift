@@ -1,0 +1,439 @@
+import * as THREE from 'three';
+import type { AvatarDNA, AvatarGender } from '@drift/shared';
+import {
+  FEMALE_ANATOMY,
+  MALE_ANATOMY,
+  type GenderAnatomySpec,
+} from './humanoid-anatomy.js';
+import {
+  buildAnatomicalSkinnedGeometry,
+  RIG_METRICS,
+} from './humanoid-mesh-builder.js';
+import {
+  getPlayerAnimDebug,
+  updatePlayerIdleAnimation,
+  updatePlayerLocomotionAnimation,
+  type AnimDebugSnapshot,
+  type PlayerAnimRig,
+  type PlayerLocomotionParams,
+  type PreviewActionId,
+  type TerrainTestMode,
+} from './player-animation.js';
+import {
+  buildStylizedBackpack,
+  buildStylizedStrawHat,
+  createHeldItemVisual,
+  type GearResources,
+  type HeldItemVisual,
+} from './player-gear.js';
+
+export {
+  createHeldItemVisual,
+  getPlayerAnimDebug,
+  updatePlayerIdleAnimation,
+  updatePlayerLocomotionAnimation,
+  type AnimDebugSnapshot,
+  type HeldItemVisual,
+  type PlayerLocomotionParams,
+  type PreviewActionId,
+  type TerrainTestMode,
+};
+
+export interface StylizedPlayerOptions {
+  username?: string;
+  isHost?: boolean;
+  gender?: AvatarGender;
+  accentColor?: string;
+  showHat?: boolean;
+  showBackpack?: boolean;
+  heldItemId?: string | null;
+  avatarDna?: AvatarDNA;
+}
+
+interface HeldItemSlotState {
+  itemId: string | null;
+  dispose: (() => void) | null;
+}
+
+interface AvatarRigRefs {
+  skinMat: THREE.MeshStandardMaterial;
+  maleMesh: THREE.SkinnedMesh;
+  femaleMesh: THREE.SkinnedMesh;
+  spineBone: THREE.Bone;
+  headPivot: THREE.Group;
+  leftArmPivot: THREE.Group;
+  rightArmPivot: THREE.Group;
+  leftForearmPivot: THREE.Group;
+  rightForearmPivot: THREE.Group;
+  leftLegPivot: THREE.Group;
+  rightLegPivot: THREE.Group;
+  handSocket: THREE.Group;
+  hatMount: THREE.Group;
+  gender: AvatarGender;
+}
+
+const PLAYER_RES_MAP = new WeakMap<THREE.Object3D, GearResources>();
+const PLAYER_REFS_MAP = new WeakMap<THREE.Object3D, AvatarRigRefs>();
+
+/** 将全部关节枢轴对齐到指定性别的标准 Bind-Pose 解剖学坐标 */
+function syncPivotsToAnatomy(refs: AvatarRigRefs, spec: GenderAnatomySpec, shoulderScale = 1): void {
+  refs.headPivot.position.set(0, spec.headPivotY, 0);
+  refs.leftArmPivot.position.set(spec.shoulderX * shoulderScale, spec.shoulderY, 0);
+  refs.rightArmPivot.position.set(-spec.shoulderX * shoulderScale, spec.shoulderY, 0);
+  refs.leftForearmPivot.position.set(0, -spec.upperArmLen, 0);
+  refs.rightForearmPivot.position.set(0, -spec.upperArmLen, 0);
+  refs.leftLegPivot.position.set(spec.hipX, 0, 0);
+  refs.rightLegPivot.position.set(-spec.hipX, 0, 0);
+  refs.handSocket.position.set(0, -spec.forearmLen - 0.065, 0.045);
+
+  // spineBone 为 bodyPivot 的独立叶节点：仅微调胸廓宽度，绝不拉伸手臂或头部
+  refs.spineBone.scale.set(1 + (shoulderScale - 1) * 0.55, 1, 1);
+}
+
+/**
+ * 构建写实 FPS 比例、单 Draw-Call 连续蒙皮（THREE.SkinnedMesh）基础角色：
+ * - 100% 自主参数化放样 + 自动跨关节平滑骨骼权重，杜绝关节球断层与衣物穿模
+ * - 男性：写实精悍战术体格 + 白色运动平角裤
+ * - 女性：写实矫健运动体格 + 白色贴身小背心与白色三角裤
+ * - 严格保持现有 PlayerAnimRig 枢轴契约，player-animation.ts 与 foot-ik.ts 零修改直连
+ */
+export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): THREE.Group {
+  const {
+    isHost = true,
+    gender = options.avatarDna?.gender ?? 'male',
+    showHat = false,
+    showBackpack = false,
+    heldItemId = null,
+    avatarDna,
+  } = options;
+
+  const root = new THREE.Group();
+  root.name = options.username ? `player-${options.username}` : 'stylized-player';
+
+  const res: GearResources = { geometries: [], materials: [] };
+  const makeMat = (params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial(params);
+    res.materials.push(mat);
+    return mat;
+  };
+
+  // 4 组写实低反光工作室素体材质（槽位 0=皮肤, 1=纯白内衣, 2=腰头/包边, 3=运动足袜）
+  const skinMat = makeMat({
+    color: isHost ? 0xeec6aa : 0xe5baa0,
+    roughness: 0.68,
+    metalness: 0.02,
+  });
+  const underwearMat = makeMat({
+    color: 0xf7f8fa,
+    roughness: 0.80,
+    metalness: 0.01,
+  });
+  const trimMat = makeMat({
+    color: 0xd9e0e8,
+    roughness: 0.84,
+    metalness: 0.01,
+  });
+  const footMat = makeMat({
+    color: 0xe6eaf0,
+    roughness: 0.85,
+    metalness: 0.02,
+  });
+  const bodyMaterials = [skinMat, underwearMat, trimMat, footMat];
+
+  // 1. 构建完全兼容 PlayerAnimRig 的关节枢轴树（动画系统直接驱动这组 Group）
+  const posePivot = new THREE.Group();
+  posePivot.position.y = RIG_METRICS.BASE_POSE_Y;
+  root.add(posePivot);
+
+  const bodyPivot = new THREE.Group();
+  posePivot.add(bodyPivot);
+
+  const headPivot = new THREE.Group();
+  bodyPivot.add(headPivot);
+
+  const leftArmPivot = new THREE.Group();
+  bodyPivot.add(leftArmPivot);
+  const leftForearmPivot = new THREE.Group();
+  leftArmPivot.add(leftForearmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  bodyPivot.add(rightArmPivot);
+  const rightForearmPivot = new THREE.Group();
+  rightArmPivot.add(rightForearmPivot);
+
+  const handSocket = new THREE.Group();
+  rightForearmPivot.add(handSocket);
+
+  const leftLegPivot = new THREE.Group();
+  posePivot.add(leftLegPivot);
+  const leftKneePivot = new THREE.Group();
+  leftKneePivot.position.set(0, -RIG_METRICS.UPPER_LEG_LEN, 0);
+  leftLegPivot.add(leftKneePivot);
+  const leftAnklePivot = new THREE.Group();
+  leftAnklePivot.position.set(0, -RIG_METRICS.LOWER_LEG_LEN + RIG_METRICS.ANKLE_HEIGHT, 0);
+  leftKneePivot.add(leftAnklePivot);
+
+  const rightLegPivot = new THREE.Group();
+  posePivot.add(rightLegPivot);
+  const rightKneePivot = new THREE.Group();
+  rightKneePivot.position.set(0, -RIG_METRICS.UPPER_LEG_LEN, 0);
+  rightLegPivot.add(rightKneePivot);
+  const rightAnklePivot = new THREE.Group();
+  rightAnklePivot.position.set(0, -RIG_METRICS.LOWER_LEG_LEN + RIG_METRICS.ANKLE_HEIGHT, 0);
+  rightKneePivot.add(rightAnklePivot);
+
+  // 2. 在每个关节枢轴下挂载零偏移 THREE.Bone，顺序严格匹配 BONE_IDX (0..12)
+  const attachBone = (parent: THREE.Object3D, name: string): THREE.Bone => {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    parent.add(bone);
+    return bone;
+  };
+
+  const pelvisBone = attachBone(posePivot, 'pelvis');
+  const spineBone = attachBone(bodyPivot, 'spine');
+  const headBone = attachBone(headPivot, 'head');
+  const lUpperArmBone = attachBone(leftArmPivot, 'l_upper_arm');
+  const lForearmBone = attachBone(leftForearmPivot, 'l_forearm');
+  const rUpperArmBone = attachBone(rightArmPivot, 'r_upper_arm');
+  const rForearmBone = attachBone(rightForearmPivot, 'r_forearm');
+  const lThighBone = attachBone(leftLegPivot, 'l_thigh');
+  const lShinBone = attachBone(leftKneePivot, 'l_shin');
+  const lFootBone = attachBone(leftAnklePivot, 'l_foot');
+  const rThighBone = attachBone(rightLegPivot, 'r_thigh');
+  const rShinBone = attachBone(rightKneePivot, 'r_shin');
+  const rFootBone = attachBone(rightAnklePivot, 'r_foot');
+
+  const bones: THREE.Bone[] = [
+    pelvisBone,
+    spineBone,
+    headBone,
+    lUpperArmBone,
+    lForearmBone,
+    rUpperArmBone,
+    rForearmBone,
+    lThighBone,
+    lShinBone,
+    lFootBone,
+    rThighBone,
+    rShinBone,
+    rFootBone,
+  ];
+
+  // 3. 可选装备挂点（默认隐藏，未来扩展战术装备/背包/头盔直接挂载即可）
+  const backpackMount = new THREE.Group();
+  backpackMount.position.set(0, 0.31, -0.125);
+  backpackMount.scale.setScalar(0.76);
+  backpackMount.add(buildStylizedBackpack(res));
+  backpackMount.visible = showBackpack;
+  bodyPivot.add(backpackMount);
+
+  const hatMount = new THREE.Group();
+  hatMount.position.set(0, 0.215, -0.008);
+  hatMount.rotation.x = -0.06;
+  hatMount.scale.setScalar(0.70);
+  hatMount.add(buildStylizedStrawHat(res));
+  hatMount.visible = showHat;
+  headPivot.add(hatMount);
+
+  // 4. 构建男女双套连续蒙皮网格，各自在对应性别的精确 Bind-Pose 下绑定独立 Skeleton
+  const maleGeom = buildAnatomicalSkinnedGeometry(MALE_ANATOMY);
+  const femaleGeom = buildAnatomicalSkinnedGeometry(FEMALE_ANATOMY);
+  res.geometries.push(maleGeom, femaleGeom);
+
+  const maleMesh = new THREE.SkinnedMesh(maleGeom, bodyMaterials);
+  maleMesh.name = 'male-skinned-body';
+  maleMesh.castShadow = true;
+  maleMesh.receiveShadow = true;
+  maleMesh.frustumCulled = false;
+  root.add(maleMesh);
+
+  const femaleMesh = new THREE.SkinnedMesh(femaleGeom, bodyMaterials);
+  femaleMesh.name = 'female-skinned-body';
+  femaleMesh.castShadow = true;
+  femaleMesh.receiveShadow = true;
+  femaleMesh.frustumCulled = false;
+  root.add(femaleMesh);
+
+  const refs: AvatarRigRefs = {
+    skinMat,
+    maleMesh,
+    femaleMesh,
+    spineBone,
+    headPivot,
+    leftArmPivot,
+    rightArmPivot,
+    leftForearmPivot,
+    rightForearmPivot,
+    leftLegPivot,
+    rightLegPivot,
+    handSocket,
+    hatMount,
+    gender,
+  };
+
+  // 分别在男/女精确 Bind-Pose 下计算各自的 boneInverses，实现 0ms 无缝切换性别且零位移漂移
+  syncPivotsToAnatomy(refs, MALE_ANATOMY, 1);
+  root.updateMatrixWorld(true);
+  maleMesh.bind(new THREE.Skeleton(bones), root.matrixWorld);
+
+  syncPivotsToAnatomy(refs, FEMALE_ANATOMY, 1);
+  root.updateMatrixWorld(true);
+  femaleMesh.bind(new THREE.Skeleton(bones), root.matrixWorld);
+
+  const animRig: PlayerAnimRig = {
+    posePivot,
+    bodyPivot,
+    headPivot,
+    leftArmPivot,
+    rightArmPivot,
+    leftForearmPivot,
+    rightForearmPivot,
+    leftLegPivot,
+    rightLegPivot,
+    leftKneePivot,
+    rightKneePivot,
+    leftAnklePivot,
+    rightAnklePivot,
+    hatMount,
+    backpackMount,
+    handSocket,
+    basePoseY: RIG_METRICS.BASE_POSE_Y,
+    upperLegLen: RIG_METRICS.UPPER_LEG_LEN,
+    lowerLegLen: RIG_METRICS.LOWER_LEG_LEN,
+    gender,
+  };
+
+  root.userData['playerRig'] = animRig;
+  root.userData['heldItemState'] = { itemId: null, dispose: null } satisfies HeldItemSlotState;
+  PLAYER_RES_MAP.set(root, res);
+  PLAYER_REFS_MAP.set(root, refs);
+
+  applyGenderGeometry(root, gender, 1);
+  if (avatarDna) {
+    applyAvatarDNA(root, avatarDna);
+  }
+  if (heldItemId) {
+    setPlayerHeldItem(root, heldItemId);
+  }
+
+  return root;
+}
+
+function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderScale = 1): void {
+  const refs = PLAYER_REFS_MAP.get(mesh);
+  const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
+  if (!refs || !rig) return;
+
+  const isFemale = gender === 'female';
+  refs.gender = gender;
+  rig.gender = gender;
+
+  refs.maleMesh.visible = !isFemale;
+  refs.femaleMesh.visible = isFemale;
+
+  syncPivotsToAnatomy(refs, isFemale ? FEMALE_ANATOMY : MALE_ANATOMY, shoulderScale);
+}
+
+/**
+ * 实时应用 AvatarDNA（男女连续蒙皮切换、肤色、肩宽与身高比例），0ms 无重建。
+ */
+export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
+  const refs = PLAYER_REFS_MAP.get(mesh);
+  const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
+  if (!refs || !rig) return;
+
+  applyGenderGeometry(mesh, dna.gender, dna.proportions.shoulderWidth);
+  refs.skinMat.color.set(dna.face.skinTone);
+  refs.hatMount.visible = dna.hair.hat !== 'none';
+
+  mesh.scale.setScalar(dna.proportions.heightScale);
+  rig.headPivot.scale.setScalar(dna.proportions.headScale);
+}
+
+export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): void {
+  const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
+  const state = mesh.userData['heldItemState'] as HeldItemSlotState | undefined;
+  if (!rig || !state || state.itemId === itemId) return;
+
+  if (state.dispose) {
+    rig.handSocket.clear();
+    state.dispose();
+    state.dispose = null;
+  }
+  state.itemId = itemId;
+
+  if (itemId) {
+    const visual = createHeldItemVisual(itemId, true);
+    rig.handSocket.add(visual.group);
+    state.dispose = visual.dispose;
+  }
+}
+
+export function setPlayerHatVisible(mesh: THREE.Group, visible: boolean): void {
+  const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
+  if (rig) rig.hatMount.visible = visible;
+}
+
+export function setPlayerBackpackVisible(mesh: THREE.Group, visible: boolean): void {
+  const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
+  if (rig) rig.backpackMount.visible = visible;
+}
+
+export function createNameplateSprite(username: string, isHost: boolean): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#2e1b0c';
+    ctx.fillRect(14, 10, 228, 44);
+    ctx.fillStyle = '#ebd9b7';
+    ctx.fillRect(18, 14, 220, 36);
+    ctx.strokeStyle = '#6d4524';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(19, 15, 218, 34);
+
+    ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isHost ? '#8a4a16' : '#2f1b0d';
+    const label = isHost ? `★ ${username}` : username;
+    ctx.fillText(label.slice(0, 14), 128, 33);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.28, 0.32, 1);
+  sprite.position.set(0, 1.98, 0);
+  sprite.name = 'player-nameplate';
+  return sprite;
+}
+
+export function disposePlayerMesh(mesh: THREE.Group): void {
+  const held = mesh.userData['heldItemState'] as HeldItemSlotState | undefined;
+  if (held?.dispose) {
+    held.dispose();
+    held.dispose = null;
+  }
+
+  const res = PLAYER_RES_MAP.get(mesh);
+  if (res) {
+    for (const g of res.geometries) g.dispose();
+    for (const m of res.materials) m.dispose();
+    PLAYER_RES_MAP.delete(mesh);
+  }
+  PLAYER_REFS_MAP.delete(mesh);
+
+  mesh.traverse((child) => {
+    if (child instanceof THREE.Sprite) {
+      child.material.map?.dispose();
+      child.material.dispose();
+    }
+  });
+}

@@ -1,0 +1,357 @@
+/**
+ * 浮木 · Drift — 零 Three.js 依赖的 16x16 / 8x8 Minecraft 像素图集生成器
+ * 同时服务于 2D UI 物品图标（快捷栏/背包）与 3D Three.js 像素纹理包，保证 100% 像素级同源。
+ */
+
+function createPixelCanvas(width: number, height: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('无法创建 2D Canvas 上下文');
+  }
+  ctx.imageSmoothingEnabled = false;
+  return { canvas, ctx };
+}
+
+function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, w = 1, h = 1): void {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+
+function hash2(x: number, y: number, seed: number): number {
+  let h = (seed ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+export function drawRaftPlankCanvas(seed = 11): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  const palette = ['#b7844d', '#c59259', '#aa7742', '#cc9c64', '#9c6a38'];
+
+  for (let y = 0; y < 16; y++) {
+    const isSeam = y === 0 || y === 4 || y === 8 || y === 12;
+    for (let x = 0; x < 16; x++) {
+      if (isSeam) {
+        px(ctx, x, y, '#6e4926');
+        continue;
+      }
+      const n = hash2(Math.floor(x / 2), y, seed);
+      const idx = Math.min(palette.length - 1, Math.floor(n * palette.length));
+      px(ctx, x, y, palette[idx] ?? '#b7844d');
+      if (y === 1 || y === 5 || y === 9 || y === 13) {
+        if (hash2(x, y, seed + 7) > 0.45) {
+          px(ctx, x, y, '#d4a66e');
+        }
+      }
+    }
+  }
+  const splits = [
+    [5, 1, 3],
+    [11, 5, 3],
+    [3, 9, 3],
+    [13, 13, 3],
+  ] as const;
+  for (const [sx, sy, sh] of splits) {
+    px(ctx, sx, sy, '#734d28', 1, sh);
+    px(ctx, (sx + 1) % 16, sy + 1, '#543519', 1, 1);
+    px(ctx, (sx + 15) % 16, sy + 1, '#543519', 1, 1);
+  }
+  return canvas;
+}
+
+export function drawLogBarkCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  const tones = ['#7d5430', '#8c6038', '#6b4626', '#9a6d43'];
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const n = hash2(x, Math.floor(y / 2), 33);
+      px(ctx, x, y, tones[Math.floor(n * tones.length)] ?? '#7d5430');
+    }
+  }
+  px(ctx, 0, 0, '#52341b', 16, 1);
+  px(ctx, 0, 15, '#52341b', 16, 1);
+  return canvas;
+}
+
+export function drawRopeCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const diag = (x + y) % 4;
+      const color =
+        diag === 0 ? '#a88c58' : diag === 1 ? '#d8be89' : diag === 2 ? '#e6cf9f' : '#bfa36d';
+      px(ctx, x, y, color);
+    }
+  }
+  return canvas;
+}
+
+export function drawCrateCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  for (let y = 2; y < 14; y++) {
+    for (let x = 2; x < 14; x++) {
+      const seam = y === 6 || y === 10;
+      const c = seam ? '#6c4724' : hash2(x, y, 71) > 0.5 ? '#b8834b' : '#a8743e';
+      px(ctx, x, y, c);
+    }
+  }
+  for (let i = 2; i < 14; i++) {
+    px(ctx, i, i, '#956231', 1, 1);
+    if (i + 1 < 14) px(ctx, i + 1, i, '#c9975e', 1, 1);
+  }
+  px(ctx, 0, 0, '#5d3b1d', 16, 2);
+  px(ctx, 0, 14, '#5d3b1d', 16, 2);
+  px(ctx, 0, 0, '#5d3b1d', 2, 16);
+  px(ctx, 14, 0, '#5d3b1d', 2, 16);
+  px(ctx, 1, 1, '#8c5c30', 14, 1);
+  px(ctx, 1, 1, '#8c5c30', 1, 14);
+  px(ctx, 1, 1, '#4b5563');
+  px(ctx, 14, 1, '#4b5563');
+  px(ctx, 1, 14, '#4b5563');
+  px(ctx, 14, 14, '#4b5563');
+  return canvas;
+}
+
+export function drawBarrelCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const isBand = y === 3 || y === 4 || y === 11 || y === 12;
+      if (isBand) {
+        px(ctx, x, y, x % 3 === 0 ? '#5c6670' : '#3d454d');
+      } else {
+        const isStave = x % 4 === 0;
+        px(ctx, x, y, isStave ? '#59371c' : hash2(x, y, 91) > 0.5 ? '#8f5d32' : '#7f5029');
+      }
+    }
+  }
+  return canvas;
+}
+
+export function drawPalmLeafCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  const shape = [
+    '..........444...',
+    '........443334..',
+    '.......4332234..',
+    '......43221234..',
+    '.....43211234...',
+    '....43212234....',
+    '...43212334.....',
+    '...4312334......',
+    '..4312344.......',
+    '..42134.........',
+    '.42134..........',
+    '.4124...........',
+    '.414............',
+    '..4.............',
+    '................',
+    '................',
+  ];
+  const map: Record<string, string> = {
+    '1': '#2d6624',
+    '2': '#4a9437',
+    '3': '#69b84a',
+    '4': '#1e4719',
+  };
+  for (let y = 0; y < 16; y++) {
+    const row = shape[y] ?? '';
+    for (let x = 0; x < 16; x++) {
+      const ch = row[x];
+      if (ch && map[ch]) px(ctx, x, y, map[ch]);
+    }
+  }
+  return canvas;
+}
+
+export function drawPlasticCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  const shape = [
+    '......1111......',
+    '......1221......',
+    '.....111111.....',
+    '....13344331....',
+    '....13444331....',
+    '....13455331....',
+    '....13444331....',
+    '....12222221....',
+    '....13455331....',
+    '....13444331....',
+    '....13455331....',
+    '....13344331....',
+    '....13333331....',
+    '.....133331.....',
+    '......1111......',
+    '................',
+  ];
+  const map: Record<string, string> = {
+    '1': '#1d4f73',
+    '2': '#e3f5ff',
+    '3': '#479ad1',
+    '4': '#75c4f0',
+    '5': '#bce8ff',
+  };
+  for (let y = 0; y < 16; y++) {
+    const row = shape[y] ?? '';
+    for (let x = 0; x < 16; x++) {
+      const ch = row[x];
+      if (ch && map[ch]) px(ctx, x, y, map[ch]);
+    }
+  }
+  return canvas;
+}
+
+export function drawPlankItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  px(ctx, 1, 3, '#543519', 14, 5);
+  px(ctx, 2, 4, '#c8945a', 12, 3);
+  px(ctx, 2, 4, '#ddb078', 12, 1);
+  px(ctx, 5, 5, '#8c5d30', 4, 1);
+
+  px(ctx, 2, 9, '#543519', 13, 5);
+  px(ctx, 3, 10, '#b57f47', 11, 3);
+  px(ctx, 3, 10, '#cf9c62', 11, 1);
+  px(ctx, 8, 11, '#7c5027', 3, 1);
+  return canvas;
+}
+
+export function drawFoundationItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  px(ctx, 1, 2, '#4e3117', 14, 12);
+  px(ctx, 2, 3, '#c48f56', 12, 3);
+  px(ctx, 2, 7, '#b47f47', 12, 3);
+  px(ctx, 2, 11, '#9d6a37', 12, 2);
+  px(ctx, 4, 2, '#e2ca95', 2, 12);
+  px(ctx, 10, 2, '#e2ca95', 2, 12);
+  px(ctx, 5, 3, '#b5965e', 1, 10);
+  px(ctx, 11, 3, '#b5965e', 1, 10);
+  return canvas;
+}
+
+export function drawPillarItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  px(ctx, 5, 1, '#432812', 6, 14);
+  px(ctx, 6, 2, '#8b5c33', 4, 12);
+  px(ctx, 6, 2, '#a67244', 1, 12);
+  px(ctx, 6, 4, '#e0c690', 4, 2);
+  px(ctx, 6, 11, '#e0c690', 4, 2);
+  return canvas;
+}
+
+export function drawWandItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  for (let i = 0; i < 9; i++) {
+    px(ctx, 2 + i, 13 - i, '#694120', 2, 2);
+    px(ctx, 2 + i, 13 - i, '#a86e3b', 1, 1);
+  }
+  px(ctx, 10, 2, '#3bc9db', 4, 4);
+  px(ctx, 11, 3, '#c5f6fa', 2, 2);
+  px(ctx, 9, 4, '#e6c37a', 2, 2);
+  return canvas;
+}
+
+export function drawFaceCanvas(isHost: boolean): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(8, 8);
+  const skin = isHost ? '#f0c297' : '#ecc09a';
+  const skinShade = isHost ? '#dfa97c' : '#d9a880';
+  const hair = isHost ? '#59371e' : '#2f2722';
+  const eye = isHost ? '#2b5d87' : '#2a4d3c';
+
+  px(ctx, 0, 0, skin, 8, 8);
+  px(ctx, 0, 0, hair, 8, 2);
+  px(ctx, 0, 2, hair, 1, 2);
+  px(ctx, 7, 2, hair, 1, 2);
+  if (isHost) {
+    px(ctx, 1, 2, hair, 1, 1);
+  } else {
+    px(ctx, 6, 2, hair, 1, 1);
+  }
+  px(ctx, 1, 4, '#ffffff', 1, 1);
+  px(ctx, 2, 4, eye, 1, 1);
+  px(ctx, 5, 4, eye, 1, 1);
+  px(ctx, 6, 4, '#ffffff', 1, 1);
+  px(ctx, 3, 5, skinShade, 2, 1);
+  px(ctx, 3, 6, '#b87654', 2, 1);
+  return canvas;
+}
+
+export function drawTorsoCanvas(isHost: boolean, accentHex?: string): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(8, 12);
+  const base = accentHex ?? (isHost ? '#e6c57a' : '#4a9ec7');
+  const stripe = isHost ? '#f5e6c4' : '#f2f7fb';
+  const vest = isHost ? '#7a4d28' : '#2c5b78';
+
+  px(ctx, 0, 0, base, 8, 12);
+  if (isHost) {
+    px(ctx, 0, 0, vest, 2, 10);
+    px(ctx, 6, 0, vest, 2, 10);
+    px(ctx, 2, 0, stripe, 4, 10);
+    px(ctx, 3, 1, '#c9a66b', 2, 1);
+    px(ctx, 3, 4, '#543519', 1, 1);
+    px(ctx, 3, 7, '#543519', 1, 1);
+  } else {
+    for (let y = 1; y < 10; y += 2) {
+      px(ctx, 0, y, stripe, 8, 1);
+    }
+    px(ctx, 2, 0, vest, 4, 2);
+  }
+  px(ctx, 0, 10, '#4d311a', 8, 2);
+  px(ctx, 3, 10, '#e6c37a', 2, 2);
+  return canvas;
+}
+
+export function drawStrawHatCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(8, 8);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      px(ctx, x, y, (x + y) % 2 === 0 ? '#e8c46a' : '#d4aa4f');
+    }
+  }
+  px(ctx, 0, 6, '#c84b3c', 8, 1);
+  return canvas;
+}
+
+export function drawBackpackCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(8, 8);
+  px(ctx, 0, 0, '#7c5330', 8, 8);
+  px(ctx, 1, 1, '#9c6b3f', 6, 6);
+  px(ctx, 0, 3, '#543519', 8, 1);
+  px(ctx, 2, 2, '#d8b66c', 1, 3);
+  px(ctx, 5, 2, '#d8b66c', 1, 3);
+  return canvas;
+}
+
+const cachedItemDataUrls = new Map<string, string>();
+
+export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
+  switch (itemId) {
+    case 'plank':
+      return drawPlankItemCanvas();
+    case 'plastic':
+      return drawPlasticCanvas();
+    case 'palm_leaf':
+      return drawPalmLeafCanvas();
+    case 'foundation_block':
+      return drawFoundationItemCanvas();
+    case 'crate_block':
+      return drawCrateCanvas();
+    case 'pillar_block':
+      return drawPillarItemCanvas();
+    case 'debug_wand':
+    default:
+      return drawWandItemCanvas();
+  }
+}
+
+export function getItemPixelDataUrl(itemId: string): string {
+  const cached = cachedItemDataUrls.get(itemId);
+  if (cached) return cached;
+  const url = getItemPixelCanvas(itemId).toDataURL('image/png');
+  cachedItemDataUrls.set(itemId, url);
+  return url;
+}

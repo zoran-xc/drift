@@ -1,0 +1,542 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  APP_VERSION,
+  KEY_ACTION_META,
+  PROTOCOL_VERSION,
+  WORLD_SCHEMA_VERSION,
+  formatKeyCode,
+  type GraphicsQuality,
+  type KeyAction,
+  type KeyBindingGroup,
+} from '@drift/shared';
+import { clearClientCachesAndReload, verifyClientVersion } from '../net/version.js';
+import { useAppStore } from '../stores/app-store.js';
+import { useSettingsStore } from '../stores/settings-store.js';
+import { CloseIcon, RefreshIcon } from './icons.js';
+
+type SettingsTab = 'controls' | 'keybindings' | 'graphics' | 'version';
+
+const GROUP_LABELS: Record<KeyBindingGroup, string> = {
+  movement: '移动与游泳',
+  actions: '互动与物品操作',
+  building: '建造与调整',
+  hotbar: '物品栏快捷槽',
+};
+
+const GROUP_ORDER: KeyBindingGroup[] = ['movement', 'actions', 'building', 'hotbar'];
+
+interface SettingsModalProps {
+  onClose: () => void;
+}
+
+export function SettingsModal({ onClose }: SettingsModalProps) {
+  const [tab, setTab] = useState<SettingsTab>('controls');
+  const [listeningAction, setListeningAction] = useState<KeyAction | null>(null);
+  const [checkingVersion, setCheckingVersion] = useState(false);
+
+  const settings = useSettingsStore((s) => s.settings);
+  const updateControls = useSettingsStore((s) => s.updateControls);
+  const updateGraphics = useSettingsStore((s) => s.updateGraphics);
+  const updateAudio = useSettingsStore((s) => s.updateAudio);
+  const setKeyBinding = useSettingsStore((s) => s.setKeyBinding);
+  const resetKeyBindings = useSettingsStore((s) => s.resetKeyBindings);
+  const resetAllSettings = useSettingsStore((s) => s.resetAllSettings);
+
+  const versionReport = useAppStore((s) => s.versionReport);
+  const setVersionReport = useAppStore((s) => s.setVersionReport);
+  const setNotice = useAppStore((s) => s.setNotice);
+
+  // 计算键位冲突集合
+  const duplicatedCodes = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const code of Object.values(settings.keyBindings)) {
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [code, count] of counts.entries()) {
+      if (count > 1) dups.add(code);
+    }
+    return dups;
+  }, [settings.keyBindings]);
+
+  // 监听按键 / 鼠标键录入
+  useEffect(() => {
+    if (!listeningAction) return undefined;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.code === 'Escape') {
+        setListeningAction(null);
+        return;
+      }
+      setKeyBinding(listeningAction, event.code);
+      setListeningAction(null);
+    };
+
+    const handleMouseDown = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.button === 0 || event.button === 1 || event.button === 2) {
+        setKeyBinding(listeningAction, `Mouse${event.button}`);
+        setListeningAction(null);
+      }
+    };
+
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('contextmenu', handleContextMenu, true);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('contextmenu', handleContextMenu, true);
+    };
+  }, [listeningAction, setKeyBinding]);
+
+  async function handleManualVersionCheck(): Promise<void> {
+    setCheckingVersion(true);
+    try {
+      const report = await verifyClientVersion();
+      setVersionReport(report);
+      if (report.check.needsUpdate && report.server) {
+        setNotice(`发现新版本 v${report.server.appVersion}，请点击「立即更新」拉取最新包体`);
+      } else if (report.offline) {
+        setNotice('暂时无法连接版本服务器，稍后可重试');
+      } else {
+        setNotice(`当前已是最新版本 v${APP_VERSION}`);
+      }
+    } finally {
+      setCheckingVersion(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <dialog
+        open
+        className="game-dialog game-dialog--wide"
+        aria-labelledby="settings-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="dialog-header">
+          <div>
+            <h2 id="settings-modal-title" className="dialog-title">
+              游戏设置
+            </h2>
+            <p className="dialog-subtitle">控制手感、自定义键位、画面品质与版本更新</p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="关闭设置"
+            onClick={onClose}
+          >
+            <CloseIcon size={18} />
+          </button>
+        </div>
+
+        <div className="settings-tabs" role="tablist" aria-label="设置分类">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'controls'}
+            className={`settings-tab ${tab === 'controls' ? 'is-active' : ''}`}
+            onClick={() => setTab('controls')}
+          >
+            操作控制
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'keybindings'}
+            className={`settings-tab ${tab === 'keybindings' ? 'is-active' : ''}`}
+            onClick={() => setTab('keybindings')}
+          >
+            键位绑定
+            {duplicatedCodes.size > 0 && <span className="tab-warn-dot" title="存在重复键位" />}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'graphics'}
+            className={`settings-tab ${tab === 'graphics' ? 'is-active' : ''}`}
+            onClick={() => setTab('graphics')}
+          >
+            画面与音频
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'version'}
+            className={`settings-tab ${tab === 'version' ? 'is-active' : ''}`}
+            onClick={() => setTab('version')}
+          >
+            版本与缓存
+          </button>
+        </div>
+
+        <div className="dialog-body settings-body">
+          {tab === 'controls' && (
+            <div className="settings-section">
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>鼠标灵敏度</span>
+                  <small>整体鼠标输入倍率</small>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={3.0}
+                    step={0.05}
+                    value={settings.controls.mouseSensitivity}
+                    onChange={(e) =>
+                      updateControls({ mouseSensitivity: Number(e.target.value) })
+                    }
+                  />
+                  <span className="setting-val">
+                    {settings.controls.mouseSensitivity.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>光标灵敏度</span>
+                  <small>菜单与物品栏拖拽时的指针灵敏度</small>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={3.0}
+                    step={0.05}
+                    value={settings.controls.cursorSensitivity}
+                    onChange={(e) =>
+                      updateControls({ cursorSensitivity: Number(e.target.value) })
+                    }
+                  />
+                  <span className="setting-val">
+                    {settings.controls.cursorSensitivity.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>视角灵敏度</span>
+                  <small>第一人称镜头转向速度</small>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={3.0}
+                    step={0.05}
+                    value={settings.controls.lookSensitivity}
+                    onChange={(e) =>
+                      updateControls({ lookSensitivity: Number(e.target.value) })
+                    }
+                  />
+                  <span className="setting-val">
+                    {settings.controls.lookSensitivity.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="setting-divider" />
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span id="invert-hotbar-scroll-label">反转快捷栏滚轮方向</span>
+                  <small>默认按系统的滚动方向切换快捷槽</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-labelledby="invert-hotbar-scroll-label"
+                  aria-checked={settings.controls.invertHotbarScroll}
+                  className={`toggle-btn ${settings.controls.invertHotbarScroll ? 'is-on' : ''}`}
+                  onClick={() =>
+                    updateControls({ invertHotbarScroll: !settings.controls.invertHotbarScroll })
+                  }
+                >
+                  {settings.controls.invertHotbarScroll ? '开启' : '关闭'}
+                </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>切换跑步</span>
+                  <small>
+                    {settings.controls.toggleSprint
+                      ? '单击一次切换加速奔跑状态'
+                      : '按住加速键保持奔跑（默认）'}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.controls.toggleSprint}
+                  className={`toggle-btn ${settings.controls.toggleSprint ? 'is-on' : ''}`}
+                  onClick={() =>
+                    updateControls({ toggleSprint: !settings.controls.toggleSprint })
+                  }
+                >
+                  {settings.controls.toggleSprint ? '切换模式' : '按住模式'}
+                </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>切换下蹲 / 下潜</span>
+                  <small>
+                    {settings.controls.toggleCrouch
+                      ? '单击切换陆地下蹲或水中下潜'
+                      : '按住下蹲键下蹲或水中下潜（默认）'}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.controls.toggleCrouch}
+                  className={`toggle-btn ${settings.controls.toggleCrouch ? 'is-on' : ''}`}
+                  onClick={() =>
+                    updateControls({ toggleCrouch: !settings.controls.toggleCrouch })
+                  }
+                >
+                  {settings.controls.toggleCrouch ? '切换模式' : '按住模式'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'keybindings' && (
+            <div className="keybind-list">
+              <div className="keybind-toolbar">
+                <span className="keybind-tip">
+                  点击任意按键即可重新绑定（支持键盘与鼠标左/中/右键，按 ESC 取消）
+                </span>
+                <button
+                  type="button"
+                  className="game-btn game-btn--ghost game-btn--sm"
+                  onClick={resetKeyBindings}
+                >
+                  恢复默认键位
+                </button>
+              </div>
+
+              {GROUP_ORDER.map((group) => {
+                const items = KEY_ACTION_META.filter((m) => m.group === group);
+                return (
+                  <div key={group} className="keybind-group">
+                    <h3 className="keybind-group-title">{GROUP_LABELS[group]}</h3>
+                    <div className="keybind-grid">
+                      {items.map((item) => {
+                        const code = settings.keyBindings[item.action];
+                        const isListening = listeningAction === item.action;
+                        const isConflict = duplicatedCodes.has(code);
+                        return (
+                          <div key={item.action} className="keybind-row">
+                            <div className="keybind-label">
+                              <span>{item.label}</span>
+                              {item.hint && <small>{item.hint}</small>}
+                            </div>
+                            <button
+                              type="button"
+                              className={`key-cap ${isListening ? 'is-listening' : ''} ${
+                                isConflict ? 'is-conflict' : ''
+                              }`}
+                              onClick={() =>
+                                setListeningAction(isListening ? null : item.action)
+                              }
+                            >
+                              {isListening ? '请按键...' : formatKeyCode(code)}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'graphics' && (
+            <div className="settings-section">
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>视野角度 (FOV)</span>
+                  <small>调整第一人称广角，减少海上晕动感</small>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={55}
+                    max={110}
+                    step={1}
+                    value={settings.graphics.fov}
+                    onChange={(e) => updateGraphics({ fov: Number(e.target.value) })}
+                  />
+                  <span className="setting-val">{settings.graphics.fov}°</span>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>海洋与画面品质</span>
+                  <small>实时调整海面网格细分度与渲染分辨率</small>
+                </div>
+                <div className="segment-group">
+                  {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className={`segment-btn ${
+                        settings.graphics.quality === q ? 'is-active' : ''
+                      }`}
+                      onClick={() => updateGraphics({ quality: q })}
+                    >
+                      {q === 'low' ? '流畅' : q === 'medium' ? '标准' : '高画质'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>显示帧率 (FPS)</span>
+                  <small>在屏幕右上角显示实时渲染帧率</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.graphics.showFps}
+                  className={`toggle-btn ${settings.graphics.showFps ? 'is-on' : ''}`}
+                  onClick={() =>
+                    updateGraphics({ showFps: !settings.graphics.showFps })
+                  }
+                >
+                  {settings.graphics.showFps ? '开启' : '关闭'}
+                </button>
+              </div>
+
+              <div className="setting-divider" />
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>主音量</span>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.audio.masterVolume}
+                    onChange={(e) =>
+                      updateAudio({ masterVolume: Number(e.target.value) })
+                    }
+                  />
+                  <span className="setting-val">
+                    {Math.round(settings.audio.masterVolume * 100)}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <span>海浪环境音</span>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.audio.oceanVolume}
+                    onChange={(e) =>
+                      updateAudio({ oceanVolume: Number(e.target.value) })
+                    }
+                  />
+                  <span className="setting-val">
+                    {Math.round(settings.audio.oceanVolume * 100)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'version' && (
+            <div className="settings-section">
+              <div className="version-info-grid">
+                <div className="version-kv">
+                  <span>客户端版本</span>
+                  <strong>v{APP_VERSION}</strong>
+                </div>
+                <div className="version-kv">
+                  <span>联机协议版本</span>
+                  <strong>v{PROTOCOL_VERSION}</strong>
+                </div>
+                <div className="version-kv">
+                  <span>世界存档架构</span>
+                  <strong>Schema v{WORLD_SCHEMA_VERSION}</strong>
+                </div>
+                <div className="version-kv">
+                  <span>服务端在线版本</span>
+                  <strong>
+                    {versionReport?.server
+                      ? `v${versionReport.server.appVersion} (协议 v${versionReport.server.protocolVersion})`
+                      : '未检测到'}
+                  </strong>
+                </div>
+              </div>
+
+              <p className="version-hint">
+                发版升级时，客户端必须与服务端版本一致才可联机。重新加载本地存档时会自动执行结构迁移；清理包体缓存不会删除你在浏览器 IndexedDB 中保存的世界存档。
+              </p>
+
+              <div className="version-actions">
+                <button
+                  type="button"
+                  className="game-btn game-btn--primary"
+                  disabled={checkingVersion}
+                  onClick={() => void handleManualVersionCheck()}
+                >
+                  <RefreshIcon size={15} />
+                  {checkingVersion ? '检查中...' : '检查服务器新版本'}
+                </button>
+                <button
+                  type="button"
+                  className="game-btn game-btn--ghost"
+                  onClick={() => void clearClientCachesAndReload()}
+                >
+                  清理包体缓存并重新加载
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="dialog-footer">
+          <button
+            type="button"
+            className="game-btn game-btn--ghost game-btn--sm"
+            onClick={resetAllSettings}
+          >
+            全部恢复默认
+          </button>
+          <button type="button" className="game-btn game-btn--primary" onClick={onClose}>
+            完成
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

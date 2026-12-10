@@ -1,0 +1,94 @@
+import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
+import { RAFT_DECK_TOP_Y } from '@drift/shared';
+
+export class PlayerRoomState extends Schema {
+  userId = '';
+  username = '';
+  isHost = false;
+  joinedAt = 0;
+  x = 0.75;
+  y = RAFT_DECK_TOP_Y;
+  z = 0.75;
+  yaw = 0;
+  pitch = 0;
+  posture = 'stand';
+  moving = false;
+  sprinting = false;
+  selectedHotbar = 0;
+  avatarDnaJson = '';
+}
+
+defineTypes(PlayerRoomState, {
+  userId: 'string',
+  username: 'string',
+  isHost: 'boolean',
+  joinedAt: 'number',
+  x: 'number',
+  y: 'number',
+  z: 'number',
+  yaw: 'number',
+  pitch: 'number',
+  posture: 'string',
+  moving: 'boolean',
+  sprinting: 'boolean',
+  selectedHotbar: 'number',
+  avatarDnaJson: 'string',
+});
+
+export class FlotsamRoomState extends Schema {
+  x = 0;
+  z = 0;
+  vx = 0;
+  vz = 0;
+}
+
+defineTypes(FlotsamRoomState, {
+  x: 'number',
+  z: 'number',
+});
+
+export class WorldDropState extends Schema {
+  id = '';
+  itemId = '';
+  count = 1;
+  x = 0;
+  y = 0;
+  z = 0;
+  vx = 0;
+  vz = 0;
+  onRaft = true;
+  createdAt = 0;
+}
+
+defineTypes(WorldDropState, {
+  id: 'string',
+  itemId: 'string',
+  count: 'number',
+  x: 'number',
+  y: 'number',
+  z: 'number',
+  onRaft: 'boolean',
+  createdAt: 'number',
+});
+
+export class WorldRoomState extends Schema {
+  roomCode = '';
+  worldId = '';
+  worldName = '';
+  worldSeed = 0;
+  hostUserId = '';
+  players = new MapSchema<PlayerRoomState>();
+  drops = new MapSchema<WorldDropState>();
+  flotsam = new ArraySchema<FlotsamRoomState>();
+}
+
+defineTypes(WorldRoomState, {
+  roomCode: 'string',
+  worldId: 'string',
+  worldName: 'string',
+  worldSeed: 'number',
+  hostUserId: 'string',
+  players: { map: PlayerRoomState },
+  drops: { map: WorldDropState },
+  flotsam: [FlotsamRoomState],
+});

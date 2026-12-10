@@ -1,28 +1,26 @@
-# 浮木 (Drift) 服务端单容器构建模板
-FROM node:20-slim AS base
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+# 浮木 (Drift) 服务端生产镜像（消费已构建的 dist 产物，轻量适配 2C2G 主机）
+ARG NODE_IMAGE=node:20-alpine
+FROM ${NODE_IMAGE} AS base
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN npm config set registry ${NPM_REGISTRY} \
+  && npm install -g pnpm@9.15.0 \
+  && pnpm config set registry ${NPM_REGISTRY}
+
 WORKDIR /app
 
-# 1. 依赖安装
-FROM base AS deps
-COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/server/package.json ./apps/server/
-RUN pnpm install --filter @drift/shared --filter @drift/server --frozen-lockfile || pnpm install --filter @drift/shared --filter @drift/server
 
-# 2. 编译构建
-FROM deps AS builder
-COPY packages/shared ./packages/shared
-COPY apps/server ./apps/server
-RUN pnpm --filter @drift/shared build && pnpm --filter @drift/server build
+RUN pnpm install --filter @drift/shared --filter @drift/server --prod --frozen-lockfile
 
-# 3. 运行时镜像
-FROM base AS runner
+COPY packages/shared/dist ./packages/shared/dist
+COPY apps/server/dist ./apps/server/dist
+
 ENV NODE_ENV=production
-WORKDIR /app
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages/shared ./packages/shared
-COPY --from=builder /app/apps/server ./apps/server
-
 EXPOSE 2567
+
 CMD ["node", "apps/server/dist/index.js"]

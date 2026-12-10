@@ -15,7 +15,8 @@
     "typecheck": "pnpm -r typecheck",
     "clean": "pnpm -r clean",
     "release": "bash deploy/release.sh",
-    "deploy": "bash deploy/deploy.sh"
+    "deploy": "bash deploy/deploy.sh",
+    "ship": "bash deploy/deploy.sh"
   },
   "devDependencies": {
     "typescript": "^5.7.2"

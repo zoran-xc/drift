@@ -1,0 +1,128 @@
+import { GAME_CONFIG, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
+import type { PlayerRoomState } from '../rooms/world-state.js';
+
+const MIN_PITCH = -1.52;
+const MAX_PITCH = 1.52;
+const MIN_HORIZ_COORD = -4000;
+const MAX_HORIZ_COORD = 4000;
+const MIN_Y_COORD = -30;
+const MAX_Y_COORD = 80;
+const STEP_GRACE_METERS = 2.5;
+
+const VALID_POSTURES: ReadonlySet<string> = new Set<PlayerPosture>([
+  'stand',
+  'crouch',
+  'jump',
+  'swim',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidPosture(value: unknown): value is PlayerPosture {
+  return typeof value === 'string' && VALID_POSTURES.has(value);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * 严格解析并校验客户端上行的玩家位姿同步消息。
+ */
+export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+
+  const { x, y, z, yaw, pitch, posture, moving, sprinting, seq } = raw;
+
+  if (
+    !isFiniteNumber(x) ||
+    !isFiniteNumber(y) ||
+    !isFiniteNumber(z) ||
+    !isFiniteNumber(yaw) ||
+    !isFiniteNumber(pitch) ||
+    !isFiniteNumber(seq) ||
+    typeof moving !== 'boolean' ||
+    typeof sprinting !== 'boolean' ||
+    !isValidPosture(posture)
+  ) {
+    return null;
+  }
+
+  return {
+    x,
+    y,
+    z,
+    yaw,
+    pitch,
+    posture,
+    moving,
+    sprinting,
+    seq,
+  };
+}
+
+/**
+ * 在服务端校验玩家位移与视角，并写入同步状态。
+ * 超过允许步长时按比例向目标方向步进，防瞬移同时不硬卡死。
+ */
+export function applyValidatedMovement(
+  player: PlayerRoomState,
+  payload: PlayerMovePayload,
+  dtSec: number,
+  construct: ConstructData | undefined,
+): boolean {
+  if (
+    !isFiniteNumber(payload.x) ||
+    !isFiniteNumber(payload.y) ||
+    !isFiniteNumber(payload.z) ||
+    !isFiniteNumber(payload.yaw) ||
+    !isFiniteNumber(payload.pitch)
+  ) {
+    return false;
+  }
+
+  const targetX = clamp(payload.x, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+  const targetY = clamp(payload.y, MIN_Y_COORD, MAX_Y_COORD);
+  const targetZ = clamp(payload.z, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+  const clampedPitch = clamp(payload.pitch, MIN_PITCH, MAX_PITCH);
+
+  const safeDt = isFiniteNumber(dtSec) ? clamp(dtSec, 0.05, 0.5) : 0.05;
+  const maxStep = GAME_CONFIG.MAX_SPEED_TOLERANCE * safeDt + STEP_GRACE_METERS;
+
+  const dx = targetX - player.x;
+  const dy = targetY - player.y;
+  const dz = targetZ - player.z;
+  const horizDist = Math.hypot(dx, dz);
+  const dist3d = Math.hypot(dx, dy, dz);
+
+  let nextX = targetX;
+  let nextY = targetY;
+  let nextZ = targetZ;
+
+  if ((horizDist > maxStep || dist3d > maxStep) && dist3d > 0) {
+    const scale = maxStep / dist3d;
+    nextX = clamp(player.x + dx * scale, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+    nextY = clamp(player.y + dy * scale, MIN_Y_COORD, MAX_Y_COORD);
+    nextZ = clamp(player.z + dz * scale, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+  }
+
+  const next = resolveRaftMovement(construct, player, { x: nextX, y: nextY, z: nextZ });
+  player.x = next.x;
+  player.y = next.y;
+  player.z = next.z;
+  player.yaw = payload.yaw;
+  player.pitch = clampedPitch;
+  player.posture = payload.posture;
+  player.moving = payload.moving;
+  player.sprinting = payload.sprinting;
+
+  return true;
+}

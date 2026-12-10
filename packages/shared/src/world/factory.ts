@@ -1,0 +1,108 @@
+import { GAME_CONFIG } from '../config/game-config.js';
+import type { ConstructData, PlayerSaveData, WorldSnapshot } from '../types/world.js';
+
+export const WORLD_SCHEMA_VERSION = 1 as const;
+
+export function generateWorldId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `w_${Date.now().toString(36)}_${rand}`;
+}
+
+export function generateWorldSeed(): number {
+  return Math.floor(Math.random() * 2_000_000_000) + 1;
+}
+
+/**
+ * 创建初始 2x2 浮木核心骨架
+ */
+export function createStarterShipConstruct(): ConstructData {
+  return {
+    id: 'ship_starter',
+    kind: 'ship',
+    name: '初始浮木',
+    origin: { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 },
+    yaw: 0,
+    radius: GAME_CONFIG.DEFAULT_SHIP_RADIUS,
+    blocks: {
+      '0,0,0': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+      '1,0,0': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+      '0,0,1': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+      '1,0,1': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+    },
+  };
+}
+
+export function createInitialPlayerSave(userId: string, username: string): PlayerSaveData {
+  const inventory: (PlayerSaveData['inventory'][number])[] = Array.from(
+    { length: GAME_CONFIG.INVENTORY_SIZE },
+    () => null,
+  );
+  // 初始占位测试物资，便于立即验证快捷栏、拖拽堆叠、丢弃与拾取闭环
+  inventory[0] = { itemId: 'plank', count: 6 };
+  inventory[1] = { itemId: 'plastic', count: 4 };
+  inventory[2] = { itemId: 'palm_leaf', count: 4 };
+  inventory[3] = { itemId: 'foundation_block', count: 2 };
+
+  return {
+    userId,
+    username,
+    position: { x: 0.75, y: 0.11, z: 0.75 },
+    yaw: 0,
+    pitch: 0,
+    mode: 'survival',
+    hp: 100,
+    selectedHotbar: 0,
+    inventory,
+  };
+}
+
+export function createInitialWorldSnapshot(params: {
+  name: string;
+  worldSeed?: number;
+  mode?: 'standard' | 'chill';
+}): WorldSnapshot {
+  const now = Date.now();
+  const trimmedName = params.name.trim() || '未命名海域';
+  return {
+    schemaVersion: WORLD_SCHEMA_VERSION,
+    worldId: generateWorldId(),
+    name: trimmedName,
+    worldSeed: params.worldSeed ?? generateWorldSeed(),
+    mode: params.mode ?? 'standard',
+    createdAt: now,
+    updatedAt: now,
+    dayTime: 0.25,
+    constructs: [createStarterShipConstruct()],
+    players: {},
+    worldFlags: {},
+  };
+}
+
+/**
+ * 校验并迁移世界存档（V1 仅校验基础结构，后续版本在此追加无损迁移）
+ */
+export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('无效的世界存档格式');
+  }
+  const data = raw as Partial<WorldSnapshot>;
+  if (data.schemaVersion !== WORLD_SCHEMA_VERSION) {
+    throw new Error(`不支持的存档版本: ${String(data.schemaVersion)}`);
+  }
+  if (typeof data.worldId !== 'string' || typeof data.name !== 'string' || typeof data.worldSeed !== 'number') {
+    throw new Error('世界存档缺少关键字段 (worldId / name / worldSeed)');
+  }
+  return {
+    schemaVersion: WORLD_SCHEMA_VERSION,
+    worldId: data.worldId,
+    name: data.name,
+    worldSeed: data.worldSeed,
+    mode: data.mode === 'chill' ? 'chill' : 'standard',
+    createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+    updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+    dayTime: typeof data.dayTime === 'number' ? data.dayTime : 0.25,
+    constructs: Array.isArray(data.constructs) ? data.constructs : [createStarterShipConstruct()],
+    players: data.players && typeof data.players === 'object' ? data.players : {},
+    worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},
+  };
+}

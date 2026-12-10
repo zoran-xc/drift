@@ -1,0 +1,454 @@
+import { randomUUID } from 'node:crypto';
+import { Room, ServerError, type Client } from '@colyseus/core';
+import {
+  APP_VERSION,
+  ClientMessage,
+  DEFAULT_AVATAR_DNA,
+  FLOTSAM_SEEDS,
+  GAME_CONFIG,
+  PROTOCOL_VERSION,
+  ServerMessage,
+  createInitialPlayerSave,
+  getRaftSpawnPoint,
+  getSurfaceCurrent,
+  migrateWorldSnapshot,
+  sanitizeAvatarDNA,
+  type ChatBroadcastPayload,
+  type InventorySyncPayload,
+  type RoomMetaPayload,
+  type SnapshotSyncPayload,
+  type WorldSnapshot,
+} from '@drift/shared';
+import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
+import { recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
+import { normalizeInventory } from '../systems/inventory-system.js';
+import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
+import {
+  allocateRoomCode,
+  registerRoom,
+  unregisterRoom,
+  updateRoomPlayerCount,
+} from './room-directory.js';
+import {
+  assertCompatibleClient,
+  isRecord,
+  validateInitialRaftBounds,
+} from './room-validation.js';
+import {
+  processDebugGiveItem,
+  processInventoryDrop,
+  processInventoryMove,
+  processPickupDrop,
+  type RoomInventoryContext,
+} from './world-room-inventory.js';
+import { FlotsamRoomState, PlayerRoomState, WorldRoomState } from './world-state.js';
+
+const MAX_CHAT_LENGTH = 200;
+
+export class WorldRoom extends Room<WorldRoomState> {
+  private snapshot!: WorldSnapshot;
+  private creatorUserId = '';
+  private readonly sessionToUser = new Map<string, AuthTokenPayload>();
+  private readonly userToClient = new Map<string, Client>();
+  private readonly lastMoveAt = new Map<string, number>();
+
+  override onAuth(_client: Client, options: unknown): AuthTokenPayload {
+    assertCompatibleClient(options);
+
+    if (!isRecord(options) || typeof options.token !== 'string') {
+      throw new ServerError(401, '缺少认证令牌');
+    }
+
+    const auth = verifyAuthToken(options.token);
+    if (!auth) {
+      throw new ServerError(401, '认证令牌无效或已过期');
+    }
+
+    if (options.action === 'join') {
+      if (
+        typeof options.roomCode !== 'string' ||
+        options.roomCode.trim().toUpperCase() !== this.state.roomCode
+      ) {
+        throw new ServerError(400, '房间码不匹配');
+      }
+    } else if (options.action === 'create') {
+      if (this.creatorUserId && auth.userId !== this.creatorUserId) {
+        throw new ServerError(403, '仅房主本人可初始化新建房间');
+      }
+    }
+
+    if (this.state.players.has(auth.userId)) {
+      throw new ServerError(409, '该账号已在当前房间中');
+    }
+
+    return auth;
+  }
+
+  override onCreate(options: unknown): void {
+    assertCompatibleClient(options);
+
+    if (!isRecord(options) || options.action !== 'create') {
+      throw new ServerError(400, '创建房间需要提供有效的 create 选项');
+    }
+    if (typeof options.token !== 'string') {
+      throw new ServerError(401, '创建房间缺少认证令牌');
+    }
+
+    const creatorAuth = verifyAuthToken(options.token);
+    if (!creatorAuth) {
+      throw new ServerError(401, '创建房间认证令牌无效或已过期');
+    }
+
+    this.creatorUserId = creatorAuth.userId;
+    this.snapshot = migrateWorldSnapshot(options.snapshot);
+    validateInitialRaftBounds(this.snapshot);
+
+    const roomCode = allocateRoomCode();
+    const state = new WorldRoomState();
+    state.roomCode = roomCode;
+    state.worldId = this.snapshot.worldId;
+    state.worldName = this.snapshot.name;
+    state.worldSeed = this.snapshot.worldSeed;
+    state.hostUserId = '';
+    this.setState(state);
+    this.patchRate = Math.round(1000 / GAME_CONFIG.SERVER_TICK_RATE);
+
+    registerRoom({
+      roomId: this.roomId,
+      roomCode,
+      worldName: this.snapshot.name,
+      hostUsername: creatorAuth.username,
+      playerCount: 0,
+    });
+
+    this.clock.setInterval(() => {
+      this.sendSnapshotToHost('interval');
+    }, GAME_CONFIG.SNAPSHOT_SYNC_INTERVAL_MS);
+
+    this.startSurfaceDrift();
+    this.registerMessageHandlers();
+  }
+
+  private startSurfaceDrift(): void {
+    const construct = this.snapshot.constructs[0];
+    const origin = construct?.origin ?? { x: 0, z: 0 };
+    for (const seed of FLOTSAM_SEEDS) {
+      const body = new FlotsamRoomState();
+      body.x = origin.x + seed.x;
+      body.z = origin.z + seed.z;
+      this.state.flotsam.push(body);
+    }
+
+    let elapsedSec = 0;
+    this.setSimulationInterval((dtMs) => {
+      const dt = Math.min(0.1, dtMs / 1000);
+      if (dt <= 0) return;
+      elapsedSec += dt;
+      const current = getSurfaceCurrent(this.state.worldSeed, elapsedSec);
+      const swimmers = [...this.state.players.values()];
+      this.state.flotsam.forEach((body, index) => {
+        const radius = FLOTSAM_SEEDS[index]?.kind === 'barrel' ? 0.30 : 0.39;
+        stepFloatingBody(body, radius, swimmers, construct, current, dt);
+        recycleFlotsam(body, origin);
+      });
+      this.state.drops.forEach((body) => {
+        if (!body.onRaft) stepFloatingBody(body, 0.20, swimmers, construct, current, dt);
+      });
+    }, this.patchRate);
+  }
+
+  private getInventoryContext(): RoomInventoryContext {
+    return {
+      state: this.state,
+      snapshot: this.snapshot,
+      sendInventoryToClient: (client, userId) => this.sendInventoryToClient(client, userId),
+      sendSystemMessageToClient: (client, text) => this.sendSystemMessageToClient(client, text),
+    };
+  }
+
+  private registerMessageHandlers(): void {
+    this.onMessage(ClientMessage.REQUEST_SNAPSHOT, (client) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (!sender || sender.userId !== this.state.hostUserId) return;
+      this.sendSnapshotToHost('manual');
+    });
+
+    this.onMessage(ClientMessage.CHAT_MESSAGE, (client, payload: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (!sender) return;
+      const rawText =
+        typeof payload === 'string'
+          ? payload
+          : isRecord(payload) && typeof payload.text === 'string'
+            ? payload.text
+            : '';
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+      const message: ChatBroadcastPayload = {
+        id: randomUUID(),
+        userId: sender.userId,
+        username: sender.username,
+        text: trimmed.slice(0, MAX_CHAT_LENGTH),
+        timestamp: Date.now(),
+      };
+      this.broadcast(ServerMessage.CHAT_BROADCAST, message);
+    });
+
+    this.onMessage(ClientMessage.PLAYER_MOVE, (client, raw: unknown) => {
+      this.handlePlayerMove(client, raw);
+    });
+
+    this.onMessage(ClientMessage.SELECT_HOTBAR, (client, raw: unknown) => {
+      this.handleSelectHotbar(client, raw);
+    });
+
+    this.onMessage(ClientMessage.INVENTORY_MOVE, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (sender) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
+    });
+
+    this.onMessage(ClientMessage.INVENTORY_DROP, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (sender) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
+    });
+
+    this.onMessage(ClientMessage.PICKUP_DROP, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (sender) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
+    });
+
+    this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (sender) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
+    });
+
+    this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
+      this.handleUpdateAvatarDna(client, raw);
+    });
+  }
+
+  private handlePlayerMove(client: Client, raw: unknown): void {
+    const sender = this.sessionToUser.get(client.sessionId);
+    if (!sender) return;
+    const playerState = this.state.players.get(sender.userId);
+    if (!playerState) return;
+    const payload = parsePlayerMovePayload(raw);
+    if (!payload) return;
+
+    const now = Date.now();
+    const prevMoveAt = this.lastMoveAt.get(sender.userId);
+    const dtSec = prevMoveAt !== undefined ? (now - prevMoveAt) / 1000 : 0.05;
+    this.lastMoveAt.set(sender.userId, now);
+
+    if (!applyValidatedMovement(playerState, payload, dtSec, this.snapshot.constructs[0])) return;
+
+    const playerSave = this.snapshot.players[sender.userId];
+    if (playerSave) {
+      playerSave.position.x = playerState.x;
+      playerSave.position.y = playerState.y;
+      playerSave.position.z = playerState.z;
+      playerSave.yaw = playerState.yaw;
+      playerSave.pitch = playerState.pitch;
+    }
+  }
+
+  private handleSelectHotbar(client: Client, raw: unknown): void {
+    const sender = this.sessionToUser.get(client.sessionId);
+    if (!sender) return;
+    const playerState = this.state.players.get(sender.userId);
+    if (!playerState) return;
+
+    if (
+      !isRecord(raw) ||
+      typeof raw.slot !== 'number' ||
+      !Number.isInteger(raw.slot) ||
+      raw.slot < 0 ||
+      raw.slot >= GAME_CONFIG.HOTBAR_SIZE
+    ) {
+      return;
+    }
+
+    playerState.selectedHotbar = raw.slot;
+    const playerSave = this.snapshot.players[sender.userId];
+    if (playerSave) {
+      playerSave.selectedHotbar = raw.slot;
+    }
+  }
+
+  private handleUpdateAvatarDna(client: Client, raw: unknown): void {
+    const sender = this.sessionToUser.get(client.sessionId);
+    if (!sender) return;
+    const playerState = this.state.players.get(sender.userId);
+    if (!playerState) return;
+    if (!isRecord(raw) || !isRecord(raw.avatarDna)) return;
+
+    const dna = sanitizeAvatarDNA(raw.avatarDna);
+    playerState.avatarDnaJson = JSON.stringify(dna);
+    const playerSave = this.snapshot.players[sender.userId];
+    if (playerSave) {
+      playerSave.avatarDna = dna;
+    }
+  }
+
+  override onJoin(client: Client, options?: unknown, auth?: AuthTokenPayload): void {
+    if (!auth) {
+      throw new ServerError(401, '缺少用户认证信息');
+    }
+
+    if (!this.state.hostUserId) {
+      this.state.hostUserId = auth.userId;
+    }
+    const isHost = auth.userId === this.state.hostUserId;
+
+    let playerSave = this.snapshot.players[auth.userId];
+    if (!playerSave) {
+      playerSave = createInitialPlayerSave(auth.userId, auth.username);
+      const spawn = getRaftSpawnPoint(this.snapshot.constructs[0]);
+      const playerIndex = this.state.players.size;
+      const offsetAngle = playerIndex * 1.57;
+      const offsetRadius = playerIndex === 0 ? 0 : 0.45;
+      playerSave.position = {
+        x: spawn.x + Math.cos(offsetAngle) * offsetRadius,
+        y: spawn.y,
+        z: spawn.z + Math.sin(offsetAngle) * offsetRadius,
+      };
+      this.snapshot.players[auth.userId] = playerSave;
+      this.snapshot.updatedAt = Date.now();
+    }
+
+    playerSave.inventory = normalizeInventory(playerSave.inventory);
+    const validHotbar =
+      Number.isInteger(playerSave.selectedHotbar) &&
+      playerSave.selectedHotbar >= 0 &&
+      playerSave.selectedHotbar < GAME_CONFIG.HOTBAR_SIZE
+        ? playerSave.selectedHotbar
+        : 0;
+    playerSave.selectedHotbar = validHotbar;
+    const dna =
+      isRecord(options) && isRecord(options.avatarDna)
+        ? sanitizeAvatarDNA(options.avatarDna)
+        : playerSave.avatarDna
+          ? sanitizeAvatarDNA(playerSave.avatarDna)
+          : structuredClone(DEFAULT_AVATAR_DNA);
+    playerSave.avatarDna = dna;
+
+    const playerState = new PlayerRoomState();
+    playerState.userId = auth.userId;
+    playerState.username = auth.username;
+    playerState.isHost = isHost;
+    playerState.joinedAt = Date.now();
+    playerState.x = playerSave.position.x;
+    playerState.y = playerSave.position.y;
+    playerState.z = playerSave.position.z;
+    playerState.yaw = playerSave.yaw;
+    playerState.pitch = playerSave.pitch;
+    playerState.selectedHotbar = validHotbar;
+    playerState.avatarDnaJson = JSON.stringify(dna);
+
+    this.state.players.set(auth.userId, playerState);
+    this.sessionToUser.set(client.sessionId, auth);
+    this.userToClient.set(auth.userId, client);
+
+    updateRoomPlayerCount(this.state.roomCode, this.state.players.size);
+
+    const roomMeta: RoomMetaPayload = {
+      roomCode: this.state.roomCode,
+      roomId: this.roomId,
+      hostUserId: this.state.hostUserId,
+      worldId: this.state.worldId,
+      worldName: this.state.worldName,
+      worldSeed: this.state.worldSeed,
+      serverVersion: APP_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+    };
+    client.send(ServerMessage.ROOM_META, roomMeta);
+    this.sendInventoryToClient(client, auth.userId);
+
+    this.broadcastSystemMessage(`${auth.username} 加入了海域`);
+    this.sendSnapshotToHost('player_change');
+  }
+
+  override async onLeave(client: Client): Promise<void> {
+    const user = this.sessionToUser.get(client.sessionId);
+    this.sessionToUser.delete(client.sessionId);
+    if (!user) return;
+
+    this.userToClient.delete(user.userId);
+    this.lastMoveAt.delete(user.userId);
+    this.state.players.delete(user.userId);
+    updateRoomPlayerCount(this.state.roomCode, this.state.players.size);
+
+    if (user.userId === this.state.hostUserId) {
+      this.trySendSnapshot(client, 'host_leave');
+      this.broadcastSystemMessage(`房主 ${user.username} 已离开，房间已关闭`);
+      await this.disconnect();
+      return;
+    }
+
+    this.broadcastSystemMessage(`${user.username} 离开了海域`);
+    this.sendSnapshotToHost('player_change');
+  }
+
+  override onDispose(): void {
+    if (this.state?.roomCode) {
+      unregisterRoom(this.state.roomCode);
+    }
+  }
+
+  private sendInventoryToClient(client: Client, userId: string): void {
+    const playerSave = this.snapshot.players[userId];
+    if (!playerSave) return;
+    const payload: InventorySyncPayload = {
+      slots: playerSave.inventory,
+      selectedHotbar: playerSave.selectedHotbar,
+    };
+    try {
+      client.send(ServerMessage.INVENTORY_SYNC, payload);
+    } catch {
+      // 忽略已断开连接的发送异常
+    }
+  }
+
+  private sendSnapshotToHost(reason: SnapshotSyncPayload['reason']): void {
+    if (!this.state.hostUserId) return;
+    const hostClient = this.userToClient.get(this.state.hostUserId);
+    if (!hostClient) return;
+    this.trySendSnapshot(hostClient, reason);
+  }
+
+  private trySendSnapshot(client: Client, reason: SnapshotSyncPayload['reason']): void {
+    this.snapshot.updatedAt = Date.now();
+    const payload: SnapshotSyncPayload = { reason, snapshot: this.snapshot };
+    try {
+      client.send(ServerMessage.SNAPSHOT_SYNC, payload);
+    } catch {
+      // 忽略已断开连接的发送异常
+    }
+  }
+
+  private sendSystemMessageToClient(client: Client, text: string): void {
+    const message: ChatBroadcastPayload = {
+      id: randomUUID(),
+      userId: 'system',
+      username: '系统',
+      text,
+      timestamp: Date.now(),
+    };
+    try {
+      client.send(ServerMessage.CHAT_BROADCAST, message);
+    } catch {
+      // 忽略已断开连接的发送异常
+    }
+  }
+
+  private broadcastSystemMessage(text: string): void {
+    const message: ChatBroadcastPayload = {
+      id: randomUUID(),
+      userId: 'system',
+      username: '系统',
+      text,
+      timestamp: Date.now(),
+    };
+    this.broadcast(ServerMessage.CHAT_BROADCAST, message);
+  }
+}

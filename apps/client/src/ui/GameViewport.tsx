@@ -1,0 +1,368 @@
+import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { GAME_CONFIG } from '@drift/shared';
+import type { DriftSceneManager } from '../engine/scene-manager.js';
+import { sendPlayerMove } from '../net/room-client.js';
+import { useAppStore } from '../stores/app-store.js';
+import { useAvatarStore } from '../stores/avatar-store.js';
+import { useSettingsStore } from '../stores/settings-store.js';
+
+/**
+ * 全屏 100vw x 100vh Three.js 海洋、木筏与第一人称操控视口。
+ * 支持主菜单、360° 动作预览室轨道检视、与游戏房间第一人称无缝切换。
+ */
+export function GameViewport() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const managerRef = useRef<DriftSceneManager | null>(null);
+  const restoredPoseRoomRef = useRef<string | null>(null);
+  const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
+    active: false,
+    lastX: 0,
+    lastY: 0,
+  });
+  const [fps, setFps] = useState<number>(60);
+
+  const inRoom = useAppStore((s) => s.inRoom);
+  const roomMeta = useAppStore((s) => s.roomMeta);
+  const user = useAppStore((s) => s.user);
+  const activeSnapshot = useAppStore((s) => s.activeSnapshot);
+  const players = useAppStore((s) => s.players);
+  const paused = useAppStore((s) => s.paused);
+  const inventoryOpen = useAppStore((s) => s.inventoryOpen);
+  const activeModal = useAppStore((s) => s.activeModal);
+  const chatOpen = useAppStore((s) => s.chatOpen);
+  const inventory = useAppStore((s) => s.inventory);
+  const selectedHotbar = useAppStore((s) => s.selectedHotbar);
+  const heldItemId = inventory[selectedHotbar]?.itemId ?? null;
+
+  const avatarDna = useAvatarStore((s) => s.dna);
+  const previewAction = useAvatarStore((s) => s.previewAction);
+  const terrainMode = useAvatarStore((s) => s.terrainMode);
+  const previewSpeed = useAvatarStore((s) => s.previewSpeed);
+  const previewPaused = useAvatarStore((s) => s.previewPaused);
+  const previewHeldItemId = useAvatarStore((s) => s.previewHeldItemId);
+  const orbitYaw = useAvatarStore((s) => s.orbitYaw);
+  const orbitPitch = useAvatarStore((s) => s.orbitPitch);
+  const orbitDistance = useAvatarStore((s) => s.orbitDistance);
+  const stepTrigger = useAvatarStore((s) => s.stepTrigger);
+
+  const settings = useSettingsStore((s) => s.settings);
+  const studioActive = activeModal === 'studio';
+
+  // 懒加载并初始化 Three.js 场景管理器
+  useEffect(() => {
+    let disposed = false;
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    void import('../engine/scene-manager.js').then(({ DriftSceneManager: SceneMgr }) => {
+      if (disposed || !containerRef.current) return;
+      const currentSettings = useSettingsStore.getState().settings;
+      const mgr = new SceneMgr(containerRef.current, {
+        fov: currentSettings.graphics.fov,
+        quality: currentSettings.graphics.quality,
+      });
+      managerRef.current = mgr;
+
+      const state = useAppStore.getState();
+      const avatarState = useAvatarStore.getState();
+      mgr.applyUserSettings(currentSettings);
+      mgr.setLocalUserId(state.user?.id ?? null);
+      mgr.setMenuAvatarDNA(avatarState.dna);
+      mgr.setStudioConfig({
+        action: avatarState.previewAction,
+        terrainMode: avatarState.terrainMode,
+        speed: avatarState.previewSpeed,
+        paused: avatarState.previewPaused,
+        heldItemId: avatarState.previewHeldItemId,
+        orbitYaw: avatarState.orbitYaw,
+        orbitPitch: avatarState.orbitPitch,
+        orbitDistance: avatarState.orbitDistance,
+      });
+      mgr.setOnAnimDebug((debug) => {
+        useAvatarStore.getState().setAnimDebug(debug);
+      });
+
+      let wasLocked = false;
+      mgr.setOnPointerLockChange((locked) => {
+        const current = useAppStore.getState();
+        current.setPointerLocked(locked);
+        if (
+          wasLocked &&
+          !locked &&
+          current.inRoom &&
+          !current.chatOpen &&
+          !current.inventoryOpen &&
+          current.activeModal === 'none'
+        ) {
+          current.setPaused(true);
+        }
+        wasLocked = locked;
+      });
+      mgr.setOnHudUpdate((hud) => {
+        useAppStore.getState().setTelemetry(hud);
+      });
+      mgr.setOnFocusedDropChange((drop) => {
+        useAppStore.getState().setFocusedDrop(drop);
+      });
+      mgr.setMode(
+        state.activeModal === 'studio' ? 'studio' : state.inRoom ? 'room' : 'menu',
+      );
+      mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
+      const firstConstruct = state.activeSnapshot?.constructs[0];
+      if (firstConstruct) {
+        mgr.setConstruct(firstConstruct);
+      }
+      mgr.setPlayers(state.players);
+      mgr.setWorldDrops(state.worldDrops);
+      mgr.setFlotsam(state.flotsam);
+      mgr.setLocalHeldItem(state.inventory[state.selectedHotbar]?.itemId ?? null);
+      mgr.setInputEnabled(
+        state.inRoom &&
+          !state.paused &&
+          !state.inventoryOpen &&
+          state.activeModal === 'none' &&
+          !state.chatOpen,
+      );
+    });
+
+    return () => {
+      disposed = true;
+      managerRef.current?.dispose();
+      managerRef.current = null;
+    };
+  }, []);
+
+  // 同步当前登录用户 ID
+  useEffect(() => {
+    managerRef.current?.setLocalUserId(user?.id ?? null);
+  }, [user?.id]);
+
+  // 切换主菜单 / 动作预览室 / 房间第一人称模式
+  useEffect(() => {
+    const mgr = managerRef.current;
+    if (!mgr) return;
+    mgr.setMode(studioActive ? 'studio' : inRoom ? 'room' : 'menu');
+    if (!inRoom) {
+      restoredPoseRoomRef.current = null;
+      mgr.exitPointerLock();
+    }
+  }, [inRoom, studioActive]);
+
+  // 同步本地角色外观 DNA 到主菜单/预览室角色
+  useEffect(() => {
+    managerRef.current?.setMenuAvatarDNA(avatarDna);
+  }, [avatarDna]);
+
+  // 同步动作预览室配置
+  useEffect(() => {
+    managerRef.current?.setStudioConfig({
+      action: previewAction,
+      terrainMode,
+      speed: previewSpeed,
+      paused: previewPaused,
+      heldItemId: previewHeldItemId,
+      orbitYaw,
+      orbitPitch,
+      orbitDistance,
+    });
+  }, [
+    orbitDistance,
+    orbitPitch,
+    orbitYaw,
+    previewAction,
+    previewHeldItemId,
+    previewPaused,
+    previewSpeed,
+    terrainMode,
+  ]);
+
+  // 单帧步进
+  useEffect(() => {
+    if (stepTrigger > 0) {
+      managerRef.current?.stepStudioFrame(0.05);
+    }
+  }, [stepTrigger]);
+
+  // 同步当前木筏结构
+  useEffect(() => {
+    managerRef.current?.setEnvironmentSeed(roomMeta?.worldSeed ?? activeSnapshot?.worldSeed ?? 0);
+    const firstConstruct = activeSnapshot?.constructs[0];
+    if (firstConstruct) {
+      managerRef.current?.setConstruct(firstConstruct);
+    }
+  }, [activeSnapshot, roomMeta?.worldSeed]);
+
+  // 同步在线玩家列表，并在刚进入房间拿到服务端初始位姿时恢复本地存档坐标与快捷栏
+  useEffect(() => {
+    const mgr = managerRef.current;
+    if (!mgr) return;
+    mgr.setPlayers(players);
+
+    if (inRoom && user && roomMeta && restoredPoseRoomRef.current !== roomMeta.roomId) {
+      const me = players.find((p) => p.userId === user.id);
+      if (me) {
+        restoredPoseRoomRef.current = roomMeta.roomId;
+        mgr.setInitialLocalPose({
+          x: me.x,
+          y: me.y,
+          z: me.z,
+          yaw: me.yaw,
+          pitch: me.pitch,
+        });
+        useAppStore.getState().setSelectedHotbar(me.selectedHotbar);
+      }
+    }
+  }, [inRoom, players, roomMeta, user]);
+
+  // 同步全部用户设置
+  useEffect(() => {
+    const mgr = managerRef.current;
+    if (!mgr) return;
+    mgr.applyGraphics({
+      fov: settings.graphics.fov,
+      quality: settings.graphics.quality,
+    });
+    mgr.applyUserSettings(settings);
+  }, [settings]);
+
+  // 漂浮物与掉落物同步
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, prev) => {
+        if (state.worldDrops !== prev.worldDrops) managerRef.current?.setWorldDrops(state.worldDrops);
+        if (state.flotsam !== prev.flotsam) managerRef.current?.setFlotsam(state.flotsam);
+      }),
+    [],
+  );
+
+  // 同步当前快捷栏手持物品到第一人称（仅显示物品本身）
+  useEffect(() => {
+    managerRef.current?.setLocalHeldItem(heldItemId);
+  }, [heldItemId]);
+
+  // 控制输入开关与暂停/背包/弹窗时的 Pointer Lock 释放
+  useEffect(() => {
+    const mgr = managerRef.current;
+    if (!mgr) return;
+    const canControl =
+      inRoom && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
+    mgr.setInputEnabled(canControl);
+    if (!canControl) {
+      mgr.exitPointerLock();
+    }
+  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused]);
+
+  // 响应暂停菜单「继续漂流」请求 Pointer Lock
+  useEffect(() => {
+    const handleRequestLock = () => {
+      const state = useAppStore.getState();
+      if (
+        state.inRoom &&
+        !state.paused &&
+        !state.inventoryOpen &&
+        state.activeModal === 'none' &&
+        !state.chatOpen
+      ) {
+        managerRef.current?.requestPointerLock();
+      }
+    };
+    window.addEventListener('drift:request-pointer-lock', handleRequestLock);
+    return () => {
+      window.removeEventListener('drift:request-pointer-lock', handleRequestLock);
+    };
+  }, []);
+
+  // 20Hz 上报本地玩家位姿到服务端
+  useEffect(() => {
+    if (!inRoom) return undefined;
+    const intervalMs = Math.round(1000 / GAME_CONFIG.SERVER_TICK_RATE);
+    const timer = window.setInterval(() => {
+      const pose = managerRef.current?.getLocalNetworkPose();
+      if (pose) {
+        sendPlayerMove(pose);
+      }
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [inRoom]);
+
+  // FPS 监控
+  useEffect(() => {
+    if (!settings.graphics.showFps) return undefined;
+    let frames = 0;
+    let lastTime = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      frames += 1;
+      if (now - lastTime >= 500) {
+        setFps(Math.round((frames * 1000) / (now - lastTime)));
+        frames = 0;
+        lastTime = now;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [settings.graphics.showFps]);
+
+  function handleCanvasClick(): void {
+    const state = useAppStore.getState();
+    if (
+      state.inRoom &&
+      !state.paused &&
+      !state.inventoryOpen &&
+      state.activeModal === 'none' &&
+      !state.chatOpen
+    ) {
+      managerRef.current?.requestPointerLock();
+    }
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
+    if (!studioActive) return;
+    dragRef.current = { active: true, lastX: event.clientX, lastY: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>): void {
+    if (!studioActive || !dragRef.current.active) return;
+    const dx = event.clientX - dragRef.current.lastX;
+    const dy = event.clientY - dragRef.current.lastY;
+    dragRef.current.lastX = event.clientX;
+    dragRef.current.lastY = event.clientY;
+    const s = useAvatarStore.getState();
+    s.setOrbitAngles(s.orbitYaw - dx * 0.011, s.orbitPitch + dy * 0.008);
+  }
+
+  function handlePointerUp(event: PointerEvent<HTMLDivElement>): void {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function handleWheel(event: WheelEvent<HTMLDivElement>): void {
+    if (!studioActive) return;
+    const s = useAvatarStore.getState();
+    s.setOrbitAngles(s.orbitYaw, s.orbitPitch, s.orbitDistance + Math.sign(event.deltaY) * 0.22);
+  }
+
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className={`game-viewport ${inRoom || studioActive ? 'is-interactive' : ''} ${studioActive ? 'is-orbit' : ''}`}
+        onClick={handleCanvasClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+      />
+      <div className="viewport-vignette" aria-hidden="true" />
+      {settings.graphics.showFps && <div className="fps-badge">{fps} FPS</div>}
+    </>
+  );
+}
