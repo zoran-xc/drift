@@ -28,7 +28,9 @@ import {
   type InventorySyncPayload,
   type RoomMetaPayload,
   type RoomClockState,
+  type SnapshotAckPayload,
   type SnapshotSyncPayload,
+  type ServerUpdatingPayload,
   type WorldSnapshot,
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
@@ -53,6 +55,7 @@ import {
   processPickupDrop,
   type RoomInventoryContext,
 } from './world-room-inventory.js';
+import { isRoomDrainActive, registerRoomCheckpoint, unregisterRoomCheckpoint } from './checkpoint-drain.js';
 import { FlotsamRoomState, PlayerRoomState, WorldRoomState, type WorldDropState } from './world-state.js';
 
 const MAX_CHAT_LENGTH = 200;
@@ -60,12 +63,16 @@ const MAX_CHAT_LENGTH = 200;
 export class WorldRoom extends Room<WorldRoomState> {
   private snapshot!: WorldSnapshot;
   private creatorUserId = '';
+  private snapshotRevision = 0;
+  private draining = false;
+  private drainAck: { key: SnapshotAckPayload; finish: (saved: boolean) => void } | null = null;
   private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
   private readonly sessionToUser = new Map<string, AuthTokenPayload>();
   private readonly userToClient = new Map<string, Client>();
   private readonly lastMoveAt = new Map<string, number>();
 
   override onAuth(_client: Client, options: unknown): AuthTokenPayload {
+    if (isRoomDrainActive()) throw new ServerError(503, '服务器正在更新，请稍后重试');
     assertCompatibleClient(options);
 
     if (!isRecord(options) || typeof options.token !== 'string') {
@@ -98,6 +105,7 @@ export class WorldRoom extends Room<WorldRoomState> {
   }
 
   override onCreate(options: unknown): void {
+    if (isRoomDrainActive()) throw new ServerError(503, '服务器正在更新，请稍后重试');
     assertCompatibleClient(options);
 
     if (!isRecord(options) || options.action !== 'create') {
@@ -141,6 +149,7 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.startSurfaceDrift();
     this.registerMessageHandlers();
+    registerRoomCheckpoint(this);
   }
 
   private startSurfaceDrift(): void {
@@ -198,10 +207,22 @@ export class WorldRoom extends Room<WorldRoomState> {
   }
 
   private registerMessageHandlers(): void {
-    this.onMessage(ClientMessage.REQUEST_SNAPSHOT, (client) => {
+    this.onMessage(ClientMessage.REQUEST_SNAPSHOT, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || sender.userId !== this.state.hostUserId) return;
-      this.sendSnapshotToHost('manual');
+      if (this.draining || !sender || sender.userId !== this.state.hostUserId) return;
+      const requestId = isRecord(raw) && typeof raw.requestId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(raw.requestId)
+        ? raw.requestId : undefined;
+      this.trySendSnapshot(client, 'manual', requestId);
+    });
+
+    this.onMessage(ClientMessage.ACK_SNAPSHOT, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      const expected = this.drainAck;
+      if (!expected || sender?.userId !== this.state.hostUserId || this.userToClient.get(sender.userId) !== client || !isRecord(raw)) return;
+      const key = expected.key;
+      if (raw.requestId === key.requestId && raw.roomGeneration === key.roomGeneration && raw.revision === key.revision) {
+        expected.finish(true);
+      }
     });
 
     this.onMessage(ClientMessage.CHAT_MESSAGE, (client, payload: unknown) => {
@@ -227,7 +248,7 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.SET_WORLD_PAUSED, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || typeof raw !== 'boolean'
+      if (this.draining || !sender || typeof raw !== 'boolean'
         || !canPauseRoom(sender.userId, this.state.hostUserId, this.sessionToUser.size)) return;
       this.changeWorldPause(raw);
     });
@@ -261,7 +282,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
-      this.handleUpdateAvatarDna(client, raw);
+      if (!this.draining) this.handleUpdateAvatarDna(client, raw);
     });
   }
 
@@ -438,6 +459,8 @@ export class WorldRoom extends Room<WorldRoomState> {
   }
 
   override onDispose(): void {
+    this.drainAck?.finish(false);
+    unregisterRoomCheckpoint(this);
     if (this.state?.roomCode) {
       unregisterRoom(this.state.roomCode);
     }
@@ -458,22 +481,49 @@ export class WorldRoom extends Room<WorldRoomState> {
   }
 
   private sendSnapshotToHost(reason: SnapshotSyncPayload['reason']): void {
-    if (!this.state.hostUserId) return;
+    if (this.draining || !this.state.hostUserId) return;
     const hostClient = this.userToClient.get(this.state.hostUserId);
     if (!hostClient) return;
     this.trySendSnapshot(hostClient, reason);
   }
 
-  private trySendSnapshot(client: Client, reason: SnapshotSyncPayload['reason']): void {
+  public async checkpointForShutdown(timeoutMs: number): Promise<boolean | null> {
+    this.draining = true;
+    this.changeWorldPause(true);
+    const host = this.userToClient.get(this.state.hostUserId);
+    if (!this.state.hostUserId) return null;
+    const saved = host ? await new Promise<boolean>((resolve) => {
+      const requestId = randomUUID();
+      const key = { requestId, roomGeneration: this.roomId, revision: this.snapshotRevision + 1 };
+      const finish = (success: boolean) => {
+        if (this.drainAck?.key !== key) return;
+        this.drainAck = null;
+        clearTimeout(timer);
+        resolve(success);
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      this.drainAck = { key, finish };
+      if (!this.trySendSnapshot(host, 'shutdown', requestId)) finish(false);
+    }) : false;
+    const update: ServerUpdatingPayload = { reason: 'restart', hostCheckpoint: saved ? 'saved' : 'unconfirmed' };
+    this.broadcast(ServerMessage.SERVER_UPDATING, update);
+    return saved;
+  }
+
+  private trySendSnapshot(client: Client, reason: SnapshotSyncPayload['reason'], requestId?: string): boolean {
+    if (this.draining && reason !== 'shutdown') return false;
     this.snapshot.updatedAt = Date.now();
     this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
     const clockPhase = getOceanEnvironment(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed).day;
     this.snapshot.dayTime = (clockPhase + 0.75) % 1;
-    const payload: SnapshotSyncPayload = { reason, snapshot: this.snapshot };
+    const payload: SnapshotSyncPayload = {
+      reason, roomGeneration: this.roomId, revision: ++this.snapshotRevision, requestId, snapshot: this.snapshot,
+    };
     try {
       client.send(ServerMessage.SNAPSHOT_SYNC, payload);
+      return true;
     } catch {
-      // 忽略已断开连接的发送异常
+      return false;
     }
   }
 

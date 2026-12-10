@@ -29,7 +29,8 @@ import {
   type WorldDropData,
   type WorldSnapshot,
 } from '@drift/shared';
-import { listWorlds, saveWorld } from '../storage/world-db.js';
+import { saveWorld } from '../storage/world-db.js';
+import { RoomCheckpoints, type CheckpointResult } from './checkpoint.js';
 import { useAppStore, type RoomPlayerItem } from '../stores/app-store.js';
 import { resolveRoomCode } from './api.js';
 
@@ -114,7 +115,8 @@ interface WorldRoomStateLike {
 const colyseusClient = new Client(WS_BASE_URL);
 
 let activeRoom: Room<WorldRoomStateLike> | null = null;
-let latestHostSnapshot: WorldSnapshot | null = null;
+let roomCheckpoints: RoomCheckpoints | null = null;
+let reloadAllowedUntil = 0;
 let intentionalLeave = false;
 let beforeUnloadBound = false;
 
@@ -248,34 +250,19 @@ function syncRoomState(state: WorldRoomStateLike | undefined): void {
   });
 }
 
-async function persistSnapshot(snapshot: WorldSnapshot): Promise<void> {
-  latestHostSnapshot = snapshot;
-  await saveWorld(snapshot);
-  const worlds = await listWorlds();
-  const store = useAppStore.getState();
-  store.setWorlds(worlds);
-  store.setActiveSnapshot(snapshot);
-  store.setLastSavedAt(Date.now());
+function setRoomCheckpoint(room: Room<WorldRoomStateLike> | null): void {
+  roomCheckpoints?.stop();
+  const lastSavedAt = useAppStore.getState().lastSavedAt;
+  roomCheckpoints = room ? new RoomCheckpoints(room.roomId, saveWorld, lastSavedAt) : null;
+  reloadAllowedUntil = 0;
 }
 
-function handleBeforeUnload(): void {
-  if (!activeRoom) {
-    return;
-  }
-  const { isHost } = useAppStore.getState();
-  if (!isHost) {
-    return;
-  }
-
-  try {
-    activeRoom.send(ClientMessage.REQUEST_SNAPSHOT);
-  } catch {
-    // 页面卸载阶段忽略发送异常
-  }
-
-  if (latestHostSnapshot) {
-    void saveWorld(latestHostSnapshot);
-  }
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+  const { inRoom, isHost } = useAppStore.getState();
+  if (!inRoom || !isHost || Date.now() <= reloadAllowedUntil) return;
+  // IndexedDB cannot be reliably completed from an unload event.
+  event.preventDefault();
+  event.returnValue = '';
 }
 
 function attachBeforeUnload(): void {
@@ -294,6 +281,7 @@ function detachBeforeUnload(): void {
 
 function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   activeRoom = room;
+  setRoomCheckpoint(room);
   intentionalLeave = false;
   attachBeforeUnload();
 
@@ -325,17 +313,20 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   });
 
   room.onMessage<SnapshotSyncPayload>(ServerMessage.SNAPSHOT_SYNC, (payload) => {
-    void persistSnapshot(payload.snapshot)
-      .then(() => {
-        if (payload.reason === 'manual') {
-          useAppStore.getState().setNotice(t("世界存档已保存到本地 IndexedDB"));
-        }
-      })
-      .catch((err: unknown) => {
-        useAppStore
-          .getState()
-          .setError(toErrorMessage(err, t("自动保存世界快照失败")));
-      });
+    const { isHost, activeSnapshot, roomMeta } = useAppStore.getState();
+    const worldId = roomMeta?.worldId ?? activeSnapshot?.worldId;
+    if (activeRoom !== room || !isHost || !payload.snapshot || (worldId && payload.snapshot.worldId !== worldId)) return;
+    void roomCheckpoints?.accept(payload, (snapshot, savedAt) => {
+      const store = useAppStore.getState();
+      const saved = { ...snapshot, updatedAt: savedAt };
+      store.setWorlds([saved, ...store.worlds.filter((world) => world.worldId !== saved.worldId)]);
+      store.setActiveSnapshot(saved);
+      store.setLastSavedAt(savedAt);
+    }, (key) => {
+      room.send(ClientMessage.ACK_SNAPSHOT, key);
+    }, (err) => {
+      useAppStore.getState().setError(toErrorMessage(err, t("自动保存世界快照失败")));
+    });
   });
 
   room.onError((code, message) => {
@@ -348,7 +339,7 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     const wasIntentional = intentionalLeave;
     intentionalLeave = false;
     activeRoom = null;
-    latestHostSnapshot = null;
+    setRoomCheckpoint(null);
     detachBeforeUnload();
 
     const store = useAppStore.getState();
@@ -379,13 +370,10 @@ export async function createHostedRoom(
   const store = useAppStore.getState();
   store.clearAlerts();
 
-  if (activeRoom) {
-    await leaveCurrentRoom();
-  }
+  if (activeRoom && !(await leaveCurrentRoom())) return;
 
   store.setConnecting(true);
   const migratedSnapshot = migrateWorldSnapshot(snapshot);
-  latestHostSnapshot = migratedSnapshot;
 
   try {
     const options: CreateWorldRoomOptions = {
@@ -401,7 +389,6 @@ export async function createHostedRoom(
     bindRoomEvents(room);
     store.setNotice(t("已启航进入世界「{0}」", migratedSnapshot.name));
   } catch (err: unknown) {
-    latestHostSnapshot = null;
     store.setConnecting(false);
     store.setError(toErrorMessage(err, t("创建联机房间失败")));
   }
@@ -424,9 +411,7 @@ export async function joinRoomByCode(
     return;
   }
 
-  if (activeRoom) {
-    await leaveCurrentRoom();
-  }
+  if (activeRoom && !(await leaveCurrentRoom())) return;
 
   store.setConnecting(true);
 
@@ -463,13 +448,44 @@ export async function joinRoomByCode(
 /**
  * 房主主动向服务端请求一份最新快照用于本地落盘
  */
-export function requestManualSave(): void {
+async function requestFreshCheckpoint(): Promise<CheckpointResult> {
+  const room = activeRoom;
+  const checkpoints = roomCheckpoints;
+  const { lastSavedAt } = useAppStore.getState();
+  if (!room || !checkpoints) return { status: 'failed', lastSavedAt, recent: false };
+  return checkpoints.request((requestId) => room.send(ClientMessage.REQUEST_SNAPSHOT, { requestId }));
+}
+
+export function getLastRoomCheckpoint(): CheckpointResult {
+  return roomCheckpoints?.result('failed') ?? {
+    status: 'failed', lastSavedAt: useAppStore.getState().lastSavedAt, recent: false,
+  };
+}
+
+export function allowPreparedRoomReload(): void {
+  reloadAllowedUntil = Date.now() + 4000;
+}
+
+export async function prepareRoomForReload(): Promise<CheckpointResult> {
+  const { inRoom, isHost, lastSavedAt } = useAppStore.getState();
+  if (!inRoom || !isHost) return { status: 'ready', lastSavedAt, recent: false };
+  const result = await requestFreshCheckpoint();
+  if (result.status === 'saved') allowPreparedRoomReload();
+  return result;
+}
+
+export async function requestManualSave(): Promise<void> {
   const store = useAppStore.getState();
-  if (!activeRoom) {
+  if (!activeRoom || !store.isHost) {
     store.setError(t("当前未连接到任何房间"));
     return;
   }
-  activeRoom.send(ClientMessage.REQUEST_SNAPSHOT);
+  const result = await requestFreshCheckpoint();
+  if (result.status === 'saved') {
+    store.setNotice(t("世界存档已保存到本地 IndexedDB"));
+  } else {
+    store.setError(t("未能确认最新进度已保存。"));
+  }
 }
 
 /**
@@ -547,41 +563,39 @@ export function sendUpdateAvatarDNA(avatarDna: AvatarDNA): void {
   });
 }
 
-/**
- * 离开当前房间；若为房主，先尝试落盘最近一份快照
- */
-export async function leaveCurrentRoom(): Promise<void> {
+/** Leave only after a new checkpoint, or an explicitly accepted recent one. */
+export async function leaveCurrentRoom(options: { allowLastCheckpoint?: boolean } = {}): Promise<boolean> {
   const store = useAppStore.getState();
   const room = activeRoom;
-
   if (!room) {
     store.resetRoomState();
-    return;
+    return true;
+  }
+
+  if (store.isHost) {
+    const result = options.allowLastCheckpoint
+      ? roomCheckpoints?.result('failed')
+      : await requestFreshCheckpoint();
+    if (result?.status !== 'saved' && !(options.allowLastCheckpoint && result?.recent)) {
+      store.setError(t("未能确认最新进度已保存。"));
+      return false;
+    }
+    if (activeRoom !== room) return false;
   }
 
   intentionalLeave = true;
-  activeRoom = null;
-
-  if (store.isHost) {
-    try {
-      room.send(ClientMessage.REQUEST_SNAPSHOT);
-    } catch {
-      // 忽略离开前的发送错误
-    }
-    if (latestHostSnapshot) {
-      try {
-        await persistSnapshot(latestHostSnapshot);
-      } catch {
-        // 即使落盘失败也继续退房清理
-      }
-    }
-  }
-
   try {
     await room.leave(true);
   } catch {
-    latestHostSnapshot = null;
-    detachBeforeUnload();
-    store.resetRoomState();
+    // A disconnected socket may not acknowledge an intentional leave.
+  } finally {
+    if (activeRoom === room) {
+      intentionalLeave = false;
+      activeRoom = null;
+      setRoomCheckpoint(null);
+      detachBeforeUnload();
+      store.resetRoomState();
+    }
   }
+  return true;
 }

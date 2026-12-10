@@ -1,6 +1,6 @@
 import { t } from '../i18n/language.js';
 import { useState } from 'react';
-import { leaveCurrentRoom, requestManualSave } from '../net/room-client.js';
+import { getLastRoomCheckpoint, leaveCurrentRoom, requestManualSave } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { formatTimestamp } from './format.js';
 import { CopyIcon, LogOutIcon, PlayIcon, SaveIcon, SettingsIcon, UsersIcon } from './icons.js';
@@ -18,6 +18,7 @@ export function PauseMenu() {
   const setActiveModal = useAppStore((s) => s.setActiveModal);
   const setNotice = useAppStore((s) => s.setNotice);
   const [leaving, setLeaving] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   async function handleCopyCode(): Promise<void> {
     if (!roomMeta?.roomCode) return;
@@ -32,9 +33,23 @@ export function PauseMenu() {
   async function handleLeave(): Promise<void> {
     setLeaving(true);
     try {
-      await leaveCurrentRoom();
+      const left = await leaveCurrentRoom();
+      const checkpoint = getLastRoomCheckpoint();
+      if (!left && checkpoint.recent && checkpoint.lastSavedAt !== null &&
+          window.confirm(t("没能保存最新进度。仍要退出并使用 {0} 的存档吗？", formatTimestamp(checkpoint.lastSavedAt)))) {
+        await leaveCurrentRoom({ allowLastCheckpoint: true });
+      }
     } finally {
       setLeaving(false);
+    }
+  }
+
+  async function handleSave(): Promise<void> {
+    setSaving(true);
+    try {
+      await requestManualSave();
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -78,11 +93,12 @@ export function PauseMenu() {
               <button
                 type="button"
                 className="dx-nav-item"
-                onClick={requestManualSave}
+                disabled={saving || leaving}
+                onClick={() => void handleSave()}
               >
                 <span className="dx-nav-icon"><SaveIcon size={17} /></span>
                 <span className="dx-nav-text">
-                  <strong>{t("保存游戏")}</strong>
+                  <strong>{saving ? t("正在保存…") : t("保存游戏")}</strong>
                   <small>{t('上次落盘：{0}', lastSavedAt ? formatTimestamp(lastSavedAt) : t('等待同步'))}
                   </small>
                 </span>
@@ -103,7 +119,7 @@ export function PauseMenu() {
             <button
               type="button"
               className="dx-nav-item dx-nav-item--danger"
-              disabled={leaving}
+              disabled={leaving || saving}
               onClick={() => void handleLeave()}
             >
               <span className="dx-nav-icon"><LogOutIcon size={17} /></span>

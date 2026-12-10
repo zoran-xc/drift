@@ -10,6 +10,7 @@ export type PlayerPosture = 'stand' | 'crouch' | 'jump' | 'swim';
 export const ClientMessage = {
   /** 房主主动请求服务端立刻回传一份最新快照用于落盘 */
   REQUEST_SNAPSHOT: 'request_snapshot',
+  ACK_SNAPSHOT: 'ack_snapshot',
   /** 联机聊天消息 */
   CHAT_MESSAGE: 'chat_message',
   /** 玩家位姿与动作状态同步（20Hz） */
@@ -116,9 +117,26 @@ export interface ChatBroadcastPayload {
   timestamp: number;
 }
 
+export interface SnapshotRequestPayload {
+  requestId: string;
+}
+
+export interface SnapshotAckPayload extends SnapshotRequestPayload {
+  roomGeneration: string;
+  revision: number;
+}
+
 export interface SnapshotSyncPayload {
-  reason: 'interval' | 'manual' | 'player_change' | 'host_leave';
+  reason: 'interval' | 'manual' | 'player_change' | 'host_leave' | 'shutdown';
+  roomGeneration: string;
+  revision: number;
+  requestId?: string;
   snapshot: WorldSnapshot;
+}
+
+export interface ServerUpdatingPayload {
+  reason: 'restart';
+  hostCheckpoint: 'saved' | 'unconfirmed';
 }
 
 export interface CreateWorldRoomOptions {
