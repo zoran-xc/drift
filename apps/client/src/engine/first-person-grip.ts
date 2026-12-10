@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AvatarDNA } from '@drift/shared';
 import handUrl from '../assets/first-person-right-hand.glb?url';
+import { XR_HAND_POSES } from '../assets/hand-poses/godot-xr.js';
 import { createWristSleeve, readWristProfile, updateWristSleeve, type WristProfile } from './wrist-sleeve.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY, HAND_LENGTH_M, type GenderAnatomySpec } from './humanoid-anatomy.js';
 
@@ -149,13 +150,9 @@ export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec
 const FINGERS = ['index', 'middle', 'ring', 'pinky'] as const;
 const THUMB = 'thumb';
 const JOINTS = [1, 2, 3] as const;
-// Asset bind pose is a gently curved hand. Angles here are offsets from it.
-const POSES = {
-  relaxed: { fingers: [0, 0, 0], outerCurl: 0, thumb: [0, 0, 0, 0] },
-  power: { fingers: [32, 43, 16], outerCurl: 4, thumb: [10, -25, 50, 30] },
-  pinch: { fingers: [28, 38, 18], outerCurl: -5, thumb: [30, -10, 0, -20] },
-  support: { fingers: [-6, -5, -3], outerCurl: 2, thumb: [8, 0, 0, 0] },
-} as const;
+type AuthoredPose = ReadonlyMap<string, THREE.Quaternion>;
+type AuthoredPoses = Readonly<Record<FirstPersonGripPose, AuthoredPose>>;
+const SOURCE_POSE_WEIGHT = { relaxed: .28, power: .82, pinch: .82, support: .72 } as const;
 const deg = THREE.MathUtils.degToRad;
 
 interface HandAsset {
@@ -163,6 +160,7 @@ interface HandAsset {
   clone: typeof import('three/addons/utils/SkeletonUtils.js').clone;
   alignment: THREE.Matrix4;
   wristProfile: WristProfile;
+  authoredPoses: AuthoredPoses;
 }
 
 let source: Promise<HandAsset> | undefined;
@@ -171,6 +169,30 @@ function findBone(root: THREE.Object3D, name: string): THREE.Bone {
   const bone = root.getObjectByName(name);
   if (!(bone instanceof THREE.Bone)) throw new Error(`Right hand asset lacks ${name}`);
   return bone;
+}
+
+function retargetAuthoredPoses(root: THREE.Object3D, alignment: THREE.Matrix4): AuthoredPoses {
+  const result = { relaxed: new Map(), power: new Map(), pinch: new Map(), support: new Map() } as
+    Record<FirstPersonGripPose, Map<string, THREE.Quaternion>>;
+  const basis = new THREE.Matrix4();
+  const inverse = new THREE.Matrix4();
+  const mapped = new THREE.Matrix4();
+  const delta = new THREE.Quaternion();
+  const identity = new THREE.Quaternion();
+  for (const name of Object.keys(XR_HAND_POSES.relaxed) as (keyof typeof XR_HAND_POSES.relaxed)[]) {
+    const bone = findBone(root, name);
+    basis.extractRotation(mapped.multiplyMatrices(alignment, bone.matrixWorld));
+    inverse.copy(basis).invert();
+    for (const pose of Object.keys(result) as FirstPersonGripPose[]) {
+      const [x, y, z, w] = XR_HAND_POSES[pose][name];
+      delta.set(x, y, z, w).normalize();
+      // Both rigs use radians but their finger axes differ. Conjugate the
+      // rotation matrices (not quaternions) so reflected import bases also work.
+      mapped.makeRotationFromQuaternion(delta).multiply(basis).premultiply(inverse);
+      result[pose].set(name, identity.clone().slerp(delta.setFromRotationMatrix(mapped).normalize(), SOURCE_POSE_WEIGHT[pose]).normalize());
+    }
+  }
+  return result;
 }
 
 function loadHand(): Promise<HandAsset> {
@@ -209,7 +231,7 @@ function loadHand(): Promise<HandAsset> {
       if (node instanceof THREE.SkinnedMesh) wristProfile = readWristProfile(node, alignment);
     });
     if (!wristProfile) throw new Error('Right hand asset has no wrist section');
-    return { scene, clone, alignment, wristProfile };
+    return { scene, clone, alignment, wristProfile, authoredPoses: retargetAuthoredPoses(scene, alignment) };
   }).catch((error: unknown) => {
     source = undefined;
     throw error;
@@ -223,6 +245,7 @@ export class FirstPersonGrip {
   private readonly wristMount = new THREE.Bone();
   private skinSleeve?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private wristProfile?: WristProfile;
+  private authoredPoses?: AuthoredPoses;
   private anatomy: GenderAnatomySpec = MALE_ANATOMY;
   private height = 1;
   private readonly bind = new Map<string, { bone: THREE.Bone; rotation: THREE.Quaternion }>();
@@ -238,7 +261,7 @@ export class FirstPersonGrip {
     this.forearmBone.add(this.wristMount);
     this.group.add(this.forearmBone);
     if (overlay) this.wristMount.position.copy(WRIST);
-    void loadHand().then(({ scene, clone, alignment, wristProfile }) => {
+    void loadHand().then(({ scene, clone, alignment, wristProfile, authoredPoses }) => {
       if (this.disposed) return;
       const hand = clone(scene);
       const mount = new THREE.Group();
@@ -262,6 +285,7 @@ export class FirstPersonGrip {
       mount.add(hand);
       this.wristMount.add(mount);
       this.wristProfile = wristProfile;
+      this.authoredPoses = authoredPoses;
       this.skinSleeve = new THREE.Mesh(createWristSleeve(this.overlay, this.mirrorLeft), this.material);
       this.skinSleeve.name = this.overlay ? 'first-person-forearm-extension' : 'avatar-wrist-transition';
       this.skinSleeve.frustumCulled = false;
@@ -281,21 +305,32 @@ export class FirstPersonGrip {
     if (this.overlay) this.wristMount.rotation.x = overlayRollForItem(this.itemId);
     this.updateSleeve();
     if (this.bind.size === 0) return;
-    const { fingers, outerCurl, thumb } = POSES[this.pose];
     const profile = gripProfile(this.itemId);
-    const thumbAngles = profile?.thumb ?? thumb;
-    for (const { bone, rotation } of this.bind.values()) bone.quaternion.copy(rotation);
-    for (const [i, finger] of FINGERS.entries()) {
-      for (const [segment, joint] of JOINTS.entries()) {
-        const flex = profile?.fingers?.[i]?.[segment] ?? (fingers[segment]! + (segment === 0 ? i * outerCurl : 0));
-        this.bind.get(`${finger}_0${joint}_r`)!.bone.rotateZ(deg(-flex));
+    const authored = this.authoredPoses?.[this.pose];
+    for (const [name, { bone, rotation }] of this.bind) {
+      bone.quaternion.copy(rotation);
+      const override = name.startsWith('thumb') ? profile?.thumb : profile?.fingers;
+      const sourceRotation = !override && authored?.get(name);
+      if (sourceRotation) bone.quaternion.multiply(sourceRotation).normalize();
+    }
+
+    // Contact-specific fits have precedence over library presets. Applying the
+    // generic curls here as well would close through shafts and flat objects.
+    if (profile?.fingers) {
+      for (const [i, finger] of FINGERS.entries()) {
+        for (const [segment, joint] of JOINTS.entries()) {
+          const flex = profile.fingers[i]?.[segment];
+          if (flex !== undefined) this.bind.get(`${finger}_0${joint}_r`)!.bone.rotateZ(deg(-flex));
+        }
       }
     }
-    const base = this.bind.get('thumb_01_r')!.bone;
-    base.rotateX(deg(thumbAngles[0]));
-    base.rotateZ(deg(thumbAngles[1]));
-    base.rotateY(deg(thumbAngles[2]));
-    this.bind.get('thumb_02_r')!.bone.rotateZ(deg(thumbAngles[3]));
+    if (profile?.thumb) {
+      const base = this.bind.get('thumb_01_r')!.bone;
+      base.rotateX(deg(profile.thumb[0]));
+      base.rotateZ(deg(profile.thumb[1]));
+      base.rotateY(deg(profile.thumb[2]));
+      this.bind.get('thumb_02_r')!.bone.rotateZ(deg(profile.thumb[3]));
+    }
   }
 
   private updateSleeve(): void {
