@@ -12,6 +12,7 @@ import {
   normalizeGraphicsBrightness,
   normalizeGraphicsRenderScale,
   RUNNING_ROOM_CLOCK,
+  sampleOceanCurrent,
   type AvatarDNA,
   type ConstructData,
   type FlotsamPosition,
@@ -761,6 +762,10 @@ export class DriftSceneManager {
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
           this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
+        const flow = this.mode === 'room' && sky.sea.chop > .30
+          ? sampleOceanCurrent(sky.seed, this.camera.position.x, this.camera.position.z) : null;
+        if (this.oceanRenderer.mesh.visible) this.oceanRenderer.setCurrent(flow?.x ?? 0, flow?.z ?? 0);
+        else this.oceanExperiment?.setCurrent?.(flow?.x ?? 0, flow?.z ?? 0);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
         this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
         if (this.mode === 'room' && !worldFrozen) {

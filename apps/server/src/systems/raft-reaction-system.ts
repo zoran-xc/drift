@@ -45,6 +45,9 @@ export class RaftReaction {
   private roll = 0;
   private rollV = 0;
   private previous: RaftMotion | null = null;
+  private hull: { raft: ConstructData; massKg: number; supportKg: number } | null = null;
+
+  public invalidateHull(): void { this.hull = null; }
 
   public hit(raft: ConstructData, point: Vec3, force: Kick, riders: number): void {
     const tiles = Object.keys(raft.blocks).filter(key => key.split(',')[1] === '0' &&
@@ -67,14 +70,18 @@ export class RaftReaction {
     const riders = players.filter(p => onDeck(raft, p));
     let currentX = 0, currentZ = 0;
     if (worldSeed !== undefined && raft.kind === 'ship') {
-      const { massKg, supportKg } = getConstructBuoyancy(raft, riders.length);
+      if (this.hull?.raft !== raft) {
+        const { massKg, supportKg } = getConstructBuoyancy(raft);
+        this.hull = { raft, massKg, supportKg };
+      }
+      const { massKg, supportKg } = this.hull;
       if (supportKg > 0) {
         const v = raft.driftVelocity && typeof raft.driftVelocity === 'object'
           ? raft.driftVelocity : (raft.driftVelocity = { vx: 0, vz: 0 });
         if (!Number.isFinite(v.vx) || Math.abs(v.vx) > 1) v.vx = 0;
         if (!Number.isFinite(v.vz) || Math.abs(v.vz) > 1) v.vz = 0;
         followCurrent(v, sampleOceanCurrent(worldSeed, raft.origin.x, raft.origin.z),
-          hullResponse(massKg, supportKg), dt, 0.55);
+          hullResponse(massKg + riders.length * RAFT_WEIGHT.riderKg, supportKg), dt, 0.55);
         currentX = v.vx;
         currentZ = v.vz;
       }

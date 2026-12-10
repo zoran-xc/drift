@@ -1,4 +1,4 @@
-import { GAME_CONFIG, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
+import { GAME_CONFIG, isPositionOverRaft, RAFT_DECK_TOP_Y, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
 const MIN_PITCH = -1.52;
@@ -101,7 +101,9 @@ export function applyValidatedMovement(
   const raftOrigin = payload.posture === 'stand' || payload.posture === 'crouch' ? payload.raftOrigin : undefined;
   const lagX = construct && raftOrigin ? construct.origin.x - raftOrigin.x : 0;
   const lagZ = construct && raftOrigin ? construct.origin.z - raftOrigin.z : 0;
-  const rebase = Math.hypot(lagX, lagZ) <= 1;
+  const rebase = !!(construct && raftOrigin && Math.hypot(lagX, lagZ) <= 1 &&
+    Math.abs(payload.y - construct.origin.y - RAFT_DECK_TOP_Y) <= .12 &&
+    isPositionOverRaft(construct, payload.x + lagX, payload.z + lagZ, .06));
   const targetX = clamp(payload.x + (rebase ? lagX : 0), MIN_HORIZ_COORD, MAX_HORIZ_COORD);
   const targetY = clamp(payload.y, MIN_Y_COORD, MAX_Y_COORD);
   const targetZ = clamp(payload.z + (rebase ? lagZ : 0), MIN_HORIZ_COORD, MAX_HORIZ_COORD);

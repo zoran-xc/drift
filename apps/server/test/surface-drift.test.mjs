@@ -56,3 +56,15 @@ test('plank, barrel, stacked drops and loaded hulls respond differently to the s
   assert.ok(speed(drop) > speed(drop, 10));
   assert.ok(hullResponse(60, 168) > hullResponse(135, 168));
 });
+
+test('rebuilding a hull refreshes its cached drag without losing its momentum', () => {
+  const raft = createStarterShipConstruct();
+  const reaction = new RaftReaction();
+  reaction.step(raft, [], .05, 42);
+  for (let i = 2; i <= 18; i++) raft.blocks[`${i},0,0`] = { typeId: 'foundation', hp: 100, rotation: 0 };
+  const copy = structuredClone(raft);
+  reaction.invalidateHull();
+  const next = reaction.step(raft, [], .05, 42);
+  const fresh = new RaftReaction().step(copy, [], .05, 42);
+  assert.deepEqual([next.dx, next.dz, raft.driftVelocity], [fresh.dx, fresh.dz, copy.driftVelocity]);
+});
