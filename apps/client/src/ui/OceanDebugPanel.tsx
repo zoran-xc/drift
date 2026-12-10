@@ -2,9 +2,11 @@ import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
 import { MARINE_PRESETS, type CloudForm } from '../engine/marine-weather.js';
-import { FLOTSAM_VARIANTS, RESOURCE_PARCEL_MIN, RESOURCE_STACK_LIMIT, getItemDef,
+import { FLOTSAM_SPAWN_CONFIG, FLOTSAM_VARIANTS, RESOURCE_PARCEL_MIN, RESOURCE_STACK_LIMIT, getItemDef,
   type FlotsamKind, type WaterImpactMaterial } from '@drift/shared';
 import type { DemoResourceId, OceanDemoDrop } from '../engine/ocean-demo-drops.js';
+import type { FlotsamSpawnPreview } from '../engine/flotsam-spawn-overlay.js';
+import { useAppStore } from '../stores/app-store.js';
 import { DxSelect } from './kit/Select.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 
@@ -13,6 +15,7 @@ export interface OceanDebugState {
   preset: PresetId;
   closeup: boolean;
   probe: boolean;
+  spawn: FlotsamSpawnPreview;
   drop: { id: number; spec: OceanDemoDrop } | null;
 }
 
@@ -21,6 +24,7 @@ export const DEFAULT_OCEAN_DEBUG: OceanDebugState = {
   controls: { sea: 1, sky: 1, hour: 15.4, playing: true, precipitation: null, fog: null },
   closeup: false,
   probe: false,
+  spawn: { enabled: false, flight: false, radius: FLOTSAM_SPAWN_CONFIG.spawnRadius },
   drop: null,
 };
 
@@ -89,12 +93,15 @@ export function OceanDebugPanel({ state, onChange }: {
   state: OceanDebugState;
   onChange: (state: OceanDebugState) => void;
 }) {
-  const { controls, preset } = state;
+  const { controls, preset, spawn } = state;
   const [item, setItem] = useState('plank');
   const [count, setCount] = useState(1);
   const choices = dropChoices();
   const choice = (choices.find(entry => entry.value === item) ?? choices[0]!).choice;
   const resource = choice.kind === 'resource';
+  const roomCount = useAppStore(s => !s.inRoom ? null
+    : s.flotsam.reduce((count, body) => count + Number(body.active), 0)
+      + s.worldDrops.reduce((count, drop) => count + Number(drop.phase === 'floating'), 0));
   const quality = useSettingsStore((s) => s.settings.graphics.quality);
   const updateGraphics = useSettingsStore((s) => s.updateGraphics);
   const update = (patch: Partial<OceanPreviewControls>) => {
@@ -211,10 +218,38 @@ export function OceanDebugPanel({ state, onChange }: {
         </div>
       </details>
       <section className="studio-section">
+        <span className="studio-section-title">{t("漂浮物刷新预览")}</span>
+        <div className="studio-ocean-actions">
+          <button type="button" className="studio-chip" aria-pressed={spawn.enabled}
+            onClick={() => onChange({ ...state, spawn: { ...spawn, enabled: !spawn.enabled, flight: false } })}>
+            {t("高亮刷新区域")}
+          </button>
+          <button type="button" className="studio-chip" aria-pressed={spawn.flight}
+            onClick={() => onChange({ ...state, closeup: false, spawn: { ...spawn, enabled: true, flight: !spawn.flight } })}>
+            {t("第一人称飞行")}
+          </button>
+        </div>
+        {spawn.enabled && <>
+          <Dial label={t("预览范围")} value={spawn.radius} min={80} max={180} step={5}
+            reading={`${spawn.radius} m`} onChange={radius => onChange({ ...state, spawn: { ...spawn, radius } })} />
+          <p className="studio-ocean-note">
+            <span style={{ color: '#f6c460' }}>●</span> {t("黄色：近处、视野内、物品太密或已达上限")}<br />
+            <span style={{ color: '#6edf91' }}>●</span> {t("绿色：可刷新水域")}
+          </p>
+          <p className="studio-ocean-note">{t("船边 {0} 米 · 玩家身边 {1} 米 · 可见 {2} 米",
+            FLOTSAM_SPAWN_CONFIG.shipSafeRadius, FLOTSAM_SPAWN_CONFIG.playerSafeRadius, FLOTSAM_SPAWN_CONFIG.visibleRadius)}</p>
+          <p className="studio-ocean-note">{t("每个 {0} 米水域格最多 {1} 个 · 全房间 {2}",
+            FLOTSAM_SPAWN_CONFIG.cellSize, FLOTSAM_SPAWN_CONFIG.cellCap,
+            roomCount === null ? String(FLOTSAM_SPAWN_CONFIG.roomCap) : `${roomCount}/${FLOTSAM_SPAWN_CONFIG.roomCap}`)}</p>
+          <p className="studio-ocean-note">{t("飞行镜头按虚拟玩家计算，只预览，不改变服务器规则。")}</p>
+          {spawn.flight && <p className="studio-ocean-note">{t("鼠标移到海面。WASD 移动，Q / E 降升，按住右键转向。")}</p>}
+        </>}
+      </section>
+      <section className="studio-section">
         <span className="studio-section-title">{t("水线与落水")}</span>
         <div className="studio-ocean-actions">
           <button type="button" className="studio-chip" aria-pressed={state.closeup}
-            onClick={() => onChange({ ...state, closeup: !state.closeup })}>{t("近看水线")}</button>
+            onClick={() => onChange({ ...state, closeup: !state.closeup, spawn: { ...spawn, flight: false } })}>{t("近看水线")}</button>
           <button type="button" className="studio-chip" aria-pressed={state.probe}
             onClick={() => onChange({ ...state, probe: !state.probe })}>{t("折射标尺")}</button>
         </div>

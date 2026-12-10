@@ -17,6 +17,7 @@ import {
   type AvatarDNA,
   type ConstructData,
   type FlotsamBody,
+  type FlotsamObserver,
   type GraphicsQuality,
   type SeaState,
   type PlayerMovePayload,
@@ -35,6 +36,7 @@ import type { StudioGripAngle } from './first-person-grip.js';
 import { FirstPersonHand } from './first-person-hand.js';
 import { PickupOutline } from './pickup-outline.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
+import { FlotsamSpawnOverlay, type FlotsamSpawnPreview } from './flotsam-spawn-overlay.js';
 import { OceanAtmosphere, type OceanPreviewControls } from './ocean-atmosphere.js';
 import { OceanRenderer } from './ocean-renderer.js';
 import type { TerrainTestMode } from './player-animation.js';
@@ -149,6 +151,9 @@ export class DriftSceneManager {
   private oceanProbe: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly raftRenderer: RaftRenderer;
   private readonly flotsamAmbience: FlotsamAmbience;
+  private readonly flotsamSpawnOverlay = new FlotsamSpawnOverlay();
+  private flotsamSpawnPreview: FlotsamSpawnPreview | null = null;
+  private flotsamRoomBodies: readonly FlotsamBody[] = [];
   private readonly pickupOutline = new PickupOutline();
 
   private readonly sunLight: THREE.DirectionalLight;
@@ -296,6 +301,7 @@ export class DriftSceneManager {
       fogColor: this.skyFogColor,
       fogDensity: SKY_FOG_DENSITY,
     });
+    this.flotsamSpawnOverlay.bind(this.oceanRenderer.mesh.material);
     this.scene.add(this.oceanRenderer.mesh);
 
     this.raftRenderer = new RaftRenderer();
@@ -357,7 +363,11 @@ export class DriftSceneManager {
     const quality = this.renderer.extensions.has('EXT_color_buffer_float') ? this.quality : 'low';
     if (quality === this.advancedQuality) return;
     this.advancedQuality = quality;
-    this.replaceOceanSurface(quality === 'low' ? null : (_ocean, renderer) => createFftWater(renderer, true, quality));
+    this.replaceOceanSurface(quality === 'low' ? null : (_ocean, renderer) => {
+      const surface = createFftWater(renderer, true, quality);
+      if (surface.mesh.material instanceof THREE.ShaderMaterial) this.flotsamSpawnOverlay.bind(surface.mesh.material);
+      return surface;
+    });
   }
 
   private replaceOceanSurface(factory: OceanExperimentFactory | null): void {
@@ -399,6 +409,38 @@ export class DriftSceneManager {
       this.scene.add(probe);
     }
     if (this.oceanProbe) this.oceanProbe.visible = enabled;
+  }
+
+  public setFlotsamSpawnPreview(next: FlotsamSpawnPreview | null): void {
+    const previous = this.flotsamSpawnPreview;
+    this.flotsamSpawnPreview = this.atmosphere.preview && next?.enabled ? next : null;
+    if (!this.flotsamSpawnPreview) this.flotsamSpawnOverlay.hide();
+    const fly = this.flotsamSpawnPreview?.flight ?? false;
+    if (fly === Boolean(previous?.flight)) return;
+    this.resetDebugCamera();
+    if (!fly) return;
+    const ship = this.raftRenderer.getCurrentConstruct();
+    const player = this.mode === 'room' ? this.controller.getNetworkPose(ship) : null;
+    const start = player ?? (ship ? getRaftSpawnPoint(ship) : this.raftRenderer.group.position);
+    this.camera.position.set(start.x, start.y + GAME_CONFIG.PLAYER_EYE_HEIGHT, start.z);
+    this.camera.rotation.set(-.23, player?.yaw ?? -.65, 0, 'YXZ');
+    this.camera.getWorldDirection(this.debugViewRay);
+    this.debugFocusPoint.copy(this.camera.position).add(this.debugViewRay);
+    this.debugCamera.frame(this.camera, this.debugFocusPoint, 1);
+  }
+
+  private updateFlotsamSpawnPreview(nowMs: number): void {
+    const preview = this.flotsamSpawnPreview;
+    if (!preview) return;
+    const ship = this.raftRenderer.getCurrentConstruct();
+    const observers: FlotsamObserver[] = [];
+    if (this.mode === 'room') for (const player of this.roomPlayersData) {
+      const { x, y, z, yaw, pitch } = player;
+      if (x !== undefined && y !== undefined && z !== undefined && yaw !== undefined && pitch !== undefined)
+        observers.push({ x, y, z, yaw, pitch });
+    }
+    this.flotsamSpawnOverlay.update(nowMs, preview.radius, this.camera, ship ? [ship] : [], observers,
+      this.flotsamRoomBodies, this.contactDrops);
   }
 
   public demoOceanSplash(drop: OceanDemoDrop): void {
@@ -678,6 +720,7 @@ export class DriftSceneManager {
   }
 
   public setFlotsam(positions: readonly FlotsamBody[]): void {
+    this.flotsamRoomBodies = positions;
     this.flotsamAmbience.setRoomPositions(positions);
   }
 
@@ -691,7 +734,11 @@ export class DriftSceneManager {
   }
 
   public getLocalNetworkPose(): PlayerMovePayload | null {
-    return this.mode === 'room' ? this.controller.getNetworkPose(this.raftRenderer.getCurrentConstruct()) : null;
+    if (this.mode !== 'room') return null;
+    const pose = this.controller.getNetworkPose(this.raftRenderer.getCurrentConstruct());
+    // Developer freeflight is local only; its virtual eye never moves the server's protection zone.
+    if (this.debugCamera.active) return pose;
+    return { ...pose, fov: this.camera.getEffectiveFOV(), aspect: this.camera.aspect, eyeHeight: this.camera.position.y - pose.y };
   }
 
   public setPreviewNightBrightnessFloor(brightness: number | null): void {
@@ -825,12 +872,13 @@ export class DriftSceneManager {
       if (running || refresh) {
         const step = running ? dtSec : 0;
         this.update(step, nowMs, worldTimeMs, worldFrozen);
-        if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, this.getDebugFocusDistance(), dtSec)) {
+        if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, this.getDebugFocusDistance(), dtSec, this.flotsamSpawnPreview?.flight)) {
           this.firstPersonBody.group.visible = false;
           this.firstPersonHand.group.visible = false;
           const eye = this.camera.position;
           this.underwater = !!sky.preview && eye.y < getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale);
         }
+        this.updateFlotsamSpawnPreview(nowMs);
         const visualDt = sky.preview?.playing === false ? 0 : step;
         if (this.oceanProbe?.visible) {
           this.oceanProbe.position.x = this.raftRenderer.group.position.x;
@@ -1253,6 +1301,7 @@ export class DriftSceneManager {
     this.studioTerrainStage.root.removeFromParent();
     disposePlayerMesh(this.menuPlayer);
     this.studioTerrainStage.dispose();
+    this.flotsamSpawnOverlay.dispose();
     this.oceanProbe?.geometry.dispose();
     this.oceanProbe?.material.dispose();
     this.oceanRenderer.dispose();

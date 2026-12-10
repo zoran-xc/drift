@@ -1,3 +1,4 @@
+import { FLOTSAM_SPAWN_TINT } from '../flotsam-spawn-overlay.js';
 import { HURRICANE_SWELL } from '../hurricane-swell.js';
 import { CROSSING_SEAS } from '../crossing-seas.js';
 import { MARINE_MIST } from '../marine-mist.js';
@@ -127,6 +128,7 @@ varying vec4 vDisturbance;
 varying float vStormLip;
 ${UNDERWATER_SURFACE}
 ${MARINE_MIST}
+${FLOTSAM_SPAWN_TINT}
 
 void main() {
   vec3 view = cameraPosition - vWorld;
@@ -209,7 +211,7 @@ void main() {
     color = mix(color, uHorizon, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
     color = marineMist(color, cameraPosition, -V, depth, uSeaFog, uFogColor, L, uSunColor, uReflection);
   }
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(tintFlotsamSpawnZone(color, vSample), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

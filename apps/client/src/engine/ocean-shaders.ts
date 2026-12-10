@@ -1,3 +1,4 @@
+import { FLOTSAM_SPAWN_TINT } from './flotsam-spawn-overlay.js';
 import { HURRICANE_SWELL } from './hurricane-swell.js';
 import { CROSSING_SEAS } from './crossing-seas.js';
 import { MARINE_MIST } from './marine-mist.js';
@@ -91,6 +92,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uSurfaceNoise;
   ${UNDERWATER_SURFACE}
   ${MARINE_MIST}
+  ${FLOTSAM_SPAWN_TINT}
 
   void main() {
     vec3 eye=cameraPosition-vWorldPos;
@@ -173,7 +175,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
       color=mix(color,uSkyReflectionColor,max(atmos,smoothstep(151.,205.,dist)));
       color=marineMist(color,cameraPosition,-V,dist,uSeaFog,uFogColor,L,uSunColor,uLightStrength);
     }
-    gl_FragColor=vec4(color,1.);
+    gl_FragColor=vec4(tintFlotsamSpawnZone(color, vSeaUV),1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

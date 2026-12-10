@@ -22,7 +22,8 @@ const FLY_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'];
 const BUTTON_MASK = [1, 4, 2];
 const SIDE_CONTROL = 'input, textarea, select, button, a[href], [contenteditable], [role="textbox"], [role="combobox"], [role="slider"]';
 
-export function bindDebugCamera(view: HTMLElement, getManager: () => DriftSceneManager | null): () => void {
+export function bindDebugCamera(view: HTMLElement, getManager: () => DriftSceneManager | null,
+  flying = () => false): () => void {
   const mac = /Mac/i.test(navigator.platform);
   const events = new AbortController();
   const options = { signal: events.signal };
@@ -87,7 +88,7 @@ export function bindDebugCamera(view: HTMLElement, getManager: () => DriftSceneM
     } else if (e.key === 'Shift') {
       manager.setDebugCameraKey('Shift', e.shiftKey);
       return;
-    } else if (ARROW_KEYS.includes(e.code) || (drag?.mode === 'fly' && FLY_KEYS.includes(e.code))) {
+    } else if (ARROW_KEYS.includes(e.code) || ((drag?.mode === 'fly' || flying()) && FLY_KEYS.includes(e.code))) {
       manager.setDebugCameraKey('Shift', e.shiftKey);
       manager.setDebugCameraKey(e.code, true);
     } else return;
@@ -105,7 +106,7 @@ export function bindDebugCamera(view: HTMLElement, getManager: () => DriftSceneM
     const rect = view.getBoundingClientRect();
     getManager()?.scrollDebugCamera(
       delta * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1),
-      drag?.mode === 'fly',
+      drag?.mode === 'fly' || flying(),
       e.altKey ? 2 * (e.clientX - rect.left) / rect.width - 1 : 0,
       e.altKey ? 1 - 2 * (e.clientY - rect.top) / rect.height : 0,
     );

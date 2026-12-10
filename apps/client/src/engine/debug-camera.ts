@@ -68,7 +68,7 @@ export class DebugCamera {
     this.pivot.add(this.move);
   }
 
-  public update(camera: PerspectiveCamera, focusDistance: number, dt: number): boolean {
+  public update(camera: PerspectiveCamera, focusDistance: number, dt: number, levelHeight = false): boolean {
     const side = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) -
       Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
     const forward = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) -
@@ -77,7 +77,9 @@ export class DebugCamera {
     if (!this.active && !side && !forward && !up) return false;
     this.takeOver(camera, focusDistance);
     if (side || forward || up) {
-      this.move.set(side, up, -forward).normalize().applyQuaternion(this.rotation);
+      this.move.set(side, levelHeight ? 0 : up, -forward).applyQuaternion(this.rotation);
+      if (levelHeight) this.move.y += up;
+      this.move.normalize();
       const boost = this.keys.has('Shift') ? 5 : 1;
       this.pivot.addScaledVector(this.move, dt * this.speed * boost);
     }

@@ -18,6 +18,7 @@ function syncOceanDebug(manager: DriftSceneManager, debug: OceanDebugState | nul
   manager.setOceanPreview(debug?.controls ?? null);
   manager.setSplashCloseup(debug?.closeup ?? false);
   manager.setOceanProbe(debug?.probe ?? false);
+  manager.setFlotsamSpawnPreview(debug?.spawn ?? null);
 }
 
 export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWorld = null }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null; developerTab: string; previewWorld?: WorldSnapshot | null }) {
@@ -65,9 +66,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const settings = useSettingsStore((s) => s.settings);
   const studioActive = avatarDebug;
   const debugActive = studioActive || oceanDebug !== null;
+  const spawnFlight = oceanDebug?.spawn.flight ?? false;
+  useEffect(() => {
+    // Entering flight is an explicit handoff from the panel to the scene.
+    if (spawnFlight) containerRef.current?.focus({ preventScroll: true });
+  }, [spawnFlight]);
   useEffect(() => {
     const view = containerRef.current;
-    if (debugActive && view) return bindDebugCamera(view, () => managerRef.current);
+    if (debugActive && view) return bindDebugCamera(view, () => managerRef.current, () => debugRef.current.oceanDebug?.spawn.flight ?? false);
   }, [debugActive, developerTab]);
   useEffect(() => {
     debugRef.current = { avatarDebug, oceanDebug };
