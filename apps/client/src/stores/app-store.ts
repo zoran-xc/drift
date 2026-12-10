@@ -31,6 +31,9 @@ export interface RoomPlayerItem {
   pitch: number;
   posture: PlayerPosture;
   hp: number;
+  hunger: number;
+  thirst: number;
+  oxygen: number;
   life: PlayerLife;
   carriedBy: string;
   lifeEpoch: number;

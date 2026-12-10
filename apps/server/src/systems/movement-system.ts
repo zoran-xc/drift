@@ -1,4 +1,4 @@
-import { GAME_CONFIG, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, isPositionOverRaft, RAFT_DECK_TOP_Y, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
+import { GAME_CONFIG, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, isSurvivalWeakened, WEAK_MOVEMENT_FACTOR, isPositionOverRaft, RAFT_DECK_TOP_Y, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
 const MIN_PITCH = -1.52;
@@ -135,6 +135,16 @@ export function applyValidatedMovement(
   }
 
   const onDeck = payload.posture === 'stand' || isCrouching(payload.posture);
+  const weakened = isSurvivalWeakened(player.hunger, player.thirst);
+  if (weakened) {
+    const speed = (payload.posture === 'swim' ? GAME_CONFIG.SWIM_SPEED : GAME_CONFIG.WALK_SPEED) * WEAK_MOVEMENT_FACTOR;
+    const distance = Math.hypot(nextX - player.x, nextZ - player.z);
+    const allowed = (speed + .25) * clamp(dtSec, .001, .25);
+    if (distance > allowed) {
+      nextX = player.x + (nextX - player.x) * allowed / distance;
+      nextZ = player.z + (nextZ - player.z) * allowed / distance;
+    }
+  }
   const target = { x: nextX, y: nextY, z: nextZ };
   const stance = onDeck ? getRaftGroundPosture(construct, player, { ...target, y: player.y }, isCrouching(payload.posture), player.posture === 'crouch-low') : payload.posture;
   const next = resolveRaftMovement(construct, player, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
@@ -145,7 +155,7 @@ export function applyValidatedMovement(
   player.pitch = clampedPitch;
   player.posture = stance;
   player.moving = payload.moving;
-  player.sprinting = payload.sprinting && !isCrouching(stance);
+  player.sprinting = payload.sprinting && !isCrouching(stance) && !weakened;
 
   return true;
 }

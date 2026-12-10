@@ -12,9 +12,6 @@ import { RaftBuildHud } from './hud/RaftBuildHud.js';
 import { PlayerLifeHud, getRescuePrompt } from './hud/PlayerLifeHud.js';
 import { useHudHotkeys } from './hud/use-hud-hotkeys.js';
 
-/** 生存系统接入前的占位数值（0..1） */
-const PLACEHOLDER_VITALS = { health: 1, thirst: 0.88, hunger: 0.92 } as const;
-
 /**
  * 减法 HUD：常驻只有「状态条 + 快捷栏」；
  * 准星提示、聊天、锁定提示都按需出现，房间信息收进暂停菜单。
@@ -34,7 +31,12 @@ export function GameHud() {
   const setInventoryOpen = useAppStore((s) => s.setInventoryOpen);
   const player = useAppStore((s) => s.players.find(item => item.userId === s.user?.id));
   const rescue = useAppStore(getRescuePrompt);
-  const vitals = { ...PLACEHOLDER_VITALS, health: (player?.hp ?? 100) / 100 };
+  const vitals = {
+    health: (player?.hp ?? 100) / 100,
+    thirst: (player?.thirst ?? 100) / 100,
+    hunger: (player?.hunger ?? 100) / 100,
+    oxygen: (player?.oxygen ?? 100) / 100,
+  };
   const keyBindings = useSettingsStore((s) => s.settings.keyBindings);
 
   useHudHotkeys();

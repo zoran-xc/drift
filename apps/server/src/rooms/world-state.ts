@@ -13,6 +13,10 @@ export class PlayerRoomState extends Schema {
   pitch = 0;
   posture: PlayerPosture = 'stand';
   hp = 100;
+  hunger = 100;
+  thirst = 100;
+  oxygen = 100;
+  headUnderwater = false;
   life: PlayerLife = 'alive';
   carriedBy = '';
   lifeEpoch = 0;
@@ -44,6 +48,9 @@ defineTypes(PlayerRoomState, {
   sprinting: 'boolean',
   selectedHotbar: 'number',
   avatarDnaJson: 'string',
+  hunger: 'number',
+  thirst: 'number',
+  oxygen: 'number',
 });
 
 export class FlotsamRoomState extends Schema {

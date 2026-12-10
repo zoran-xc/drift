@@ -20,6 +20,9 @@ import {
   type RoomResumeSeat,
   canPauseRoom,
   getOceanDay,
+  getOceanEnvironment,
+  getWaveHeight,
+  WAVE_PERIOD_SEC,
   getOceanTimeSec,
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
@@ -51,6 +54,7 @@ import { createFlotsamPassage } from '../systems/flotsam-passage.js';
 import { createFlotsamSpawnMemory, mergeTouchingLeaves, refreshNaturalFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
 import { mergeTouchingParcels, sampleDropDeckWave, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
+import { advancePlayerSurvival } from '../systems/player-survival-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { tryCraftInventoryRecipe } from '../systems/crafting-system.js';
@@ -238,6 +242,7 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     const canFloatAt = (x: number, z: number) => getTerrainHeight(seed, x, z) < GAME_CONFIG.SEA_LEVEL;
     let supportCheckSec = 0;
+    let survivalStepSec = 0;
     this.setSimulationInterval((dtMs) => {
       if (this.worldClock.pausedAtMs !== null) return;
       const dt = Math.min(0.1, dtMs / 1000);
@@ -304,6 +309,18 @@ export class WorldRoom extends Room<WorldRoomState> {
         now, seed, spawnMemory, manualFloating, spawnAllowed, undefined, undefined, lanes, seasonSec);
       this.snapshot.nextFlotsamEmergenceAt = spawnMemory.nextEmergenceAt;
       const connected = new Set(this.userToClient.keys());
+      survivalStepSec += dt;
+      if (survivalStepSec >= .2) {
+        const oceanTime = getOceanTimeSec(now);
+        const waveScale = getOceanEnvironment(oceanTime, seed, this.worldClock.dayOffsetSec ?? 0).sea.waveScale;
+        for (const player of living) {
+          if (!connected.has(player.userId) || this.snapshot.players[player.userId]?.mode === 'creative') continue;
+          advancePlayerSurvival(player, this.snapshot.mode, survivalStepSec,
+            getWaveHeight(player.x, player.z, oceanTime % WAVE_PERIOD_SEC, waveScale));
+          savePlayerLife(player, this.snapshot.players[player.userId]);
+        }
+        survivalStepSec = 0;
+      }
       advancePlayerLife(swimmers, connected, player => savePlayerLife(player, this.snapshot.players[player.userId]));
     }, this.patchRate);
   }

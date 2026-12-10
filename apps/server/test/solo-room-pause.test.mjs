@@ -242,3 +242,51 @@ test('new room synchronizes nearby starter debris once, and reopening a checkpoi
   assert.equal(restored.generation, saved.flotsam[0].generation);
   assert.equal(Array.from(reopened.state.flotsam).filter(body => body.active).length, entries.length - 1);
 });
+
+test('authoritative survival replicates to a real client, pauses, then respawns on the raft', { timeout: 15000 }, async t => {
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const secret = 'isolated-room-survival-fixture';
+  const server = spawn(process.execPath, ['dist/index.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'development', DRIFT_LOCAL_DEV_LOGIN: '1', JWT_SECRET: secret, DATABASE_URL: '' },
+    stdio: 'ignore',
+  });
+  t.after(() => server.kill());
+  await waitFor(async () => {
+    try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; }
+  }, 'test server never started');
+  const id = 'survival-room-host';
+  const snapshot = createInitialWorldSnapshot({ name: 'Survival room fixture', worldSeed: 42 });
+  snapshot.players[id] = { ...createInitialPlayerSave(id, id), position: { x: 10, y: -6, z: 12 }, hp: 2,
+    hunger: 0, thirst: 0, oxygen: 2 };
+  const host = await new Client(`ws://127.0.0.1:${port}`).create(WORLD_ROOM_NAME, {
+    token: jwt.sign({ userId: id, username: id }, secret), action: 'create',
+    protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION, snapshot,
+  });
+  t.after(() => { try { host.connection.close(); } catch {} });
+  let clock, checkpoint;
+  host.onMessage(ServerMessage.ROOM_CLOCK, msg => { clock = msg; });
+  host.onMessage(ServerMessage.SNAPSHOT_SYNC, msg => { if (msg.requestId === 'survival-restore') checkpoint = msg.snapshot; });
+  host.onMessage(ServerMessage.RAFT_MOTION, () => {});
+  const player = await waitFor(() => host.state.players?.get(id), 'missing player state');
+  assert.equal(player.hunger, 0);
+  assert.equal(player.thirst, 0);
+  await waitFor(() => player.oxygen < 2, 'oxygen did not drain');
+  host.send(ClientMessage.SET_WORLD_PAUSED, true);
+  await waitFor(() => clock?.pausedAtMs != null, 'pause not acknowledged');
+  const frozen = [player.hp, player.oxygen];
+  await sleep(450);
+  assert.deepEqual([player.hp, player.oxygen], frozen);
+  host.send(ClientMessage.SET_WORLD_PAUSED, false);
+  await waitFor(() => player.life === 'dead', 'survival damage did not cause death');
+  host.send(ClientMessage.PLAYER_LIFE, { kind: 'respawn' });
+  await waitFor(() => player.life === 'alive' && player.lifeEpoch === 1, 'respawn did not reset life');
+  assert.ok(player.hp === 100 && player.hunger > 99 && player.thirst > 99 && player.oxygen === 100);
+  host.send(ClientMessage.REQUEST_SNAPSHOT, { requestId: 'survival-restore' });
+  await waitFor(() => checkpoint?.players[id], 'no survival checkpoint');
+  assert.ok(checkpoint.players[id].hunger > 99 && checkpoint.players[id].thirst > 99);
+  assert.equal(checkpoint.players[id].oxygen, 100);
+});

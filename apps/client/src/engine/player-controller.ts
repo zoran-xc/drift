@@ -118,6 +118,8 @@ export class FirstPersonController {
     if (!settings.controls.toggleCrouch) this.crouchToggled = false;
   }
 
+  public setSurvivalWeakened(weakened: boolean): void { this.moveInput.survivalWeakened = weakened; }
+
   public setInputEnabled(enabled: boolean): void {
     if (this.inputEnabled === enabled) return;
     this.inputEnabled = enabled;

@@ -3,6 +3,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   createInitialWorldSnapshot,
   type WorldSnapshot,
+  type WorldDifficulty,
 } from '@drift/shared';
 import { login, register, setStoredToken } from '../net/api.js';
 import { createHostedRoom, joinRoomByCode } from '../net/room-client.js';
@@ -18,6 +19,7 @@ import { useAvatarStore } from '../stores/avatar-store.js';
 import { formatError, formatTimestamp } from './format.js';
 import { DxSelect } from './kit/Select.js';
 import { MenuPage } from './MenuPage.js';
+
 import {
   PlayIcon,
   DownloadIcon,
@@ -25,6 +27,8 @@ import {
   TrashIcon,
   UploadIcon,
 } from './icons.js';
+
+const DIFFICULTY_LABEL: Record<WorldDifficulty, string> = { chill: '和平', easy: '简单', standard: '普通', hard: '困难' };
 
 interface ModalProps {
   onClose: () => void;
@@ -126,7 +130,7 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
   const [managedWorldId, setManagedWorldId] = useState<string | null>(null);
   const [worldName, setWorldName] = useState('');
   const [seedInput, setSeedInput] = useState('');
-  const [mode, setMode] = useState<'standard' | 'chill'>('standard');
+  const [mode, setMode] = useState<WorldDifficulty>('standard');
   const [busy, setBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -233,11 +237,8 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
             </label>
             <div className="game-field">
               <label htmlFor="world-difficulty">{t('难度')}</label>
-              <DxSelect<'standard' | 'chill'> id="world-difficulty" label={t('难度')} value={mode} onChange={setMode}
-                options={[
-                  { value: 'standard', label: t('标准') },
-                  { value: 'chill', label: t('轻松') },
-                ]} />
+              <DxSelect<WorldDifficulty> id="world-difficulty" label={t('难度')} value={mode} onChange={setMode}
+                options={(Object.keys(DIFFICULTY_LABEL) as WorldDifficulty[]).map(value => ({ value, label: t(DIFFICULTY_LABEL[value]) }))} />
             </div>
           </details>
           <button type="submit" className="game-btn game-btn--primary" disabled={busy || connecting}>
@@ -284,7 +285,7 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
                       <dl>
                         <div><dt>{t('创建于')}</dt><dd>{formatTimestamp(world.createdAt)}</dd></div>
                         <div><dt>{t('最近保存')}</dt><dd>{formatTimestamp(world.updatedAt)}</dd></div>
-                        <div><dt>{t('难度')}</dt><dd>{world.mode === 'chill' ? t('轻松') : t('标准')}</dd></div>
+                        <div><dt>{t('难度')}</dt><dd>{t(DIFFICULTY_LABEL[world.mode] ?? DIFFICULTY_LABEL.standard)}</dd></div>
                       </dl>
                       <div className="dx-world-actions">
                         <button type="button" className="game-btn game-btn--primary game-btn--sm" disabled={connecting}

@@ -1,3 +1,4 @@
+import type { WorldDifficulty } from '../world/survival.js';
 import type { FlotsamSaveData, SurfaceDriftVelocity } from '../world/flotsam.js';
 import type { AvatarDNA } from './avatar.js';
 
@@ -66,6 +67,9 @@ export interface PlayerSaveData {
   pitch: number;
   mode: PlayerMode;
   hp: number;
+  hunger?: number;
+  thirst?: number;
+  oxygen?: number;
   life?: PlayerLife;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
@@ -95,7 +99,7 @@ export interface WorldSnapshot {
   worldId: string;
   name: string;
   worldSeed: number;
-  mode: 'standard' | 'chill';
+  mode: WorldDifficulty;
   createdAt: number;
   updatedAt: number;
   /** 昼夜进度 [0, 1)，0.25 为正午，0.75 为午夜 */

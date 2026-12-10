@@ -2,6 +2,7 @@ import { GAME_CONFIG, WORLD_GRAVITY_MPS2 } from '../config/game-config.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import { getBuoyancyRatio } from './buoyancy.js';
+import { WEAK_MOVEMENT_FACTOR } from './survival.js';
 import { getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
 
 /** Player-foot thresholds, not the rendered ocean height. */
@@ -49,6 +50,7 @@ export interface PlayerMoveInput {
   jumpHeld: boolean;
   crouchActive: boolean;
   sprintRequested: boolean;
+  survivalWeakened?: boolean;
 }
 
 function updateSwimVertical(
@@ -130,12 +132,13 @@ export function stepPlayerPhysics(
   const wantsCrouch = input.crouchActive || state.returnToCrouch === true;
   const initialStance = grounded ? getRaftGroundPosture(construct, state, state, wantsCrouch, wasLow) : 'stand';
   const crouched = grounded && isCrouching(initialStance);
-  const sprinting = input.sprintRequested && hasInput && !input.crouchActive && !crouched;
-  const speed = state.swimming
+  const sprinting = input.sprintRequested && !input.survivalWeakened && hasInput && !input.crouchActive && !crouched;
+  const speed = (state.swimming
     ? GAME_CONFIG.SWIM_SPEED * (sprinting ? 1.25 : 1)
     : crouched
       ? GAME_CONFIG.WALK_SPEED * (initialStance === 'crouch-low' ? .38 : .55)
-      : grounded && sprinting ? GAME_CONFIG.SPRINT_SPEED : GAME_CONFIG.WALK_SPEED;
+      : grounded && sprinting ? GAME_CONFIG.SPRINT_SPEED : GAME_CONFIG.WALK_SPEED) *
+    (input.survivalWeakened ? WEAK_MOVEMENT_FACTOR : 1);
   const forward = input.forward / Math.max(1, inputLength);
   const strafe = input.strafe / Math.max(1, inputLength);
   // The vertical keys override pitch, but let W/A/S/D continue to steer horizontally.

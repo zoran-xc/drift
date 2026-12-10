@@ -1,4 +1,4 @@
-import { isCrouching, getRaftSpawnPoint, getShipFlagAnchor, isPositionOverRaft, RAFT_DECK_TOP_Y,
+import { isCrouching, getRaftSpawnPoint, getShipFlagAnchor, normalizeVital, isPositionOverRaft, RAFT_DECK_TOP_Y,
   type ConstructData, type PlayerSaveData } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
@@ -6,6 +6,9 @@ const RESCUE_REACH = 2.2;
 
 export function loadPlayerLife(player: PlayerRoomState, save: PlayerSaveData): void {
   player.hp = Number.isFinite(save.hp) ? Math.max(0, Math.min(save.hp, 100)) : 100;
+  player.hunger = normalizeVital(save.hunger);
+  player.thirst = normalizeVital(save.thirst);
+  player.oxygen = normalizeVital(save.oxygen);
   player.life = player.hp > 0 ? 'alive' : save.life === 'downed' ? 'downed' : 'dead';
   savePlayerLife(player, save);
 }
@@ -13,6 +16,9 @@ export function loadPlayerLife(player: PlayerRoomState, save: PlayerSaveData): v
 export function savePlayerLife(player: PlayerRoomState, save?: PlayerSaveData): void {
   if (!save) return;
   save.hp = player.hp;
+  save.hunger = player.hunger;
+  save.thirst = player.thirst;
+  save.oxygen = player.oxygen;
   save.life = player.life;
   save.position = { x: player.x, y: player.y, z: player.z };
   save.yaw = player.yaw;
@@ -21,6 +27,10 @@ export function savePlayerLife(player: PlayerRoomState, save?: PlayerSaveData): 
 
 function restore(player: PlayerRoomState): void {
   player.hp = 100;
+  player.hunger = 100;
+  player.thirst = 100;
+  player.oxygen = 100;
+  player.headUnderwater = false;
   player.life = 'alive';
   player.carriedBy = '';
   player.pitch = 0;

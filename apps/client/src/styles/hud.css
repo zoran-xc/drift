@@ -92,18 +92,23 @@
   animation: hud-held 2.2s var(--hud-ease) forwards;
 }
 
-/* 状态条：三列等宽，与快捷栏底板同宽对齐 */
+/* 两行固定高度，氧气出现或消失时其他状态条不移动。 */
 .hud-vitals {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
+  grid-template: repeat(2, 15px) / repeat(2, minmax(0, 1fr));
+  gap: 5px 14px;
   margin-bottom: 10px;
   padding: 0 4px;
 }
+.hud-vitals > .vital--oxygen { grid-area: 1 / 1; }
+.hud-vitals > .vital--thirst { grid-area: 1 / 2; }
+.hud-vitals > .vital--health { grid-area: 2 / 1; }
+.hud-vitals > .vital--hunger { grid-area: 2 / 2; }
 .vital { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .vital--health { --vital-hi: #f5826c; --vital-lo: #bd3a2c; }
 .vital--thirst { --vital-hi: #87daf5; --vital-lo: #2e89b3; }
 .vital--hunger { --vital-hi: #f7cf80; --vital-lo: #bf7e2b; }
+.vital--oxygen { --vital-hi: #ccf5ef; --vital-lo: #4bafad; }
 
 .vital-icon {
   flex: none;
@@ -121,9 +126,13 @@
 .vital-gloss { fill: rgb(255 255 255 / 0.4); }
 .vital-tick { stroke: rgb(0 0 0 / 0.32); stroke-width: 1; vector-effect: non-scaling-stroke; }
 
-.vital.is-low .vital-icon { fill: var(--hud-danger); animation: hud-beat 0.9s ease-in-out infinite; }
-.vital.is-low .vital-fill { animation: hud-blink 0.9s ease-in-out infinite; }
+.vital.is-low { --vital-hi: #ff8b78; --vital-lo: #c23d30; }
+.vital.is-low .vital-icon { animation: hud-beat 0.9s ease-in-out infinite; }
+.vital.is-low .vital-bar { animation: hud-blink 0.9s ease-in-out infinite; }
 .vital.is-low .vital-edge { stroke: rgb(226 92 71 / 0.85); }
+@media (prefers-reduced-motion: reduce) {
+  .vital.is-low .vital-icon, .vital.is-low .vital-bar { animation: none; }
+}
 
 /* 快捷栏：清晰半透明托盘底板 + 高对比度槽位（原位不变，选中物品放大） */
 .hud-hotbar {

@@ -1,3 +1,4 @@
+import { normalizeVital } from '@drift/shared';
 import { localizeServerText } from '../i18n/server-text.js';
 import { t } from '../i18n/language.js';
 import { Client, type Room } from 'colyseus.js';
@@ -76,6 +77,9 @@ interface RemotePlayerLike {
   selectedHotbar?: unknown;
   avatarDnaJson?: unknown;
   hp?: unknown;
+  hunger?: unknown;
+  thirst?: unknown;
+  oxygen?: unknown;
   life?: unknown;
   carriedBy?: unknown;
   lifeEpoch?: unknown;
@@ -253,7 +257,10 @@ function extractPlayersFromState(
       yaw: finiteOr(raw.yaw, 0),
       pitch: finiteOr(raw.pitch, 0),
       posture: parsePosture(raw.posture),
-      hp: finiteOr(raw.hp, 100),
+      hp: normalizeVital(raw.hp),
+      hunger: normalizeVital(raw.hunger),
+      thirst: normalizeVital(raw.thirst),
+      oxygen: normalizeVital(raw.oxygen),
       life: raw.life === 'downed' || raw.life === 'dead' ? raw.life : 'alive',
       carriedBy: typeof raw.carriedBy === 'string' ? raw.carriedBy : '',
       lifeEpoch: finiteOr(raw.lifeEpoch, 0),

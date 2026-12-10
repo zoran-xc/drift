@@ -751,6 +751,7 @@ export class DriftSceneManager {
 
   private localLifeBlocked = false;
   public setLocalLifeBlocked(blocked: boolean): void { this.localLifeBlocked = blocked; }
+  public setLocalSurvivalWeakened(weakened: boolean): void { this.controller.setSurvivalWeakened(weakened); }
 
   public getLocalNetworkPose(): PlayerMovePayload | null {
     if (this.mode !== 'room') return null;

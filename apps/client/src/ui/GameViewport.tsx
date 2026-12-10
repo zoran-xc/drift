@@ -1,3 +1,4 @@
+import { isSurvivalWeakened } from '@drift/shared';
 import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
 import { useEffect, useRef, useState } from 'react';
@@ -149,6 +150,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
         restoredPoseRoomRef.current = state.roomMeta.roomId;
         appliedLife.current = { room: state.roomMeta.roomId, epoch: local.lifeEpoch, life: local.life };
         mgr.setLocalLifeBlocked(local.life !== 'alive');
+        mgr.setLocalSurvivalWeakened(isSurvivalWeakened(local.hunger, local.thirst));
       }
       mgr.setWorldDrops(state.worldDrops);
       mgr.setFlotsam(state.flotsam);
@@ -269,6 +271,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       restoredPoseRoomRef.current = null;
       appliedLife.current = null;
       mgr.setLocalLifeBlocked(false);
+      mgr.setLocalSurvivalWeakened(false);
       return;
     }
     const me = players.find(p => p.userId === user.id);
@@ -283,6 +286,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       useAppStore.getState().setSelectedHotbar(me.selectedHotbar);
     }
     mgr.setLocalLifeBlocked(me.life !== 'alive');
+    mgr.setLocalSurvivalWeakened(isSurvivalWeakened(me.hunger, me.thirst));
     appliedLife.current = { room: roomMeta.roomId, epoch: me.lifeEpoch, life: me.life };
   }, [inRoom, players, roomMeta, user]);
 

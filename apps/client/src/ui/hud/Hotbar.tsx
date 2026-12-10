@@ -9,8 +9,8 @@ interface HotbarProps {
   selected: number;
   keyBindings: KeyBindings;
   onSelect: (index: number) => void;
-  /** 生存数值 0..1；生存系统接入前由调用方传入占位值 */
-  vitals: { health: number; thirst: number; hunger: number };
+  /** 生存数值 0..1。 */
+  vitals: { health: number; thirst: number; hunger: number; oxygen: number };
 }
 
 /** 底部唯一常驻组：手持物名 → 状态条 → 9 格快捷栏，三者共享同一宽度轴线。 */
@@ -29,8 +29,9 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
       )}
 
       <div className="hud-vitals">
-        <VitalBar kind="health" value={vitals.health} />
+        {vitals.oxygen < 1 && <VitalBar kind="oxygen" value={vitals.oxygen} />}
         <VitalBar kind="thirst" value={vitals.thirst} />
+        <VitalBar kind="health" value={vitals.health} />
         <VitalBar kind="hunger" value={vitals.hunger} />
       </div>
 

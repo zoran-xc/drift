@@ -1,3 +1,4 @@
+import { normalizeVital, normalizeWorldDifficulty, type WorldDifficulty } from './survival.js';
 import { OLD_WOOD_DECK } from '../registries/blocks.js';
 import { GAME_CONFIG } from '../config/game-config.js';
 import { isParcelResource, isWearableItem, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
@@ -122,6 +123,9 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
     pitch: 0,
     mode: 'survival',
     hp: 100,
+    hunger: 100,
+    thirst: 100,
+    oxygen: 100,
     selectedHotbar: 0,
     inventory,
   };
@@ -130,7 +134,7 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
 export function createInitialWorldSnapshot(params: {
   name: string;
   worldSeed?: number;
-  mode?: 'standard' | 'chill';
+  mode?: WorldDifficulty;
 }): WorldSnapshot {
   const now = Date.now();
   const trimmedName = params.name.trim() || '未命名海域';
@@ -139,7 +143,7 @@ export function createInitialWorldSnapshot(params: {
     worldId: generateWorldId(),
     name: trimmedName,
     worldSeed: params.worldSeed ?? generateWorldSeed(),
-    mode: params.mode ?? 'standard',
+    mode: normalizeWorldDifficulty(params.mode),
     createdAt: now,
     updatedAt: now,
     dayTime: (9 - 6) / 24, // Stored day phase starts at 06:00.
@@ -167,6 +171,9 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
   const flotsam = normalizeFlotsam(data.flotsam);
   const players = Object.fromEntries(Object.entries(data.players ?? {}).map(([id, player]) => [id, {
     ...player,
+    hunger: normalizeVital(player?.hunger),
+    thirst: normalizeVital(player?.thirst),
+    oxygen: normalizeVital(player?.oxygen),
     inventory: Array.isArray(player?.inventory)
       ? player.inventory.map(slot => slot && Object.hasOwn(ITEM_REGISTRY, slot.itemId) ? slot : null) : [],
     equipment: Object.fromEntries(Object.entries(player?.equipment ?? {})
@@ -177,7 +184,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     worldId: data.worldId,
     name: data.name,
     worldSeed: data.worldSeed,
-    mode: data.mode === 'chill' ? 'chill' : 'standard',
+    mode: normalizeWorldDifficulty(data.mode),
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
     ...(typeof data.seasonEpochSec === 'number' && Number.isFinite(data.seasonEpochSec) ? { seasonEpochSec: data.seasonEpochSec } : {}),
