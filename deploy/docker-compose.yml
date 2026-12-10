@@ -1,0 +1,17 @@
+services:
+  drift-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    container_name: drift-server
+    restart: unless-stopped
+    ports:
+      - "${PORT:-2567}:2567"
+    env_file:
+      - ../.env
+    volumes:
+      # 仅持久化用户账号 SQLite；世界存档保存在玩家浏览器 IndexedDB 中
+      - drift_auth_data:/app/apps/server/data
+
+volumes:
+  drift_auth_data:

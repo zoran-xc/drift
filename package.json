@@ -1,0 +1,23 @@
+{
+  "name": "drift",
+  "version": "0.0.1",
+  "private": true,
+  "description": "浮木 (Drift) — Three.js 网页联机海上生存建造游戏",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @drift/shared --filter @drift/server --filter @drift/client dev",
+    "dev:client": "pnpm --filter @drift/client dev",
+    "dev:server": "pnpm --filter @drift/server dev",
+    "build": "pnpm --filter @drift/shared build && pnpm --filter @drift/server build && pnpm --filter @drift/client build",
+    "typecheck": "pnpm -r typecheck",
+    "clean": "pnpm -r clean",
+    "release": "bash deploy/release.sh",
+    "deploy": "bash deploy/deploy.sh"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
