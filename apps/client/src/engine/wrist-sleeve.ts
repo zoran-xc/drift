@@ -81,12 +81,8 @@ export function createWristSleeve(overlay: boolean, mirror: boolean): THREE.Buff
   return geometry;
 }
 
-const ARM_AXIS = new THREE.Vector3(.20, -.18, .145).normalize();
-const X = new THREE.Vector3(1, 0, 0);
-const ARM_BEND = new THREE.Quaternion().setFromUnitVectors(X, ARM_AXIS);
 const offset = new THREE.Vector3();
 const radial = new THREE.Vector3();
-const bend = new THREE.Quaternion();
 
 /** Distal rings follow the wrist joint; progressively hand twist off to the forearm. */
 export function updateWristSleeve(geometry: THREE.BufferGeometry, profile: WristProfile, spec: GenderAnatomySpec,
@@ -97,11 +93,8 @@ export function updateWristSleeve(geometry: THREE.BufferGeometry, profile: Wrist
   for (const [i, section] of anatomy.entries()) {
     const d = section.distance;
     const axialScale = d <= 0 ? wrist.scale.x : height;
-    // Move from the palm's tangent to the forearm instead of kinking at the pivot.
-    const blend = overlay ? THREE.MathUtils.smoothstep(d, -.016, .076) : 0;
     const mix = THREE.MathUtils.smoothstep(d, -.015, .041);
     const roll = twist * (1 - THREE.MathUtils.smoothstep(d, -.016, .123) * .74);
-    bend.identity().slerp(ARM_BEND, blend);
     for (let j = 0; j < SIDES; j++) {
       const angle = j * (2 * Math.PI / SIDES);
       const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -113,8 +106,9 @@ export function updateWristSleeve(geometry: THREE.BufferGeometry, profile: Wrist
       const z = THREE.MathUtils.lerp(handZ, sin * (section.depth || r) * height, mix);
       const side = mirror ? -y : y;
       const cr = Math.cos(roll), sr = Math.sin(roll);
-      radial.set(0, cr * side - sr * z, sr * side + cr * z).applyQuaternion(bend);
-      offset.copy(X).lerp(ARM_AXIS, blend).multiplyScalar(d * axialScale).add(wrist.position).add(radial);
+      radial.set(0, cr * side - sr * z, sr * side + cr * z);
+      offset.copy(wrist.position).add(radial);
+      offset.x += d * axialScale;
       positions.setXYZ(i * SIDES + j, offset.x, offset.y, offset.z);
     }
   }

@@ -9,7 +9,7 @@ import {
 import type { PreviewActionId, TerrainTestMode } from '../engine/player-animation.js';
 import { sendUpdateAvatarDNA } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
-import { useAvatarStore, type StudioCameraPreset } from '../stores/avatar-store.js';
+import { useAvatarStore, type StudioCameraPreset, type StudioGripAngle } from '../stores/avatar-store.js';
 import { DxMenuTabs } from './kit/MenuTabs.js';
 import { MenuPage } from './MenuPage.js';
 import { OceanDebugPanel, type OceanDebugState } from './OceanDebugPanel.js';
@@ -54,10 +54,18 @@ const CAMERA_PRESETS: readonly { id: StudioCameraPreset; label: string }[] = [
   { id: 'back', label: '背面' },
 ];
 
+const GRIP_ANGLES: readonly { id: StudioGripAngle; label: string }[] = [
+  { id: 'palm', label: '手心' },
+  { id: 'thumb', label: '拇指侧' },
+  { id: 'back', label: '手背' },
+  { id: 'fingers', label: '小指侧' },
+];
+
 const SPEEDS: readonly number[] = [0.25, 0.5, 1];
 
 const HELD_ITEMS: readonly { id: string | null; label: string }[] = [
   { id: null, label: '空手' },
+  { id: 'tool_hammer', label: '木工锤' },
   { id: 'plank', label: '木板' },
   { id: 'plastic', label: '塑料瓶' },
   { id: 'palm_leaf', label: '植物纤维' },
@@ -92,6 +100,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
   const previewPaused = useAvatarStore((s) => s.previewPaused);
   const previewHeldItemId = useAvatarStore((s) => s.previewHeldItemId);
   const cameraPreset = useAvatarStore((s) => s.cameraPreset);
+  const gripAngle = useAvatarStore((s) => s.gripAngle);
   const animDebug = useAvatarStore((s) => s.animDebug);
 
   const patchDNA = useAvatarStore((s) => s.patchDNA);
@@ -102,6 +111,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
   const setPreviewPaused = useAvatarStore((s) => s.setPreviewPaused);
   const setPreviewHeldItemId = useAvatarStore((s) => s.setPreviewHeldItemId);
   const setCameraPreset = useAvatarStore((s) => s.setCameraPreset);
+  const setGripAngle = useAvatarStore((s) => s.setGripAngle);
   const triggerSingleStep = useAvatarStore((s) => s.triggerSingleStep);
 
   function updateDNA(updater: (prev: AvatarDNA) => AvatarDNA): void {
@@ -190,11 +200,24 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                     <button
                       key={preset.id}
                       type="button"
-                      className={`studio-chip ${cameraPreset === preset.id ? 'is-active' : ''}`}
+                      className={`studio-chip ${!gripAngle && cameraPreset === preset.id ? 'is-active' : ''}`}
                       onClick={() => setCameraPreset(preset.id)}
                     >
                       {t(preset.label)}
                     </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="studio-section">
+                <span className="studio-section-title">{t("握槌近看")}</span>
+                <div className="studio-chip-grid studio-chip-grid--4">
+                  {GRIP_ANGLES.map((angle) => (
+                    <button key={angle.id} type="button"
+                      className={`studio-chip ${gripAngle === angle.id ? 'is-active' : ''}`}
+                      aria-pressed={gripAngle === angle.id}
+                      onClick={() => setGripAngle(gripAngle === angle.id ? null : angle.id)}
+                    >{t(angle.label)}</button>
                   ))}
                 </div>
               </div>

@@ -4,11 +4,11 @@ import handUrl from '../assets/first-person-right-hand.glb?url';
 import { createWristSleeve, readWristProfile, updateWristSleeve, type WristProfile } from './wrist-sleeve.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY, HAND_LENGTH_M, type GenderAnatomySpec } from './humanoid-anatomy.js';
 
+export type StudioGripAngle = 'palm' | 'thumb' | 'back' | 'fingers';
 export type FirstPersonGripPose = 'relaxed' | 'power' | 'pinch' | 'support';
 
 // Contact point on the existing 3D item's surface, in its own model coordinates.
 const GRIP_POINTS: Readonly<Record<string, readonly [number, number, number]>> = {
-  tool_hammer: [0.012, -0.010, -0.056],
   plank: [0.057, -0.116, -0.117],
   plastic: [0.055, -0.020, -0.065],
   palm_leaf: [0.012, -0.035, -0.067],
@@ -17,8 +17,24 @@ const GRIP_POINTS: Readonly<Record<string, readonly [number, number, number]>> =
   pillar_block: [0.044, -0.042, -0.071],
 };
 const DEFAULT_GRIP_POINT = [0.012, -0.010, -0.056] as const;
+// Held hammer's handle center and long axis in its rendered model frame.
+// The old .012/-.010/-.056 reference is the contacted surface, not the shaft center.
+const HAMMER_MODEL_ROTATION = new THREE.Quaternion().setFromEuler(new THREE.Euler(.12, -.28, -.14));
+const HAMMER_MODEL_CENTER = new THREE.Vector3(.004, 0, -.017).applyQuaternion(HAMMER_MODEL_ROTATION)
+  .add(new THREE.Vector3(.012, -.010, -.056)).toArray();
+const HAMMER_MODEL_AXIS = new THREE.Vector3(0, 1, 0).applyQuaternion(HAMMER_MODEL_ROTATION);
+const HAMMER_GRIP_CENTER = new THREE.Vector3(-.0812, .002, .0468);
+const HAMMER_GRIP_AXIS = new THREE.Vector3(-.314, 1, -.009).normalize();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const HAMMER_GRIP_ROTATION = new THREE.Quaternion().setFromUnitVectors(HAMMER_MODEL_AXIS, HAMMER_GRIP_AXIS)
+  .premultiply(new THREE.Quaternion().setFromAxisAngle(HAMMER_GRIP_AXIS, -.225));
+// Fitted against the bevelled wooden shaft, in order from the proximal joint
+// to the distal joint. The thumb opposes the curled digits, not the handle edge.
+const HAMMER_FINGERS = [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]] as const;
+const HAMMER_THUMB = [2, -30, 68, 20] as const;
+
 export function gripAnchorForItem(itemId: string): readonly [number, number, number] {
-  return GRIP_POINTS[itemId] ?? DEFAULT_GRIP_POINT;
+  return itemId === 'tool_hammer' ? HAMMER_MODEL_CENTER : GRIP_POINTS[itemId] ?? DEFAULT_GRIP_POINT;
 }
 
 const GRIP_POSES: Readonly<Record<string, FirstPersonGripPose>> = {
@@ -34,12 +50,34 @@ export const VIEW_WRIST_OFFSET = [.091, 0, .029] as const;
 const WRIST = new THREE.Vector3(...VIEW_WRIST_OFFSET);
 // Empty hand shows the palm; holding poses keep their item-facing orientation.
 const OVERLAY_ROLL = { relaxed: -.20, power: Math.PI, pinch: Math.PI - .10, support: Math.PI + .08 } as const;
+function overlayRollForItem(itemId: string | null): number {
+  return itemId === 'tool_hammer' ? -.12 : OVERLAY_ROLL[gripPoseForItem(itemId)];
+}
 
-// Invert the view-model wrist roll to express the same contact and item
-// orientation in the canonical hand frame used by the third-person skeleton.
-export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec): void {
+// Both views solve the same tool-to-hand transform. For the overlay only, place
+// the solved contact relative to its camera wrist; the world avatar uses its real wrist.
+export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec,
+  overlayScale?: number): void {
+  if (itemId === 'tool_hammer') {
+    const [width, length, depth] = spec.handScale;
+    const h = overlayScale ?? 1;
+    socket.position.set(HAMMER_GRIP_CENTER.x * length * h, HAMMER_GRIP_CENTER.y * width * h,
+      HAMMER_GRIP_CENTER.z * depth * h);
+    socket.quaternion.copy(HAMMER_GRIP_ROTATION);
+    if (overlayScale !== undefined) {
+      const roll = new THREE.Quaternion().setFromAxisAngle(X_AXIS, overlayRollForItem(itemId));
+      socket.position.applyQuaternion(roll).add(WRIST);
+      socket.quaternion.premultiply(roll);
+    }
+    return;
+  }
+  if (overlayScale !== undefined) {
+    socket.position.set(0, 0, 0);
+    socket.quaternion.identity();
+    return;
+  }
   const [width, length, depth] = spec.handScale;
-  socket.rotation.set(-OVERLAY_ROLL[gripPoseForItem(itemId)], 0, 0);
+  socket.rotation.set(-overlayRollForItem(itemId), 0, 0);
   socket.position.copy(WRIST).negate().applyQuaternion(socket.quaternion);
   socket.position.set(socket.position.x * length, socket.position.y * width, socket.position.z * depth);
 }
@@ -126,6 +164,7 @@ export class FirstPersonGrip {
   private readonly bind = new Map<string, { bone: THREE.Bone; rotation: THREE.Quaternion }>();
   private readonly skeletons = new Set<THREE.Skeleton>();
   private pose: FirstPersonGripPose = 'relaxed';
+  private itemId: string | null = null;
   private disposed = false;
 
   public constructor(private readonly overlay = true, private readonly mirrorLeft = false) {
@@ -167,29 +206,32 @@ export class FirstPersonGrip {
     }).catch((error: unknown) => console.warn('Unable to load first-person right hand', error));
   }
 
-  public setPose(pose: FirstPersonGripPose): void {
-    if (this.pose === pose) return;
-    this.pose = pose;
+  public setHeldItem(itemId: string | null): void {
+    if (this.itemId === itemId) return;
+    this.pose = gripPoseForItem(itemId);
+    this.itemId = itemId;
     this.applyPose();
   }
 
   private applyPose(): void {
-    if (this.overlay) this.wristMount.rotation.x = OVERLAY_ROLL[this.pose];
+    if (this.overlay) this.wristMount.rotation.x = overlayRollForItem(this.itemId);
     this.updateSleeve();
     if (this.bind.size === 0) return;
     const { fingers, outerCurl, thumb } = POSES[this.pose];
+    const hammer = this.itemId === 'tool_hammer';
+    const thumbAngles = hammer ? HAMMER_THUMB : thumb;
     for (const { bone, rotation } of this.bind.values()) bone.quaternion.copy(rotation);
     for (const [i, finger] of FINGERS.entries()) {
       for (const [segment, joint] of JOINTS.entries()) {
-        const flex = fingers[segment]! + (segment === 0 ? i * outerCurl : 0);
+        const flex = hammer ? HAMMER_FINGERS[i]![segment]! : fingers[segment]! + (segment === 0 ? i * outerCurl : 0);
         this.bind.get(`${finger}_0${joint}_r`)!.bone.rotateZ(deg(-flex));
       }
     }
     const base = this.bind.get('thumb_01_r')!.bone;
-    base.rotateX(deg(thumb[0]));
-    base.rotateZ(deg(thumb[1]));
-    base.rotateY(deg(thumb[2]));
-    this.bind.get('thumb_02_r')!.bone.rotateZ(deg(thumb[3]));
+    base.rotateX(deg(thumbAngles[0]));
+    base.rotateZ(deg(thumbAngles[1]));
+    base.rotateY(deg(thumbAngles[2]));
+    this.bind.get('thumb_02_r')!.bone.rotateZ(deg(thumbAngles[3]));
   }
 
   private updateSleeve(): void {

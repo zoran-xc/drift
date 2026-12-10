@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
-import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, gripPoseForItem } from './first-person-grip.js';
+import { alignGripSocket, FirstPersonGrip, gripAnchorForItem } from './first-person-grip.js';
 import {
   FEMALE_ANATOMY,
   MALE_ANATOMY,
@@ -407,7 +407,7 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
   state.itemId = itemId;
   const refs = PLAYER_REFS_MAP.get(mesh);
   if (refs?.rightHand) {
-    refs.rightHand.setPose(gripPoseForItem(itemId));
+    refs.rightHand.setHeldItem(itemId);
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   }
 
@@ -418,6 +418,10 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
     rig.handSocket.add(visual.group);
     state.dispose = visual.dispose;
   }
+}
+
+export function getAvatarRightHandFrame(player: THREE.Group): THREE.Group | undefined {
+  return PLAYER_REFS_MAP.get(player)?.rightHand?.group;
 }
 
 export function getPlayerHeadPivot(mesh: THREE.Group): THREE.Group {

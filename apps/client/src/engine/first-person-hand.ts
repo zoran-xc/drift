@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AvatarDNA } from '@drift/shared';
-import { FirstPersonGrip, gripAnchorForItem, gripPoseForItem, VIEW_WRIST_OFFSET } from './first-person-grip.js';
+import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, VIEW_WRIST_OFFSET } from './first-person-grip.js';
+import { FEMALE_ANATOMY, MALE_ANATOMY } from './humanoid-anatomy.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
 
 const EQUIP_DURATION_SEC = 0.24;
@@ -24,6 +25,8 @@ export class FirstPersonHand {
 
   private currentItemId: string | null = null;
   private requestedItemId: string | null = null;
+  private anatomy = MALE_ANATOMY;
+  private heightScale = 1;
   private activeVisual: HeldItemVisual | null = null;
   private equipTimer = EQUIP_DURATION_SEC;
   private bobPhase = 0;
@@ -43,14 +46,20 @@ export class FirstPersonHand {
 
   public applyDNA(dna: AvatarDNA): void {
     this.grip.applyDNA(dna);
+    this.anatomy = dna.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY;
+    this.heightScale = dna.proportions.heightScale;
+    alignGripSocket(this.itemMount, this.currentItemId, this.anatomy, this.heightScale);
   }
 
   private setGripPose(holding: boolean): void {
-    this.grip.setPose(gripPoseForItem(this.currentItemId));
-    if (holding) {
-      this.gripFrame.rotation.set(0.14, -0.46, 0.06);
+    this.grip.setHeldItem(this.currentItemId);
+    alignGripSocket(this.itemMount, this.currentItemId, this.anatomy, this.heightScale);
+    if (this.currentItemId === 'tool_hammer') {
+      this.gripFrame.rotation.set(.06, -.40, -.50);
+    } else if (holding) {
+      this.gripFrame.rotation.set(0.14, -0.46, -.43);
     } else {
-      this.gripFrame.rotation.set(-0.04, -0.40, -0.19);
+      this.gripFrame.rotation.set(-0.04, -0.40, -0.46);
     }
     this.syncProjection();
   }

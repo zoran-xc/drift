@@ -12,6 +12,10 @@ import type {
 
 const STORAGE_KEY = 'drift_avatar_dna_v1';
 
+import type { StudioGripAngle } from '../engine/first-person-grip.js';
+
+export type { StudioGripAngle };
+
 export type StudioCameraPreset = 'front' | 'three_quarter' | 'side' | 'back';
 
 export const STUDIO_CAMERA_YAW: Record<StudioCameraPreset, number> = {
@@ -49,6 +53,7 @@ export interface AvatarStoreState {
   previewPaused: boolean;
   previewHeldItemId: string | null;
   cameraPreset: StudioCameraPreset;
+  gripAngle: StudioGripAngle | null;
   orbitYaw: number;
   orbitPitch: number;
   orbitDistance: number;
@@ -65,6 +70,7 @@ export interface AvatarStoreState {
   setPreviewPaused: (paused: boolean) => void;
   setPreviewHeldItemId: (itemId: string | null) => void;
   setCameraPreset: (preset: StudioCameraPreset) => void;
+  setGripAngle: (angle: StudioGripAngle | null) => void;
   setOrbitAngles: (yaw: number, pitch: number, distance?: number) => void;
   triggerSingleStep: () => void;
   setAnimDebug: (debug: AnimDebugSnapshot) => void;
@@ -78,6 +84,7 @@ export const useAvatarStore = create<AvatarStoreState>()((set) => ({
   previewPaused: false,
   previewHeldItemId: null,
   cameraPreset: 'three_quarter',
+  gripAngle: null,
   orbitYaw: STUDIO_CAMERA_YAW.three_quarter,
   orbitPitch: 0.14,
   orbitDistance: 2.85,
@@ -114,10 +121,12 @@ export const useAvatarStore = create<AvatarStoreState>()((set) => ({
   setTerrainMode: (terrainMode) => set({ terrainMode }),
   setPreviewSpeed: (previewSpeed) => set({ previewSpeed }),
   setPreviewPaused: (previewPaused) => set({ previewPaused }),
-  setPreviewHeldItemId: (previewHeldItemId) => set({ previewHeldItemId }),
+  setPreviewHeldItemId: (previewHeldItemId) => set({ previewHeldItemId, gripAngle: null }),
+  setGripAngle: (gripAngle) => set(gripAngle ? { gripAngle, previewHeldItemId: 'tool_hammer' } : { gripAngle }),
   setCameraPreset: (cameraPreset) =>
     set({
       cameraPreset,
+      gripAngle: null,
       orbitYaw: STUDIO_CAMERA_YAW[cameraPreset],
       orbitPitch: 0.14,
     }),

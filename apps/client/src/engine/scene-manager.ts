@@ -31,6 +31,7 @@ import { DebugCamera, type DebugDragMode } from './debug-camera.js';
 import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
+import type { StudioGripAngle } from './first-person-grip.js';
 import { FirstPersonHand } from './first-person-hand.js';
 import { PickupOutline } from './pickup-outline.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
@@ -39,6 +40,7 @@ import { OceanRenderer } from './ocean-renderer.js';
 import type { TerrainTestMode } from './player-animation.js';
 import { StudioTerrainStage } from './studio-terrain-stage.js';
 import {
+  getAvatarRightHandFrame,
   applyAvatarDNA,
   createStylizedPlayerMesh,
   disposePlayerMesh,
@@ -75,6 +77,7 @@ export interface StudioPreviewConfig {
   speed: number;
   paused: boolean;
   heldItemId: string | null;
+  gripAngle?: StudioGripAngle | null;
   orbitYaw: number;
   orbitPitch: number;
   orbitDistance: number;
@@ -153,6 +156,9 @@ export class DriftSceneManager {
   private readonly skyFogColor = new THREE.Color(SKY_FOG_COLOR_HEX);
   private readonly skyBgColor = new THREE.Color(SKY_BG_COLOR_HEX);
   private readonly studioFocusWorld = new THREE.Vector3();
+  private readonly studioGripUp = new THREE.Vector3();
+  private readonly studioGripRight = new THREE.Vector3();
+  private readonly studioGripEye = new THREE.Vector3();
   private readonly menuFocusWorld = new THREE.Vector3();
 
   private readonly starterConstruct: ConstructData;
@@ -538,7 +544,7 @@ export class DriftSceneManager {
   public setStudioConfig(config: StudioPreviewConfig): void {
     const old = this.studioConfig;
     if (old.orbitYaw !== config.orbitYaw || old.orbitPitch !== config.orbitPitch ||
-        old.orbitDistance !== config.orbitDistance) this.resetDebugCamera();
+        old.orbitDistance !== config.orbitDistance || old.gripAngle !== config.gripAngle) this.resetDebugCamera();
     this.studioConfig = config;
     if (this.mode === 'studio') {
       setPlayerHeldItem(this.menuPlayer, config.heldItemId);
@@ -738,6 +744,7 @@ export class DriftSceneManager {
   }
 
   private applyModeVisuals(): void {
+    this.camera.up.set(0, 1, 0);
     this.hasPrevLocalPos = false;
     if (this.mode === 'menu' || this.mode === 'studio') {
       this.lastRaftMotion = null;
@@ -1041,16 +1048,32 @@ export class DriftSceneManager {
       this.studioTerrainStage.update(this.studioTerrainStage.root.visible, cfg.terrainMode, debug.travelZ);
 
       this.menuPlayer.updateWorldMatrix(true, false);
-      this.studioFocusWorld.set(0, 1.02, 0).applyMatrix4(this.menuPlayer.matrixWorld);
-      this.cameraRig.updateStudioOrbit(
-        this.camera,
-        this.studioFocusWorld,
-        this.menuPlayer.rotation.y,
-        cfg.orbitYaw,
-        cfg.orbitPitch,
-        cfg.orbitDistance,
-        dtSec,
-      );
+      const gripFrame = cfg.gripAngle ? getAvatarRightHandFrame(this.menuPlayer) : undefined;
+      if (gripFrame && cfg.gripAngle) {
+        // Canonical hand space: +Z palm, -Z back, +Y thumb, -Y little finger.
+        gripFrame.localToWorld(this.studioFocusWorld.set(-.086, 0, .028));
+        this.studioGripUp.set(1, 0, 0).transformDirection(gripFrame.matrixWorld);
+        this.studioGripEye.set(.10,
+          cfg.gripAngle === 'thumb' ? 1 : cfg.gripAngle === 'fingers' ? -1 : 0,
+          cfg.gripAngle === 'palm' ? 1 : cfg.gripAngle === 'back' ? -1 : .10)
+          .transformDirection(gripFrame.matrixWorld);
+        this.studioGripRight.crossVectors(this.studioGripUp, this.studioGripEye).normalize();
+        this.studioFocusWorld.addScaledVector(this.studioGripRight, -.13);
+        this.camera.up.copy(this.studioGripUp);
+        this.camera.position.copy(this.studioFocusWorld).addScaledVector(this.studioGripEye, .44);
+        this.camera.lookAt(this.studioFocusWorld);
+      } else {
+        this.studioFocusWorld.set(0, 1.02, 0).applyMatrix4(this.menuPlayer.matrixWorld);
+        this.cameraRig.updateStudioOrbit(
+          this.camera,
+          this.studioFocusWorld,
+          this.menuPlayer.rotation.y,
+          cfg.orbitYaw,
+          cfg.orbitPitch,
+          cfg.orbitDistance,
+          dtSec,
+        );
+      }
       this.underwater = false;
 
       if (this.onAnimDebugCb && nowMs - this.lastAnimDebugEmitMs >= 65) {

@@ -56,6 +56,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const previewSpeed = useAvatarStore((s) => s.previewSpeed);
   const previewPaused = useAvatarStore((s) => s.previewPaused);
   const previewHeldItemId = useAvatarStore((s) => s.previewHeldItemId);
+  const gripAngle = useAvatarStore((s) => s.gripAngle);
   const orbitYaw = useAvatarStore((s) => s.orbitYaw);
   const orbitPitch = useAvatarStore((s) => s.orbitPitch);
   const orbitDistance = useAvatarStore((s) => s.orbitDistance);
@@ -107,6 +108,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
         speed: avatarState.previewSpeed,
         paused: avatarState.previewPaused,
         heldItemId: avatarState.previewHeldItemId,
+        gripAngle: avatarState.gripAngle,
         orbitYaw: avatarState.orbitYaw,
         orbitPitch: avatarState.orbitPitch,
         orbitDistance: avatarState.orbitDistance,
@@ -234,11 +236,13 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       speed: previewSpeed,
       paused: previewPaused,
       heldItemId: previewHeldItemId,
+      gripAngle,
       orbitYaw,
       orbitPitch,
       orbitDistance,
     });
   }, [
+    gripAngle,
     orbitDistance,
     orbitPitch,
     orbitYaw,

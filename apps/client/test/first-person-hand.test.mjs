@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { Box3, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { DEFAULT_AVATAR_DNA } from '@drift/shared';
 import { createServer } from 'vite';
 
@@ -15,7 +15,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   });
   t.after(() => vite.close());
   const { FirstPersonHand } = await vite.ssrLoadModule('/src/engine/first-person-hand.ts');
-  const { FirstPersonGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const { FirstPersonGrip, gripAnchorForItem } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
   const { HAND_LENGTH_M, FEMALE_ANATOMY } = await vite.ssrLoadModule('/src/engine/humanoid-anatomy.ts');
 
   // The Node test exercises pivots, not texture painting; native Chrome covers real canvas/WebGL.
@@ -143,11 +143,50 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     assert.ok(Math.abs(relativeRingX() - emptyRingX) < .000001);
     const held = itemMount.children[0];
     if (held) {
-      assert.ok(held.localToWorld(new Vector3(.012, -.01, -.056))
-        .distanceTo(frame.getWorldPosition(new Vector3())) < 1e-7);
+      const center = held.localToWorld(new Vector3(...gripAnchorForItem('tool_hammer')));
+      const localCenter = wristMount.worldToLocal(center.clone());
+      assert.ok(localCenter.distanceTo(new Vector3(-.0812, .002, .0468)) < 1e-6,
+        'tool shaft stays inside the same hand-local grip on every rendered frame');
+      assert.ok(palmFacingCamera() > .5, 'the palm stays turned toward the player as the hammer rises');
     }
   }
   assert.equal(itemMount.children.length, 1);
+
+  // Evaluate the actual deformed skin against the real rectangular bevelled
+  // handle. Each fingertip contributes contact, not only a single mesh anchor.
+  const timber = itemMount.children[0];
+  const rawHandleRotation = new Quaternion().setFromEuler(new Euler(.12, -.28, -.14)).invert();
+  const modelCenter = new Vector3(...gripAnchorForItem('tool_hammer'));
+  const positions = skin.geometry.getAttribute('position');
+  const weights = skin.geometry.getAttribute('skinWeight');
+  const joints = skin.geometry.getAttribute('skinIndex');
+  const closest = new Map();
+  for (let i = 0; i < positions.count; i++) {
+    const point = skin.getVertexPosition(i, new Vector3()).applyMatrix4(skin.matrixWorld);
+    timber.worldToLocal(point).sub(modelCenter).applyQuaternion(rawHandleRotation);
+    let dominant = 0;
+    for (let j = 1; j < 4; j++) {
+      if (weights.getComponent(i, j) > weights.getComponent(i, dominant)) dominant = j;
+    }
+    const bone = skin.skeleton.bones[joints.getComponent(i, dominant)].name;
+    const x = Math.abs(point.x) - .0205, z = Math.abs(point.z) - .0195;
+    const distance = Math.hypot(Math.max(0, x), Math.max(0, z)) + Math.min(0, Math.max(x, z)) - .003;
+    closest.set(bone, Math.min(closest.get(bone) ?? Infinity, distance));
+  }
+  for (const name of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+    const distance = closest.get(`${name}_03_r`);
+    assert.ok(Math.abs(distance) < .004, `${name} fingertip contacts the bevel within 4 mm (got ${distance})`);
+  }
+  assert.ok(Math.min(...closest.values()) > -.004, 'no deformed hand vertex penetrates deeper than 4 mm');
+  // The profile itself follows the straight hand tangent up to the forearm:
+  // no old hard-coded rising or falling centreline turning at the thenar.
+  const rings = sleeve.geometry.getAttribute('position');
+  for (let i = 2; i < rings.count / 32; i++) {
+    const sum = new Vector3();
+    for (let j = 0; j < 32; j++) sum.add(new Vector3().fromBufferAttribute(rings, i * 32 + j));
+    sum.multiplyScalar(1 / 32).sub(wristMount.position);
+    assert.ok(Math.hypot(sum.y, sum.z) < .0025, 'forearm rings share the wrist centerline');
+  }
   const styles = new Set();
   for (const held of [null, 'plank', 'plastic', 'tool_hammer']) {
     settledItem(held);
