@@ -37,6 +37,7 @@ import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
 import type { StudioGripAngle } from './first-person-grip.js';
+import type { ViewHandAction } from './view-hand-motion.js';
 import { FirstPersonHand } from './first-person-hand.js';
 import { PickupOutline } from './pickup-outline.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
@@ -719,6 +720,10 @@ export class DriftSceneManager {
   }
 
   private localCompassTarget: string | undefined;
+
+  public playLocalHandAction(action: ViewHandAction): void {
+    if (this.mode === 'room' && this.worldClock.pausedAtMs === null) this.firstPersonHand.playAction(action);
+  }
 
   public setLocalHeldItem(itemId: string | null, compassTarget?: string): void {
     this.localCompassTarget = compassTarget;

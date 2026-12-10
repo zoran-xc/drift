@@ -250,6 +250,8 @@ export class FirstPersonGrip {
   private height = 1;
   private readonly bind = new Map<string, { bone: THREE.Bone; rotation: THREE.Quaternion }>();
   private readonly skeletons = new Set<THREE.Skeleton>();
+  private readonly pickupRotation = new THREE.Quaternion();
+  private pickupGrasp = 0;
   private pose: FirstPersonGripPose = 'relaxed';
   private itemId: string | null = null;
   private disposed = false;
@@ -301,17 +303,31 @@ export class FirstPersonGrip {
     this.applyPose();
   }
 
+  public setPickupGrasp(weight: number): void {
+    if (weight === this.pickupGrasp || (weight > 0 && Math.abs(weight - this.pickupGrasp) < .002)) return;
+    this.pickupGrasp = weight;
+    if (!this.itemId) this.applyDigitPose();
+  }
+
   private applyPose(): void {
     if (this.overlay) this.wristMount.rotation.x = overlayRollForItem(this.itemId);
     this.updateSleeve();
+    this.applyDigitPose();
+  }
+
+  private applyDigitPose(): void {
     if (this.bind.size === 0) return;
     const profile = gripProfile(this.itemId);
     const authored = this.authoredPoses?.[this.pose];
     for (const [name, { bone, rotation }] of this.bind) {
       bone.quaternion.copy(rotation);
       const override = name.startsWith('thumb') ? profile?.thumb : profile?.fingers;
-      const sourceRotation = !override && authored?.get(name);
+      const sourceRotation = !override && (this.overlay || profile) && authored?.get(name);
       if (sourceRotation) bone.quaternion.multiply(sourceRotation).normalize();
+      if (!profile && this.pickupGrasp > 0) {
+        const pinch = this.authoredPoses?.pinch.get(name);
+        if (pinch) bone.quaternion.slerp(this.pickupRotation.copy(rotation).multiply(pinch), this.pickupGrasp);
+      }
     }
 
     // Contact-specific fits have precedence over library presets. Applying the

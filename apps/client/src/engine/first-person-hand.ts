@@ -4,6 +4,7 @@ import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip, VIEW_
 import { COMPASS_NEEDLE_NAME } from './compass-model.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY } from './humanoid-anatomy.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
+import { ViewHandMotion, type ViewHandAction } from './view-hand-motion.js';
 
 const EQUIP_DURATION_SEC = 0.24;
 
@@ -19,10 +20,13 @@ export class FirstPersonHand {
   public readonly group = new THREE.Group();
 
   private readonly motionRoot = new THREE.Group();
+  private readonly authoredMotion = new ViewHandMotion();
   private readonly itemMount = new THREE.Group();
   private readonly gripFrame = new THREE.Group();
   private readonly grip = new FirstPersonGrip();
   private readonly wristShift = new THREE.Vector3();
+  private readonly animatedWrist = new THREE.Vector3();
+  private readonly animationFrame = new THREE.Matrix4();
 
   private compassHeading: number | null = null;
   private compassNeedle: THREE.Object3D | undefined;
@@ -32,8 +36,6 @@ export class FirstPersonHand {
   private heightScale = 1;
   private activeVisual: HeldItemVisual | null = null;
   private equipTimer = EQUIP_DURATION_SEC;
-  private bobPhase = 0;
-  private bobWeight = 0;
   private disposed = false;
 
   public constructor(private readonly camera: THREE.PerspectiveCamera) {
@@ -43,7 +45,8 @@ export class FirstPersonHand {
 
     this.gripFrame.name = 'first-person-grip-frame';
     this.gripFrame.add(this.grip.group, this.itemMount);
-    this.motionRoot.add(this.gripFrame);
+    this.motionRoot.add(this.authoredMotion.group);
+    this.authoredMotion.actionMount.add(this.gripFrame);
     this.setGripPose(false);
   }
 
@@ -116,38 +119,37 @@ export class FirstPersonHand {
     const focalScale = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) / REFERENCE_TAN_FOV;
     const holding = Boolean(this.currentItemId);
     const [x, y, z] = holding ? [.400, -.257, -.610] : [.464, -.309, -.600];
-    // Keep the wrist framed without stretching the shared hand or the object.
+    // Frame the animated wrist, not just the bind pose. Holding the same
+    // authored frame while changing FOV must not slide the grip off-screen.
+    this.motionRoot.updateMatrix();
+    this.authoredMotion.group.updateMatrix();
+    this.authoredMotion.actionMount.updateMatrix();
+    const local = this.animationFrame.copy(this.motionRoot.matrix)
+      .multiply(this.authoredMotion.group.matrix)
+      .multiply(this.authoredMotion.actionMount.matrix);
     this.wristShift.set(...VIEW_WRIST_OFFSET).applyEuler(this.gripFrame.rotation);
-    this.gripFrame.position.set(
-      (x + this.wristShift.x) * focalScale * this.camera.aspect / REFERENCE_ASPECT - this.wristShift.x,
-      (y + this.wristShift.y) * focalScale - this.wristShift.y,
-      z,
-    );
+    const wrist = this.animatedWrist.set(x, y, z).add(this.wristShift).applyMatrix4(local);
+    wrist.x *= focalScale * this.camera.aspect / REFERENCE_ASPECT;
+    wrist.y *= focalScale;
+    this.gripFrame.position.copy(wrist.applyMatrix4(local.invert()).sub(this.wristShift));
+  }
+
+  public playAction(action: ViewHandAction): void {
+    if (this.disposed || !this.group.visible) return;
+    // The free hand reaches for salvage; don't swing a held plank at it.
+    if (action === 'pickup' && this.currentItemId) return;
+    this.authoredMotion.play(action);
   }
 
   public update(
     dtSec: number,
-    elapsedSec: number,
+    _elapsedSec: number,
     moving: boolean,
     sprinting: boolean,
     underwater: boolean,
   ): void {
     if (this.disposed || !this.group.visible) return;
     const clampedDt = Math.min(Math.max(dtSec, 0), 0.05);
-
-    const targetWeight = moving ? (sprinting ? 1.0 : 0.72) : 0;
-    const blend = 1 - Math.exp(-10 * clampedDt);
-    this.bobWeight += (targetWeight - this.bobWeight) * blend;
-
-    const bobFreq = underwater ? 4.8 : sprinting ? 11.2 : 8.0;
-    if (this.bobWeight > 0.01) {
-      this.bobPhase += clampedDt * bobFreq;
-    }
-
-    const bobX = Math.sin(this.bobPhase) * 0.022 * this.bobWeight;
-    const bobY = Math.abs(Math.cos(this.bobPhase)) * 0.02 * this.bobWeight;
-    const idleBreathY = Math.sin(elapsedSec * 1.9) * 0.005;
-    const idleBreathRot = Math.cos(elapsedSec * 1.3) * 0.012;
 
     if (this.equipTimer < EQUIP_DURATION_SEC) {
       this.equipTimer = Math.min(EQUIP_DURATION_SEC, this.equipTimer + clampedDt);
@@ -160,13 +162,17 @@ export class FirstPersonHand {
     const equipDropY = lowering * -.42;
     const equipTiltX = lowering * -.27;
 
-    this.motionRoot.position.set(bobX, idleBreathY - bobY + equipDropY, 0);
-    this.motionRoot.rotation.set(equipTiltX, 0, idleBreathRot - bobX * 1.1);
+    this.motionRoot.position.y = equipDropY;
+    this.motionRoot.rotation.x = equipTiltX;
+    this.authoredMotion.update(clampedDt, moving, sprinting, Boolean(this.currentItemId), underwater);
+    this.grip.setPickupGrasp(this.currentItemId ? 0 : this.authoredMotion.pickupGrasp);
+    this.syncProjection();
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.authoredMotion.dispose();
     this.grip.dispose();
     if (this.activeVisual) {
       this.itemMount.clear();
