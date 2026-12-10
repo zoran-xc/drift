@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Box3, PerspectiveCamera, Vector3 } from 'three';
 import { DEFAULT_AVATAR_DNA } from '@drift/shared';
@@ -20,14 +21,59 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
   t.after(() => { if (previousDocument) globalThis.document = previousDocument; else delete globalThis.document; });
 
+  const originalFetch = globalThis.fetch;
+  const OriginalRequest = globalThis.Request;
+  globalThis.Request = class extends OriginalRequest {
+    constructor(input, init) {
+      super(typeof input === 'string' && input.startsWith('/') ? new URL(input, 'https://drift.test').href : input, init);
+    }
+  };
+  const originalProgressEvent = globalThis.ProgressEvent;
+  const asset = await readFile(new URL('../src/assets/first-person-right-hand.glb', import.meta.url));
+  globalThis.fetch = (input, init) => (typeof input === 'string' ? input : input.url).includes('first-person-right-hand.glb')
+    ? Promise.resolve(new Response(asset))
+    : originalFetch(input, init);
+  // Node has Fetch and Event, but some supported releases lack ProgressEvent.
+  globalThis.ProgressEvent ??= class extends Event {
+    constructor(type, init) {
+      super(type);
+      Object.assign(this, init);
+    }
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.Request = OriginalRequest;
+    if (originalProgressEvent) globalThis.ProgressEvent = originalProgressEvent;
+    else delete globalThis.ProgressEvent;
+  });
+
   const camera = new PerspectiveCamera(75, 1.6, 0.1, 100);
   const hand = new FirstPersonHand(camera);
   camera.add(hand.group);
   hand.group.visible = true;
-  const palm = hand.group.getObjectByName('palm');
   const grip = hand.group.getObjectByName('first-person-grip');
   const frame = hand.group.getObjectByName('first-person-grip-frame');
-  const shape = () => [...grip.getObjectByName('finger-1').geometry.getAttribute('position').array];
+  hand.setHeldItem('plank'); // Poses requested before the model has loaded still take effect.
+  for (let i = 0; i < 50 && !grip.getObjectByName('hand_r'); i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const wrist = grip.getObjectByName('hand_r');
+  assert.ok(wrist?.isBone, 'licensed model has an articulated right wrist');
+  const meshes = [];
+  grip.traverse((node) => { if (node.isSkinnedMesh) meshes.push(node); });
+  assert.equal(meshes.length, 1, 'palm and all digits share a single mesh');
+  const [skin] = meshes;
+  assert.ok(skin.geometry.hasAttribute('skinWeight'));
+  assert.equal(skin.skeleton.bones.length, 16);
+  for (const digit of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+    assert.ok(grip.getObjectByName(`${digit}_01_r`).isBone);
+    assert.equal(grip.getObjectByName(`${digit}_02_r`).parent.name, `${digit}_01_r`);
+    assert.equal(grip.getObjectByName(`${digit}_03_r`).parent.name, `${digit}_02_r`);
+  }
+  const shape = () => skin.skeleton.bones.flatMap((bone) => bone.quaternion.toArray());
+  const queuedSupport = shape();
+  hand.setHeldItem(null);
+  assert.notDeepEqual(shape(), queuedSupport);
   const before = shape();
   function render(view) {
     camera.fov = view;
@@ -35,7 +81,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     hand.syncProjection();
     hand.update(0.05, 0, false, false, false);
     camera.updateMatrixWorld(true);
-    const ndc = palm.getWorldPosition(new Vector3()).project(camera);
+    const ndc = wrist.getWorldPosition(new Vector3()).project(camera);
     assert.ok(ndc.x > 0.35 && ndc.x < 0.90);
     assert.ok(ndc.y < -0.35 && ndc.y > -0.95);
     assert.ok(new Box3().setFromObject(grip, true).max.z < -0.1);
@@ -43,9 +89,10 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   }
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
   hand.applyDNA({ ...DEFAULT_AVATAR_DNA, face: { ...DEFAULT_AVATAR_DNA.face, skinTone: '#ac7444' } });
-  assert.equal(palm.material.color.getHexString(), 'ac7444');
+  assert.equal(skin.material.color.getHexString(), 'ac7444');
   hand.setHeldItem('plank');
   assert.notDeepEqual(shape(), before);
+  assert.deepEqual(shape(), queuedSupport);
   for (let i = 0; i < 4; i++) hand.update(0.05, 0, false, false, false);
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
 
@@ -69,7 +116,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   assert.equal(styles.size, 4);
 
   let disposed = false;
-  palm.material.addEventListener('dispose', () => { disposed = true; });
+  skin.material.addEventListener('dispose', () => { disposed = true; });
   hand.dispose();
   assert.equal(disposed, true);
 });
