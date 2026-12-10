@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GraphicsQuality } from '@drift/shared';
 import { createCloudNoise } from './cloud-noise.js';
 import { CLOUD_GLSL } from './cloud-shader.js';
+import { MARINE_MIST } from './marine-mist.js';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vSkyDirection;
@@ -18,7 +19,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMoonDirection;
   uniform vec3 uHorizonColor;
   uniform vec3 uMistColor;
-  uniform float uSeaFog;
+  uniform float uSeaFog, uMistLightStrength;
+  uniform vec3 uMistLightDirection, uMistLightColor;
   uniform float uUseHorizonColor;
   uniform float uDaylight;
   uniform float uCloudCover;
@@ -47,6 +49,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   }
 
   ${CLOUD_GLSL}
+  ${MARINE_MIST}
 
   float starField(vec3 dir) {
     vec2 pos = vec2(atan(dir.x, dir.z), asin(clamp(dir.y, -1.0, 1.0))) * 112.0;
@@ -125,9 +128,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     if (dir.y < 0.0) sky = mix(sky, horizon, smoothstep(0.0, 0.05, -dir.y));
-    // A low maritime layer obscures the horizon, leaving the upper cloud deck distinct.
-    float mistLayer = 1.0 - smoothstep(.008, mix(.10, .35, uSeaFog), max(0.0, dir.y));
-    sky = mix(sky, uMistColor, mistLayer * smoothstep(0.0, .23, uSeaFog));
+    sky = marineMist(sky, cameraPosition, dir, 220., uSeaFog, uMistColor,
+      uMistLightDirection, uMistLightColor, uMistLightStrength);
     gl_FragColor = vec4(max(sky, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -144,6 +146,9 @@ export interface SkyAtmosphere {
   horizonColor?: THREE.Color;
   fogColor?: THREE.Color;
   seaFog?: number;
+  lightDirection?: THREE.Vector3;
+  lightColor?: THREE.Color;
+  lightStrength?: number;
   cloudDrift?: THREE.Vector4;
   highCloudDrift?: THREE.Vector2;
 }
@@ -163,6 +168,9 @@ export class SkyDome {
     uHorizonColor: { value: new THREE.Color() },
     uMistColor: { value: new THREE.Color() },
     uSeaFog: { value: 0 },
+    uMistLightStrength: { value: 0 },
+    uMistLightDirection: { value: new THREE.Vector3(0, 1, 0) },
+    uMistLightColor: { value: new THREE.Color() },
     uUseHorizonColor: { value: 0 },
     uDaylight: { value: 1 },
     uCloudCover: { value: 0.42 },
@@ -210,6 +218,9 @@ export class SkyDome {
     this.uniforms.uUseHorizonColor.value = state.horizonColor ? 1 : 0;
     if (state.horizonColor) this.uniforms.uHorizonColor.value.copy(state.horizonColor);
     this.uniforms.uSeaFog.value = state.seaFog ?? 0;
+    this.uniforms.uMistLightStrength.value = state.lightStrength ?? 0;
+    if (state.lightDirection) this.uniforms.uMistLightDirection.value.copy(state.lightDirection);
+    if (state.lightColor) this.uniforms.uMistLightColor.value.copy(state.lightColor);
     if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
     if (state.cloudDrift) this.uniforms.uCloudDrift.value.copy(state.cloudDrift);
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);

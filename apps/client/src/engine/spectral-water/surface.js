@@ -1,4 +1,5 @@
 import { CROSSING_SEAS } from '../crossing-seas.js';
+import { MARINE_MIST } from '../marine-mist.js';
 import { UNDERWATER_SURFACE } from '../underwater-surface.js';
 
 // Drift surface using the spectral height, slope, and accumulated folding textures.
@@ -108,12 +109,14 @@ uniform vec4 uLength;
 uniform vec3 uHorizon, uSunColor, uLightDirection;
 uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
 uniform vec3 uFogColor;
+uniform float uSeaFog;
 ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
 varying vec3 vDisturbance;
 ${UNDERWATER_SURFACE}
+${MARINE_MIST}
 
 void main() {
   vec3 view = cameraPosition - vWorld;
@@ -179,7 +182,10 @@ void main() {
     color = undersideColor(-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }
   float a = uFogDensity * depth;
-  if (gl_FrontFacing) color = mix(color, uFogColor, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
+  if (gl_FrontFacing) {
+    color = mix(color, uHorizon, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
+    color = marineMist(color, cameraPosition, -V, depth, uSeaFog, uFogColor, L, uSunColor, uReflection);
+  }
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

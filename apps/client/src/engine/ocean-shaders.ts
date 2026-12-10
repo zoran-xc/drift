@@ -1,4 +1,5 @@
 import { CROSSING_SEAS } from './crossing-seas.js';
+import { MARINE_MIST } from './marine-mist.js';
 import { UNDERWATER_SURFACE } from './underwater-surface.js';
 
 // These broad bands retain the same phase and base height as shared/world/ocean.ts.
@@ -73,7 +74,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime, uFogDensity, uFoam, uChop, uNight, uRippleDetail, uLightStrength;
   uniform vec3 uSunDirection, uSunColor, uSkyReflectionColor, uFogColor;
   uniform vec3 uShallowColor, uDeepColor;
-  uniform float uStorm;
+  uniform float uStorm, uSeaFog;
 
   varying vec3 vWorldPos;
   varying vec2 vSeaUV;
@@ -81,6 +82,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D uSurfaceNoise;
   ${UNDERWATER_SURFACE}
+  ${MARINE_MIST}
 
   void main() {
     vec3 eye=cameraPosition-vWorldPos;
@@ -159,7 +161,10 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
     float fogArg=uFogDensity*dist;
     float atmos=1.0-exp(-fogArg*fogArg);
-    if (gl_FrontFacing) color=mix(color,uFogColor,max(atmos,smoothstep(151.,205.,dist)));
+    if (gl_FrontFacing) {
+      color=mix(color,uSkyReflectionColor,max(atmos,smoothstep(151.,205.,dist)));
+      color=marineMist(color,cameraPosition,-V,dist,uSeaFog,uFogColor,L,uSunColor,uLightStrength);
+    }
     gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
