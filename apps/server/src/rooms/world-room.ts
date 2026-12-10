@@ -465,15 +465,10 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || !this.canPlay(sender.userId)) return;
-      // Local developer tooling can grant a compass from the paused action studio only.
-      if (isRecord(raw) && raw.itemId === SHIP_COMPASS_ITEM) {
-        if (serverConfig.localDevLogin && sender.userId === LOCAL_DEV_USER.id && !this.draining) {
-          processDebugGiveItem(this.getInventoryContext(), client, sender.userId, { itemId: SHIP_COMPASS_ITEM, count: 1 });
-        }
-        return;
-      }
-      if (this.worldClock.pausedAtMs === null) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
+      // The only in-room developer grant is the compass in the local action studio.
+      if (!serverConfig.localDevLogin || sender?.userId !== LOCAL_DEV_USER.id ||
+          !this.canPlay(sender.userId) || this.draining || !isRecord(raw) || raw.itemId !== SHIP_COMPASS_ITEM) return;
+      processDebugGiveItem(this.getInventoryContext(), client, sender.userId, { itemId: SHIP_COMPASS_ITEM, count: 1 });
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
