@@ -1,110 +1,89 @@
-# 浮木（Drift）— 第一阶段架构设计（V1 不过度设计版）
+# 浮木（Drift）— 架构设计文档（大框架与预留空间）
 
-> **设计目标**：用最克制的工程复杂度，跑通“基础登录 → 浏览器存档建房 → 多人联机 Raft 生存建造 → 快照回写本地”的完整闭环，同时为 V2+（岛屿探索、自动化、废品机械师载具、群系海域）预留干净的扩展接缝。
+> **设计原则**：不过度设计（YAGNI），但把关键接缝提前留好。
+> 业务数值、具体道具清单与玩法细节均按 **Vibe Coding 边做边调** 的节奏在对应开发阶段再定稿；本文档只锁定**底层技术边界与长期扩展空间**。
 
 ---
 
-## 1. 核心架构决策：为什么这样选？
+## 1. 架构如何承接长期玩法蓝图？
 
-### 1.1 世界存档放在用户浏览器（IndexedDB）+ 服务端无状态内存房间
+《浮木 / Drift》的长期主线是「**双核心建造（船只核心 + 基地核心）+ 岸上家园基建 ↔ 出海搜打撤 + 平滑线性章节推进**」。
+这套玩法对技术架构有三个核心诉求，同时带来极佳的工程红利：
 
-这是一个**非常适合轻量联机与持续 Vibe Coding 的高性价比架构**：
+1. **建造严格限定在「核心（Core）」范围内**
+   - 玩家只能在 **船只核心（Ship Core）** 或 **基地核心（Base Core）** 辐射的局部网格内建造，其余海域与岛屿全部为探索与采集区。
+   - **技术红利**：不需要做《Minecraft》式的全图自由体素挖填与海量区块同步！探索岛屿只需由种子程序化生成地形 + 可交互资源点，渲染、物理和联机复杂度下降一个数量级。
+2. **船与基地共用同一套 `Construct` 抽象**
+   - 无论是初期的 2×2 浮木、后期的多条不同分工的船，还是岛上的温馨家园基地，底层都是同一个 `ConstructData` 实体（仅区分 `kind: 'ship' | 'base'`、建造半径 `radius` 与是否可移动）。
+   - **一套网格建造逻辑、一套 `InstancedMesh` 渲染器、一套联机同步机制，同时服务船只与基地**。
+3. **「种子 + 增量（Seed + Delta）」轻存档模式**
+   - 无限海域、群系分布、岛屿地形全由 `worldSeed` 在客户端与服务端按同一确定性算法生成（0 字节存储）。
+   - 世界存档只记录玩家真正产生的数据：**双核心建造体（`constructs`）、玩家状态与背包、已采集/已激活的世界增量标记（`worldFlags` / `nodeDeltas`）**。
+   - 整个世界存档体积保持在几十至几百 KB，完美适配**浏览器本地存档 + 联机秒传**。
 
-- **房主即存档持有者**：房主浏览器通过 IndexedDB 存储多个世界存档（同时支持一键导出/导入 `.drift.json` 文件，方便备份或发给朋友接棒开服）。
-- **服务端只做“游玩期间的权威裁判”**：
-  1. 房主登录后点击「创建房间」，选择「新建世界」或「加载本地存档」。
-  2. 客户端将 `WorldSnapshot`（几十 KB 左右的 JSON）发给服务端，服务端在内存中创建 Colyseus `WorldRoom` 实例并反序列化出房间状态。
-  3. 好友登录后通过 6 位房间码或链接加入，所有玩家的操作（移动、钩爪、放置方块、开关箱子）均由服务端校验并广播增量状态。
-  4. 服务端每 30 秒（以及在房主点击保存 / 房主离开前）将最新 `WorldSnapshot` 推送回房主客户端，房主浏览器静默写入 IndexedDB。
-- **为什么不过度设计**：
-  - 服务端不需要维护庞大的世界数据库、定时冷备份、对象存储或跨区同步。
-  - 一台极低配的单核/双核云主机就能稳定承载多个好友房间，几乎零运维成本。
-  - **容错兜底**：服务端也可以把最新快照发给房间内所有已登录成员做“副档缓存”（标记为 `isBackup: true`），万一房主断电或浏览器清缓存，其他朋友也能一键恢复世界。
+---
 
-### 1.2 基础注册登录：极简 SQLite + JWT
-
-V1 不引入第三方 OAuth、短信验证、邮件找回或独立认证服务：
-
-- **存储**：服务端本地单文件 SQLite（`data/auth.db`），V1 仅一张 `users` 表（`id`, `username`, `password_hash`, `created_at`）。
-- **密码安全**：使用 Node.js 内置 `crypto.scrypt` 加盐哈希，零额外 C++ 编译依赖风险。
-- **会话机制**：登录后签发 JWT（有效期 7 天），HTTP 接口走 `Authorization: Bearer <token>`，Colyseus 房间连接时通过 `onAuth(token)` 校验身份并绑定 `userId` / `username`。
-- **意义**：有了稳定 `userId`，玩家在某个世界里的背包、位置、生存状态才能在下次重连时精确恢复，不会因为换浏览器或断线重连变成“新人”。
-
-### 1.3 全栈 TypeScript Monorepo 分层
+## 2. 系统总体分层（全栈 TypeScript Monorepo）
 
 ```text
-packages/shared   ──► 唯一真相源：类型、协议消息、数据注册表、存档 Schema & 迁移
-apps/server       ──► Fastify (Auth API) + Colyseus (WorldRoom 内存模拟) + SQLite (仅账号)
-apps/client       ──► Vite + Three.js (3D 渲染) + React (HUD/菜单) + Zustand + IndexedDB
+packages/shared   ──► 唯一真相源：基础类型、数据注册表接口、世界种子地形算法、通信协议
+apps/server       ──► Fastify (极简 Auth API) + Colyseus (内存权威房间) + SQLite (仅存账号)
+apps/client       ──► Vite + Three.js (3D 渲染) + React (HUD/大厅) + Zustand + IndexedDB (世界存档)
 deploy/           ──► Docker 镜像、Compose 编排、发版与部署脚本
 ```
 
+### 2.1 世界存档在客户端（IndexedDB）+ 服务端无状态内存房间
+
+- **房主持有存档**：世界存档保存在房主浏览器 IndexedDB（支持导出/导入 `.drift.json`）。
+- **建房即加载**：房主登录后选定本地世界（或新建世界），将 `WorldSnapshot` 上传给服务端，服务端在内存中拉起 Colyseus `WorldRoom`。
+- **好友直连**：好友登录后通过房间码/链接加入，服务端基于 `userId` 恢复其在该世界中的位置与背包。
+- **自动回写与防丢**：服务端每 30 秒及房主离开前，将最新 `WorldSnapshot` 推回房主浏览器静默落盘（并可顺带给在线好友缓存一份紧急备份）。
+- **版本兼容**：所有存档强制带 `schemaVersion`，后续迭代通过 `migrations/` 平滑升级老存档。
+
+### 2.2 极简注册登录（SQLite + JWT）
+
+- 服务端本地单文件 SQLite（`data/auth.db`）**只存 `users` 表**（`id`, `username`, `password_hash`, `created_at`）。
+- 使用 Node.js 内置 `crypto.scrypt` 加盐哈希 + JWT（7 天有效）；Colyseus 房间通过 `onAuth(token)` 鉴权并绑定稳定 `userId`。
+- V1 不做 OAuth、邮箱验证或复杂权限体系。
+
 ---
 
-## 2. 客户端与服务端内部模块划分
+## 3. 核心模块边界（先搭基础框架）
 
-### 2.1 `packages/shared`（零外部运行时依赖）
+### 3.1 `packages/shared`（零外部运行时依赖）
+- `types/`：基础数据契约（`WorldSnapshot`、`ConstructData`、`PlayerState`、`InventorySlot`、`ItemDef`）。
+- `world/`：确定性随机数与**基础地形/岛屿生成算法**（保证客户端渲染的岛屿与服务端校验的岛屿坐标完全一致）、初始世界工厂与存档迁移器。
+- `registries/`：数据驱动注册表插槽（`items`、`blocks` 等，初期仅放最小占位测试条目，具体内容按阶段逐步填充）。
+- `protocol/`：客户端输入指令与服务端同步消息契约。
 
-- `types/`：`WorldSnapshot`、`ConstructData`（木筏浮体）、`BlockInstance`、`PlayerState`、`InventorySlot`。
-- `registries/`：
-  - `items.ts`（物品定义：堆叠上限、图标标识、用途标签）
-  - `recipes.ts`（合成配方：输入材料、产出、解锁条件）
-  - `blocks.ts`（建筑方块：地基、收集网、净水器、烤架、储物箱、围栏等）
-  - `loot.ts`（海面漂流物生成权重与木桶掉落表）
-- `protocol/`：客户端发往服务端的 Action 类型（如 `place_block`、`throw_hook`、`craft_item`）与服务端下发事件类型（如 `world_snapshot_sync`、`toast_notice`）。
-- `world/`：初始 2×2 木筏工厂函数、存档校验与 `schemaVersion` 迁移器。
+### 3.2 `apps/server`（严禁引入 Three.js / React）
+- `auth/`：注册、登录、会话校验与 SQLite 封装。
+- `rooms/world-room.ts`：房间创建/加入/房间码映射、固定帧率权威循环、快照序列化回传。
+- `systems/`：按职责拆分的独立模拟系统（初期仅做玩家移动校准、基础物品/背包操作校验，后续按阶段逐个叠加建造、航行、采集、战斗系统）。
 
-### 2.2 `apps/server`（纯逻辑，零 Three.js）
-
-- `auth/`：`/api/auth/register`、`/api/auth/login`、`/api/auth/me` 与 SQLite 封装。
-- `rooms/world-room.ts`：Colyseus 房间生命周期管理（校验房主加载的快照、房间码映射、15~20Hz 固定步长模拟循环、定时回传快照）。
-- `systems/`（每个系统职责单一，均接收房间状态与 `dt`）：
-  - `drift-system.ts`：生成并推动海面漂流垃圾带，检测收集网自动截获。
-  - `raft-grid-system.ts`：网格占位校验、连通性检查、放置/拆除与扣料。
-  - `hook-system.ts`：钩爪投掷判定与漂流物捕获结算。
-  - `survival-system.ts`：饥饿、口渴、生命值衰减、净水/烤制进度与吃喝恢复。
-  - `shark-system.ts`：鲨鱼巡逻、随机啃咬边缘地基与击退逻辑（受房间难度开关控制）。
-
-### 2.3 `apps/client`（渲染、UI、本地存档三分）
-
-- `storage/world-db.ts`：封装 IndexedDB（轻量库 `idb` 或原生封装），管理本地世界列表、自动保存写入、JSON 导入/导出。
-- `net/`：封装认证 HTTP 客户端与 Colyseus WebSocket 连接、断线重连和快照回写监听。
-- `stores/`：Zustand Store，作为 `net/`、`engine/`、`ui/` 之间的唯一状态桥接层。
+### 3.3 `apps/client`（3D 渲染、UI、本地存储三分）
+- `storage/`：IndexedDB 世界存档读写与 `.drift.json` 导入导出。
+- `net/`：HTTP 认证客户端 + Colyseus 房间连接 + 自动快照落盘。
+- `stores/`：Zustand 状态桥接层（隔离 React UI 与 Three.js 引擎）。
 - `engine/`：
-  - `scene-manager.ts`：Three.js 渲染循环、光照、天空盒、昼夜基础色温。
-  - `ocean-renderer.ts`：Gerstner Wave 着色器海面（纯视觉波浪）。
-  - `raft-renderer.ts`：基于 `InstancedMesh` 渲染木筏网格方块 + 放置幽灵预览（Ghost Preview）。
-  - `entity-renderer.ts`：其他玩家模型插值、漂流物、钩爪抛物线与绳索、鲨鱼。
-  - `input-controller.ts`：第一人称 Pointer Lock 视角、WASD 移动（本地预测 + 服务端校准）、快捷栏切换。
-- `ui/`：React 覆盖层（登录页、世界列表与联机大厅、底部快捷栏、背包/合成面板、箱子面板、暂停/导出存档菜单）。
+  - `scene-manager.ts`：Three.js 渲染循环、光照与基础天空。
+  - `ocean-renderer.ts`：基础动态海面。
+  - `terrain-renderer.ts`：基于 `shared/world` 种子算法渲染程序化岛屿地形。
+  - `construct-renderer.ts`：基于 `InstancedMesh` 渲染木筏/基地网格方块。
+  - `player-controller.ts`：第一人称角色操控、本地移动预测与远程玩家插值。
+- `ui/`：React 覆盖层（极简登录、世界与房间大厅、基础背包/快捷栏测试界面）。
 
 ---
 
-## 3. 关键技术坑点与 V1 务实解法
+## 4. 关键技术约定（防返工底线）
 
-| 潜在痛点 | 过度设计做法（V1 避免） | V1 务实解法 |
-| :--- | :--- | :--- |
-| 海浪导致建造错位/晕 3D | 引入全物理刚体浮力引擎（Rapier/Cannon）实时解算木筏倾斜 | 所有逻辑在**木筏局部静态网格坐标系**计算；视觉上只让海浪波动并给木筏叠加极轻微的整体视觉摇曳 |
-| 多人同步延迟卡顿 | 自研完整客户端回滚（Rollback Netcode） | 服务端 20Hz 状态同步 + 客户端对远程玩家与漂流物做 100ms 线性插值 + 本地玩家移动轻量预测 |
-| 美术资源阻塞开发 | 先外包/自建几十个精细 PBR 3D 模型 | V1 全程用 **Three.js Low-Poly 程序化几何体**，每个方块/道具按 ID 映射一个构建函数，后期无缝替换 `.glb` |
-| 房主突然关网页丢进度 | 做复杂的服务端全量持久化同步 | 服务端每 30 秒推送快照给房主写入 IndexedDB；房主主动退出时触发一次强制同步；同时支持手动导出 `.drift.json` |
+1. **木筏局部坐标系与海浪分离**：所有船上移动与网格建造均在船只局部坐标系下计算，海浪起伏仅作视觉表现，避免联机抖动与物理穿模。
+2. **前后端共用地形生成纯函数**：地形高度、岛屿中心与半径的纯计算函数写在 `packages/shared/src/world/`，客户端负责把高度场转成 Mesh，服务端直接查同一个函数做碰撞或资源点校验，零同步开销。
+3. **参数集中配置、随时可调**：角色身高、移动速度、方块边长、视野距离、基础属性等全部收拢到 `packages/shared` 的单一常量配置中，方便边玩边按体感实时微调。
 
 ---
 
-## 4. 为未来玩法（V2~V4）预埋的三个轻量接缝
+## 5. 部署架构（就绪状态）
 
-为了不推倒重写，V1 只需要在数据结构上多花 5% 的心思，不做任何提前实现：
-
-1. **木筏抽象为 `Construct`**：存档中用 `constructs: ConstructData[]` 而不是写死单一 `raft`，未来做废品机械师的“可驾驶船 / 机械载具 / 多木筏”时直接复用。
-2. **方块支持 `meta` 组件扩展位**：每个已放置方块带 `meta?: Record<string, unknown>`，V1 用于存箱子物品、净水器进度；未来可直接扩展为轴承角度、信号连接口、电力节点。
-3. **世界携带 `seed` 字段**：V1 虽然只有无尽海面，但存档创建时即生成 `worldSeed: number`，未来 V2 引入 Minecraft 式程序化岛屿和 V4 生态群系时，老世界可直接基于种子生成海域内容。
-
----
-
-## 5. 部署与持续发版架构
-
-- **前期单机一体部署（最省心）**：
-  - 一台 2C2G 云服务器 + Docker Compose + Nginx/Caddy（自动 HTTPS/WSS）。
-  - Nginx 托管 `apps/client/dist` 静态资源，并将 `/api/*` 和 `/ws`（Colyseus）反向代理到 `apps/server` 容器。
-  - SQLite `auth.db` 挂载到宿主机持久化目录，重启/发版不丢账号。
-- **后续演进**：前端可随时迁到 Cloudflare Pages / Vercel，服务端保持 Docker 部署不变。
+- 单台轻量云主机 + Docker Compose：服务端容器挂载 `auth.db` 持久化卷；前端静态构建产物后续由 Nginx/Caddy 同域反向代理（或独立托管至 Cloudflare Pages / Vercel）。
+- 发版与部署脚本骨架已预置在 `deploy/` 目录，随地基完成后即可直接上线联机测试。
