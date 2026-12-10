@@ -414,49 +414,51 @@ function addSculptedHand(
 /**
  * 根据解剖学规格构建完整的单 Draw-Call 连续蒙皮角色（SkinnedMesh）
  */
-export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec): THREE.BufferGeometry {
+export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false): THREE.BufferGeometry {
   const acc = createAccumulator();
 
   // 1. 一体化骨盆 + 躯干 + 颈部连续蒙皮曲面（24 边高顺滑圆周）
   addLoftedPart(acc, spec.torsoRings, 24, 0, BASE_POSE_Y, 0, 1, false, true, true);
 
-  // 2. 解剖学写实头部（颅顶 + 眉弓 + 颧骨 + 下颌线）
-  const headBaseY = BASE_POSE_Y + spec.headPivotY;
-  addLoftedPart(acc, spec.headRings, 24, 0, headBaseY, 0, 1, false, true, true);
+  if (!firstPerson) {
+    // 2. 解剖学写实头部（颅顶 + 眉弓 + 颧骨 + 下颌线）
+    const headBaseY = BASE_POSE_Y + spec.headPivotY;
+    addLoftedPart(acc, spec.headRings, 24, 0, headBaseY, 0, 1, false, true, true);
 
-  // 2b. 极简写实鼻梁与双耳轮廓（与头骨同材质，赋予 360° 清晰写实剪影与朝向识别）
-  const noseScale = spec.gender === 'female' ? 0.86 : 1.0;
-  appendRigidPartToSkinned(
-    acc,
-    new THREE.ConeGeometry(0.012 * noseScale, 0.034 * noseScale, 6),
-    0,
-    BONE_IDX.HEAD,
-    0,
-    headBaseY + 0.098,
-    0.094 * noseScale,
-    Math.PI * 0.42,
-    0,
-    0,
-    0.85,
-    1.0,
-    0.72,
-  );
-  for (const side of [1, -1] as const) {
+    // 2b. 极简写实鼻梁与双耳轮廓（与头骨同材质，赋予 360° 清晰写实剪影与朝向识别）
+    const noseScale = spec.gender === 'female' ? 0.86 : 1.0;
     appendRigidPartToSkinned(
       acc,
-      new THREE.CapsuleGeometry(0.008, 0.026, 4, 8),
+      new THREE.ConeGeometry(0.012 * noseScale, 0.034 * noseScale, 6),
       0,
       BONE_IDX.HEAD,
-      side * (spec.gender === 'female' ? 0.072 : 0.077),
-      headBaseY + 0.104,
-      -0.006,
-      -0.14,
       0,
-      side * 0.12,
-      0.55,
-      1.0,
+      headBaseY + 0.098,
+      0.094 * noseScale,
+      Math.PI * 0.42,
+      0,
+      0,
       0.85,
+      1.0,
+      0.72,
     );
+    for (const side of [1, -1] as const) {
+      appendRigidPartToSkinned(
+        acc,
+        new THREE.CapsuleGeometry(0.008, 0.026, 4, 8),
+        0,
+        BONE_IDX.HEAD,
+        side * (spec.gender === 'female' ? 0.072 : 0.077),
+        headBaseY + 0.104,
+        -0.006,
+        -0.14,
+        0,
+        side * 0.12,
+        0.55,
+        1.0,
+        0.85,
+      );
+    }
   }
 
   // 2c. 女性白色小背心贴身肩带（从 U 形前领肩峰自然过渡至工字后背，直接烤进 SPINE 骨骼，0 穿模）
@@ -483,14 +485,16 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec): THREE.B
     }
   }
 
-  // 3. 左右双臂连续蒙皮（三角肌融入肩胸 → 肱二头肌 → 肘部三环平滑权重 → 前臂 → 手掌）
-  const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
-  const wristWorldY = shoulderWorldY - spec.upperArmLen - spec.forearmLen;
-  addLoftedPart(acc, spec.armRings, 16, spec.shoulderX, shoulderWorldY, 0, 1, false, true, true);
-  addLoftedPart(acc, spec.armRings, 16, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, true);
+  if (!firstPerson) {
+    // 3. 左右双臂连续蒙皮（三角肌融入肩胸 → 肱二头肌 → 肘部三环平滑权重 → 前臂 → 手掌）
+    const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
+    const wristWorldY = shoulderWorldY - spec.upperArmLen - spec.forearmLen;
+    addLoftedPart(acc, spec.armRings, 16, spec.shoulderX, shoulderWorldY, 0, 1, false, true, true);
+    addLoftedPart(acc, spec.armRings, 16, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, true);
 
-  addSculptedHand(acc, spec.shoulderX, wristWorldY, 1, spec.handScale, BONE_IDX.L_FOREARM);
-  addSculptedHand(acc, spec.shoulderX, wristWorldY, -1, spec.handScale, BONE_IDX.R_FOREARM);
+    addSculptedHand(acc, spec.shoulderX, wristWorldY, 1, spec.handScale, BONE_IDX.L_FOREARM);
+    addSculptedHand(acc, spec.shoulderX, wristWorldY, -1, spec.handScale, BONE_IDX.R_FOREARM);
+  }
 
   // 4. 左右双腿连续蒙皮（髋部融入骨盆 → 股四头肌 → 膝盖三环平滑权重 → 腓肠肌 → 脚踝 → 写实脚掌）
   addLoftedPart(acc, spec.legRings, 18, spec.hipX, BASE_POSE_Y, 0, 1, false, true, true);

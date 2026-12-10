@@ -16,6 +16,7 @@ import {
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
 import { DropsRenderer } from './drops-renderer.js';
+import { FirstPersonBody } from './first-person-body.js';
 import { FirstPersonHand } from './first-person-hand.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
 import { OceanAtmosphere, type OceanPreviewControls } from './ocean-atmosphere.js';
@@ -97,6 +98,7 @@ export class DriftSceneManager {
   private readonly atmosphere = new OceanAtmosphere();
   private readonly controller: FirstPersonController;
   private readonly firstPersonHand: FirstPersonHand;
+  private readonly firstPersonBody: FirstPersonBody;
   private readonly remotePlayers: RemotePlayerManager;
   private readonly dropsRenderer: DropsRenderer;
   private readonly skyDome: SkyDome;
@@ -159,6 +161,7 @@ export class DriftSceneManager {
   private lastFocusedDropCount: number | null = null;
   private hasPrevLocalPos = false;
   private prevLocalX = 0;
+  private prevLocalY = 0;
   private prevLocalZ = 0;
 
   private readonly resizeObserver: ResizeObserver | null = null;
@@ -182,11 +185,14 @@ export class DriftSceneManager {
 
     this.firstPersonHand = new FirstPersonHand();
     this.camera.add(this.firstPersonHand.group);
+    this.firstPersonBody = new FirstPersonBody(this.camera);
+    this.scene.add(this.firstPersonBody.group);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: this.quality !== 'low',
       powerPreference: 'high-performance',
     });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]),
@@ -361,6 +367,7 @@ export class DriftSceneManager {
 
   public setMenuAvatarDNA(dna: AvatarDNA): void {
     applyAvatarDNA(this.menuPlayer, dna);
+    this.firstPersonBody.applyDNA(dna);
   }
 
   public setStudioConfig(config: StudioPreviewConfig): void {
@@ -520,6 +527,7 @@ export class DriftSceneManager {
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
       }
       this.firstPersonHand.group.visible = false;
+      this.firstPersonBody.group.visible = false;
       this.menuPlayer.visible = true;
       this.updateStudioTerrainVisibility();
       if (this.mode === 'menu') {
@@ -740,7 +748,7 @@ export class DriftSceneManager {
     }
 
     const construct = this.raftRenderer.getCurrentConstruct();
-    this.controller.update(
+    const feetY = this.controller.update(
       dtSec,
       this.elapsedSec,
       construct,
@@ -761,8 +769,12 @@ export class DriftSceneManager {
     const hud = this.controller.getHudState();
     let localMoving = false;
     let localSprinting = false;
+    const moveDeltaX = this.hasPrevLocalPos ? hud.x - this.prevLocalX : 0;
+    const moveDeltaZ = this.hasPrevLocalPos ? hud.z - this.prevLocalZ : 0;
+    const stepDistance = Math.hypot(moveDeltaX, moveDeltaZ);
+    const verticalVelocity = this.hasPrevLocalPos ? (hud.y - this.prevLocalY) / dtSec : 0;
     if (this.hasPrevLocalPos) {
-      const horizSpeed = Math.hypot(hud.x - this.prevLocalX, hud.z - this.prevLocalZ) / dtSec;
+      const horizSpeed = stepDistance / dtSec;
       localMoving = horizSpeed > 0.25;
       const sprintThreshold =
         hud.posture === 'swim'
@@ -772,6 +784,7 @@ export class DriftSceneManager {
     }
     this.hasPrevLocalPos = true;
     this.prevLocalX = hud.x;
+    this.prevLocalY = hud.y;
     this.prevLocalZ = hud.z;
 
     this.firstPersonHand.update(
@@ -784,6 +797,23 @@ export class DriftSceneManager {
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);
     this.firstPersonHand.group.visible = !waterlineView;
+    this.firstPersonBody.group.visible = !waterlineView;
+    if (!waterlineView) {
+      this.firstPersonBody.update(feetY, {
+        dtSec,
+        timeSec: this.elapsedSec,
+        phaseOffset: 0,
+        moving: localMoving,
+        sprinting: localSprinting,
+        posture: hud.posture,
+        stepDistance,
+        moveDeltaX,
+        moveDeltaZ,
+        facingYaw: this.camera.rotation.y + Math.PI,
+        verticalVelocity,
+        onRaft: hud.onRaft,
+      });
+    }
     if (waterlineView) this.aimAtWaterline();
     this.setUnderwaterFog(!waterlineView && hud.underwater);
     if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
@@ -825,6 +855,7 @@ export class DriftSceneManager {
     this.controller.dispose();
     this.camera.remove(this.firstPersonHand.group);
     this.firstPersonHand.dispose();
+    this.firstPersonBody.dispose();
     this.scene.remove(this.camera);
     this.remotePlayers.clear();
     this.dropsRenderer.dispose();

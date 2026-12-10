@@ -48,6 +48,7 @@ export interface StylizedPlayerOptions {
   showBackpack?: boolean;
   heldItemId?: string | null;
   avatarDna?: AvatarDNA;
+  firstPersonClipPlane?: THREE.Plane;
 }
 
 interface HeldItemSlotState {
@@ -105,6 +106,7 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
     showBackpack = false,
     heldItemId = null,
     avatarDna,
+    firstPersonClipPlane,
   } = options;
 
   const root = new THREE.Group();
@@ -139,6 +141,10 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
     metalness: 0.02,
   });
   const bodyMaterials = [skinMat, underwearMat, trimMat, footMat];
+  if (firstPersonClipPlane) {
+    const clippingPlanes = [firstPersonClipPlane];
+    for (const material of bodyMaterials) material.clippingPlanes = clippingPlanes;
+  }
 
   // 1. 构建完全兼容 PlayerAnimRig 的关节枢轴树（动画系统直接驱动这组 Group）
   const posePivot = new THREE.Group();
@@ -237,20 +243,20 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   headPivot.add(hatMount);
 
   // 4. 构建男女双套连续蒙皮网格，各自在对应性别的精确 Bind-Pose 下绑定独立 Skeleton
-  const maleGeom = buildAnatomicalSkinnedGeometry(MALE_ANATOMY);
-  const femaleGeom = buildAnatomicalSkinnedGeometry(FEMALE_ANATOMY);
+  const maleGeom = buildAnatomicalSkinnedGeometry(MALE_ANATOMY, Boolean(firstPersonClipPlane));
+  const femaleGeom = buildAnatomicalSkinnedGeometry(FEMALE_ANATOMY, Boolean(firstPersonClipPlane));
   res.geometries.push(maleGeom, femaleGeom);
 
   const maleMesh = new THREE.SkinnedMesh(maleGeom, bodyMaterials);
   maleMesh.name = 'male-skinned-body';
-  maleMesh.castShadow = true;
+  maleMesh.castShadow = !firstPersonClipPlane;
   maleMesh.receiveShadow = true;
   maleMesh.frustumCulled = false;
   root.add(maleMesh);
 
   const femaleMesh = new THREE.SkinnedMesh(femaleGeom, bodyMaterials);
   femaleMesh.name = 'female-skinned-body';
-  femaleMesh.castShadow = true;
+  femaleMesh.castShadow = !firstPersonClipPlane;
   femaleMesh.receiveShadow = true;
   femaleMesh.frustumCulled = false;
   root.add(femaleMesh);

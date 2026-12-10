@@ -208,7 +208,7 @@ export class FirstPersonController {
     waveTransform: RaftWaveTransform,
     waveTime = elapsedSec,
     waveScale = 1,
-  ): void {
+  ): number {
     const dt = Math.min(0.05, Math.max(0.0001, dtSec));
     const kb = this.settings.keyBindings;
 
@@ -258,6 +258,7 @@ export class FirstPersonController {
     this.camera.rotation.y = this.phys.yaw;
     this.camera.rotation.x = this.pitch;
     this.camera.rotation.z = this.currentCamRoll;
+    return this.phys.y + deckOffset;
   }
 
   private isSprintActive(): boolean {
