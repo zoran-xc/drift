@@ -144,7 +144,7 @@ export function createInitialWorldSnapshot(params: {
     mode: params.mode ?? 'standard',
     createdAt: now,
     updatedAt: now,
-    dayTime: 0.25,
+    dayTime: (9 - 6) / 24, // Stored day phase starts at 06:00.
     constructs: [createStarterShipConstruct()],
     players: {},
     worldFlags: { [STARTER_FLOTSAM_PENDING]: true },
