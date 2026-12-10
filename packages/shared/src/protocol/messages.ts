@@ -1,5 +1,5 @@
 import type { AvatarDNA } from '../types/avatar.js';
-import type { InventorySlot, WorldSnapshot } from '../types/world.js';
+import type { DropPhase, InventorySlot, WorldSnapshot } from '../types/world.js';
 import type { RoomClockState } from '../world/room-clock.js';
 
 export const WORLD_ROOM_NAME = 'world' as const;
@@ -95,6 +95,10 @@ export interface WorldDropData {
   z: number;
   onRaft: boolean;
   createdAt: number;
+  phase?: DropPhase;
+  /** Authoritative room clock, or 0 when no water impact occurred. */
+  waterImpactAt?: number;
+  waterImpactSpeed?: number;
 }
 
 export interface RoomMetaPayload {

@@ -106,6 +106,9 @@ interface RemoteDropLike {
   z?: unknown;
   onRaft?: unknown;
   createdAt?: unknown;
+  phase?: unknown;
+  waterImpactAt?: unknown;
+  waterImpactSpeed?: unknown;
 }
 
 interface DropsMapLike {
@@ -278,6 +281,9 @@ function extractDropsFromState(state: WorldRoomStateLike | undefined): WorldDrop
     const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : key;
     const itemId = typeof raw.itemId === 'string' ? raw.itemId : '';
     if (!itemId) return;
+    const { phase } = raw;
+    const physicsPhase = phase === 'air' || phase === 'raft' || phase === 'floating' ||
+      phase === 'sinking' || phase === 'settled' ? phase : undefined;
     drops.push({
       id,
       itemId,
@@ -287,6 +293,9 @@ function extractDropsFromState(state: WorldRoomStateLike | undefined): WorldDrop
       z: finiteOr(raw.z, 0),
       onRaft: typeof raw.onRaft === 'boolean' ? raw.onRaft : true,
       createdAt: finiteOr(raw.createdAt, 0),
+      phase: physicsPhase,
+      waterImpactAt: finiteOr(raw.waterImpactAt, 0),
+      waterImpactSpeed: finiteOr(raw.waterImpactSpeed, 0),
     });
   };
 

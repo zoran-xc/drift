@@ -1,3 +1,8 @@
+/** Earth gravity for world bodies; the player jump keeps its separate gameplay tuning. */
+export const WORLD_GRAVITY_MPS2 = 9.81;
+/** Loose-item collision bounds are in world meters; positions refer to the center. */
+export const WORLD_DROP_HALF_HEIGHT = 0.12;
+
 /**
  * 浮木 (Drift) 全局可调基础参数
  * 所有数值集中在此处，方便在 Vibe Coding 迭代过程中按实际体感微调。
@@ -20,7 +25,7 @@ export const GAME_CONFIG = {
   SWIM_SPEED: 3.6,
   FLY_SPEED: 11.0,
   JUMP_VELOCITY: 6.8,
-  GRAVITY: 18.0,
+  PLAYER_CONTROL_GRAVITY_MPS2: 18.0,
 
   // 联机与存档同步
   SERVER_TICK_RATE: 20,

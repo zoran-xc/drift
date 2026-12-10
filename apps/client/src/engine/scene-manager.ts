@@ -965,7 +965,7 @@ export class DriftSceneManager {
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
     this.syncFocusedDrop(
-      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale),
+      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale, construct),
     );
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 

@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@colyseus/core';
-import type { WorldSnapshot } from '@drift/shared';
+import { MAX_WORLD_DROPS, type WorldSnapshot } from '@drift/shared';
 import {
   addItemToInventory,
-  computeWorldDropTransform,
   moveInventorySlot,
   parseDebugGiveItemPayload,
   parseInventoryDropPayload,
@@ -11,9 +10,10 @@ import {
   parsePickupDropPayload,
   removeItemFromSlot,
 } from '../systems/inventory-system.js';
+import { releaseWorldDrop } from '../systems/world-drop-system.js';
 import { WorldDropState, type WorldRoomState } from './world-state.js';
 
-const MAX_WORLD_DROPS = 80;
+
 const PICKUP_MAX_DISTANCE = 4.8;
 
 export interface RoomInventoryContext {
@@ -88,24 +88,13 @@ export function processInventoryDrop(
     return;
   }
 
-  const pos = computeWorldDropTransform(
-    ctx.snapshot.constructs[0],
-    playerState.x,
-    playerState.z,
-    playerState.yaw,
-  );
-
   evictOldestDropIfNeeded(ctx.state);
 
-  const drop = new WorldDropState();
-  drop.id = randomUUID();
-  drop.itemId = removed.itemId;
-  drop.count = removed.count;
-  drop.x = pos.x;
-  drop.y = pos.y;
-  drop.z = pos.z;
-  drop.onRaft = pos.onRaft;
-  drop.createdAt = ctx.worldTimeMs;
+  const drop = Object.assign(
+    new WorldDropState(),
+    releaseWorldDrop(removed.itemId, playerState, ctx.snapshot.constructs[0]),
+    { id: randomUUID(), count: removed.count, createdAt: ctx.worldTimeMs },
+  );
   ctx.state.drops.set(drop.id, drop);
 
   ctx.snapshot.updatedAt = Date.now();
@@ -128,7 +117,7 @@ export function processPickupDrop(
     return;
   }
   const drop = ctx.state.drops.get(payload.dropId);
-  if (!drop) {
+  if (!drop || drop.phase === 'air') {
     return;
   }
 

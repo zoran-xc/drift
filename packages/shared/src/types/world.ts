@@ -49,6 +49,21 @@ export interface PlayerSaveData {
   avatarDna?: AvatarDNA;
 }
 
+export type DropPhase = 'air' | 'raft' | 'floating' | 'sinking' | 'settled';
+
+export interface WorldDropSaveData extends Vec3 {
+  id: string;
+  itemId: string;
+  count: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  phase: DropPhase;
+  createdAt: number;
+  waterImpactAt: number;
+  waterImpactSpeed: number;
+}
+
 export interface WorldSnapshot {
   schemaVersion: 1;
   worldId: string;
@@ -63,6 +78,8 @@ export interface WorldSnapshot {
   worldTimeMs?: number;
   constructs: ConstructData[];
   players: Record<string, PlayerSaveData>;
+  /** Optional for older schema-v1 worlds. Coordinates and velocity are authoritative. */
+  drops?: WorldDropSaveData[];
   worldFlags: Record<string, boolean>;
 }
 

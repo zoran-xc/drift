@@ -21,10 +21,6 @@ import {
   getSnapshotWorldTimeMs,
   setRoomClockPaused,
   createInitialPlayerSave,
-  floatsInSeawater,
-  getItemWaterBody,
-  getSinkingBodyY,
-  getTerrainHeight,
   getRaftSpawnPoint,
   getSurfaceCurrent,
   migrateWorldSnapshot,
@@ -40,6 +36,7 @@ import {
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
 import { recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
+import { DROP_RADIUS, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { normalizeInventory } from '../systems/inventory-system.js';
 import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
@@ -61,7 +58,7 @@ import {
   type RoomInventoryContext,
 } from './world-room-inventory.js';
 import { isRoomDrainActive, registerRoomCheckpoint, unregisterRoomCheckpoint } from './checkpoint-drain.js';
-import { FlotsamRoomState, PlayerRoomState, WorldRoomState, type WorldDropState } from './world-state.js';
+import { FlotsamRoomState, PlayerRoomState, WorldRoomState, WorldDropState } from './world-state.js';
 
 const MAX_CHAT_LENGTH = 200;
 const hostedWorlds = new Map<string, string>();
@@ -154,6 +151,13 @@ export class WorldRoom extends Room<WorldRoomState> {
     state.worldName = this.snapshot.name;
     state.worldSeed = this.snapshot.worldSeed;
     state.hostUserId = '';
+    for (const saved of this.snapshot.drops ?? []) {
+      // Existing drops have already made their entry splash in the previous room generation.
+      const restored = Object.assign(new WorldDropState(), saved, {
+        onRaft: saved.phase === 'raft', waterImpactAt: 0, waterImpactSpeed: 0,
+      });
+      state.drops.set(restored.id, restored);
+    }
     this.setState(state);
     this.patchRate = Math.round(1000 / GAME_CONFIG.SERVER_TICK_RATE);
 
@@ -185,7 +189,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
 
     let elapsedSec = 0;
-    const dropFloors = new WeakMap<WorldDropState, number>();
+    let supportCheckSec = 0;
     this.setSimulationInterval((dtMs) => {
       if (this.worldClock.pausedAtMs !== null) return;
       const dt = Math.min(0.1, dtMs / 1000);
@@ -199,20 +203,16 @@ export class WorldRoom extends Room<WorldRoomState> {
         recycleFlotsam(body, origin);
       });
       const now = getRoomTimeMs(this.worldClock, Date.now());
+      const dropConstruct = this.snapshot.constructs[0];
+      supportCheckSec += dt;
+      const checkRaftSupports = supportCheckSec >= 0.25;
+      if (checkRaftSupports) supportCheckSec = 0;
       this.state.drops.forEach((body) => {
-        if (body.onRaft) return;
-        const mass = getItemWaterBody(body.itemId);
-        if (floatsInSeawater(mass)) {
-          stepFloatingBody(body, 0.20, swimmers, construct, current, dt);
-          return;
+        if (body.phase !== 'raft' || checkRaftSupports) {
+          stepWorldDrop(body, dropConstruct, this.state.worldSeed, dt, now);
         }
-        let floor = dropFloors.get(body);
-        if (floor === undefined) {
-          floor = getTerrainHeight(this.state.worldSeed, body.x, body.z);
-          dropFloors.set(body, floor);
-        }
-        if (body.y > floor) {
-          body.y = getSinkingBodyY(mass, GAME_CONFIG.SEA_LEVEL, floor, (now - body.createdAt) / 1000);
+        if (body.phase === 'floating' && Math.abs(body.y - GAME_CONFIG.SEA_LEVEL) < 0.25) {
+          stepFloatingBody(body, DROP_RADIUS, swimmers, dropConstruct, current, dt);
         }
       });
     }, this.patchRate);
@@ -604,6 +604,7 @@ export class WorldRoom extends Room<WorldRoomState> {
   private trySendSnapshot(client: Client, reason: SnapshotSyncPayload['reason'], requestId?: string): boolean {
     if (this.draining && reason !== 'shutdown') return false;
     this.snapshot.updatedAt = Date.now();
+    this.snapshot.drops = [...this.state.drops.values()].map(saveWorldDrop);
     this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
     const clockPhase = getOceanEnvironment(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed).day;
     this.snapshot.dayTime = (clockPhase + 0.75) % 1;

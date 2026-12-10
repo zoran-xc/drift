@@ -1,7 +1,33 @@
 import { GAME_CONFIG } from '../config/game-config.js';
-import type { ConstructData, PlayerSaveData, WorldSnapshot } from '../types/world.js';
+import { ITEM_REGISTRY } from '../registries/items.js';
+import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
 export const WORLD_SCHEMA_VERSION = 1 as const;
+export const MAX_WORLD_DROPS = 80;
+
+function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const drops: WorldDropSaveData[] = [];
+  for (const entry of raw.slice(0, MAX_WORLD_DROPS)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const d = entry as WorldDropSaveData;
+    if (typeof d.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(d.id) || seen.has(d.id)
+      || typeof d.itemId !== 'string' || !Object.hasOwn(ITEM_REGISTRY, d.itemId)
+      || !Number.isInteger(d.count) || d.count < 1 || d.count > ITEM_REGISTRY[d.itemId]!.maxStack
+      || !['air', 'raft', 'floating', 'sinking', 'settled'].includes(d.phase)
+      || ![d.x, d.y, d.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
+      || ![d.vx, d.vy, d.vz].every((n) => Number.isFinite(n) && Math.abs(n) <= 150)
+      || !Number.isFinite(d.createdAt) || d.createdAt < 0) continue;
+    seen.add(d.id);
+    const { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt } = d;
+    const waterImpactAt = Number.isFinite(d.waterImpactAt) && d.waterImpactAt >= createdAt ? d.waterImpactAt : 0;
+    const waterImpactSpeed = waterImpactAt && Number.isFinite(d.waterImpactSpeed)
+      ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
+    drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed });
+  }
+  return drops;
+}
 
 export function generateWorldId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -92,6 +118,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
   if (typeof data.worldId !== 'string' || typeof data.name !== 'string' || typeof data.worldSeed !== 'number') {
     throw new Error('世界存档缺少关键字段 (worldId / name / worldSeed)');
   }
+  const drops = normalizeWorldDrops(data.drops);
   return {
     schemaVersion: WORLD_SCHEMA_VERSION,
     worldId: data.worldId,
@@ -104,6 +131,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0
       ? { worldTimeMs: data.worldTimeMs } : {}),
     constructs: Array.isArray(data.constructs) ? data.constructs : [createStarterShipConstruct()],
+    ...(drops ? { drops } : {}),
     players: data.players && typeof data.players === 'object' ? data.players : {},
     worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},
   };

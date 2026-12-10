@@ -1,10 +1,7 @@
 import {
   GAME_CONFIG,
   ITEM_REGISTRY,
-  RAFT_DECK_TOP_Y,
   getItemDef,
-  isPositionOverRaft,
-  type ConstructData,
   type DebugGiveItemPayload,
   type InventoryDropPayload,
   type InventoryMovePayload,
@@ -14,9 +11,6 @@ import {
 } from '@drift/shared';
 
 const MAX_DEBUG_GIVE_COUNT = 64;
-const DROP_FORWARD_DISTANCE = 1.3;
-const DROP_RAFT_CHECK_RADIUS = 0.25;
-const DROP_RAFT_HEIGHT_OFFSET = 0.14;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -273,20 +267,4 @@ export function parseDebugGiveItemPayload(raw: unknown): DebugGiveItemPayload | 
   }
   const count = Math.max(1, Math.min(MAX_DEBUG_GIVE_COUNT, Math.floor(raw.count)));
   return { itemId: def.id, count };
-}
-
-/**
- * 计算玩家朝向前方 1.3m 的世界掉落落点及是否在木筏上。
- */
-export function computeWorldDropTransform(
-  construct: ConstructData | null | undefined,
-  playerX: number,
-  playerZ: number,
-  playerYaw: number,
-): { x: number; y: number; z: number; onRaft: boolean } {
-  const x = playerX - Math.sin(playerYaw) * DROP_FORWARD_DISTANCE;
-  const z = playerZ - Math.cos(playerYaw) * DROP_FORWARD_DISTANCE;
-  const onRaft = isPositionOverRaft(construct, x, z, DROP_RAFT_CHECK_RADIUS);
-  const y = onRaft ? RAFT_DECK_TOP_Y + DROP_RAFT_HEIGHT_OFFSET : GAME_CONFIG.SEA_LEVEL;
-  return { x, y, z, onRaft };
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
-  type ItemCategory, type WaterImpactMaterial, type WorldDropData,
+  GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_DROP_HALF_HEIGHT, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
+  type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 
@@ -36,6 +36,8 @@ interface DropEntry {
   surfaces: WetSurface[];
   wetness: number;
   wetStage: number;
+  halfHeight: number;
+  needsSnap: boolean;
 }
 
 function hashDropPhase(id: string): number {
@@ -93,6 +95,7 @@ export class DropsRenderer {
   private readonly dropWorldPos = new THREE.Vector3();
   private readonly toDrop = new THREE.Vector3();
   private readonly ringTargetPos = new THREE.Vector3();
+  private readonly targetPos = new THREE.Vector3();
 
   private lastElapsedSec = -1;
   private lastRingDropId: string | null = null;
@@ -173,6 +176,7 @@ export class DropsRenderer {
         }
         const scale = getStackScale(drop.count);
         existing.group.scale.setScalar(scale);
+        existing.needsSnap ||= existing.data.phase !== drop.phase;
         existing.data = drop;
         continue;
       }
@@ -193,6 +197,14 @@ export class DropsRenderer {
         const original = child.material as DropMaterial;
         surfaces.push({ mesh: child, original });
       }
+      let halfHeight = DROP_FOCUS_CENTER_Y;
+      if (drop.phase) {
+        const first = surfaces[0]?.mesh;
+        first?.geometry.computeBoundingBox();
+        const bounds = first?.geometry.boundingBox;
+        if (bounds) halfHeight = (bounds.max.y - bounds.min.y) * 0.5;
+        for (const { mesh } of surfaces) mesh.position.y = 0;
+      }
       const body = getItemWaterBody(drop.itemId);
       this.entries.set(drop.id, {
         data: drop,
@@ -200,7 +212,7 @@ export class DropsRenderer {
         phaseOffset: hashDropPhase(drop.id),
         surfaceKind: body.material,
         floats: floatsInSeawater(body), floatingY: getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
-        surfaces, wetness: drop.onRaft ? 0 : 1, wetStage: 0,
+        surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, needsSnap: true,
       });
     }
 
@@ -218,6 +230,7 @@ export class DropsRenderer {
     allowFocus: boolean,
     waveTime = elapsedSec,
     waveScale = 1,
+    construct: ConstructData | null = null,
   ): WorldDropData | null {
     const dtSec =
       this.lastElapsedSec >= 0
@@ -229,6 +242,10 @@ export class DropsRenderer {
     for (const entry of this.entries.values()) {
       this.updateWetSurface(entry, wetDt);
       const spin = (elapsedSec * 0.95 + entry.phaseOffset) % (Math.PI * 2);
+      if (entry.data.phase) {
+        this.updatePhysicalDrop(entry, spin, waveTime, waveScale, dtSec, construct);
+        continue;
+      }
       const bob = Math.sin(elapsedSec * 2.1 + entry.phaseOffset) * 0.032;
       if (entry.data.onRaft) {
         entry.group.position.set(entry.data.x, entry.data.y + 0.065 + bob, entry.data.z);
@@ -256,8 +273,9 @@ export class DropsRenderer {
 
       let bestScore = -Infinity;
       for (const entry of this.entries.values()) {
+        if (entry.data.phase === 'air') continue;
         this.dropWorldPos.copy(entry.group.position);
-        this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
+        if (!entry.data.phase) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
         if (entry.data.onRaft) {
           this.dropWorldPos.applyMatrix4(this.raftMountGroup.matrixWorld);
         }
@@ -293,7 +311,11 @@ export class DropsRenderer {
       targetParent.add(this.highlightFrame);
     }
 
-    if (focusedEntry.data.onRaft) {
+    if (focusedEntry.data.phase) {
+      this.ringTargetPos.copy(focusedEntry.group.position);
+      this.ringTargetPos.y -= focusedEntry.halfHeight * focusedEntry.group.scale.y;
+      this.ringTargetPos.y += 0.018;
+    } else if (focusedEntry.data.onRaft) {
       this.ringTargetPos.set(
         focusedEntry.data.x,
         focusedEntry.data.y + 0.018,
@@ -321,10 +343,52 @@ export class DropsRenderer {
     return focusedEntry.data;
   }
 
+  private updatePhysicalDrop(entry: DropEntry, spin: number, waveTime: number, waveScale: number,
+    dt: number, construct: ConstructData | null): void {
+    const { data, group } = entry;
+    const { phase, x, y, z } = data;
+    this.targetPos.set(x, y, z);
+    if (phase === 'raft' && construct) {
+      const dx = x - construct.origin.x;
+      const dz = z - construct.origin.z;
+      const cos = Math.cos(construct.yaw);
+      const sin = Math.sin(construct.yaw);
+      this.targetPos.set(dx * cos - dz * sin, y - construct.origin.y, dx * sin + dz * cos);
+    }
+    if (phase === 'raft' || phase === 'settled') {
+      this.targetPos.y += entry.halfHeight * group.scale.y - WORLD_DROP_HALF_HEIGHT;
+    }
+    if (phase === 'floating') {
+      const nearSurface = 1 - THREE.MathUtils.smoothstep(Math.abs(y - GAME_CONFIG.SEA_LEVEL), .20, .55);
+      this.targetPos.y += nearSurface * (getWaveHeight(x, z, waveTime, waveScale) - GAME_CONFIG.SEA_LEVEL);
+    }
+
+    if (entry.needsSnap || phase === 'raft' || phase === 'settled') {
+      group.position.copy(this.targetPos);
+      entry.needsSnap = false;
+    } else {
+      group.position.lerp(this.targetPos, 1 - Math.exp(-24 * dt));
+    }
+    if (phase === 'air') {
+      group.rotation.set(Math.sin(spin) * .22, spin, Math.cos(spin) * .20);
+    } else if (phase === 'floating') {
+      group.rotation.set(Math.sin(waveTime + entry.phaseOffset) * .08, entry.phaseOffset,
+        Math.cos(waveTime + entry.phaseOffset) * .08, 'YXZ');
+    } else {
+      group.rotation.set(0, entry.phaseOffset, 0);
+    }
+  }
+
+  private isWet(drop: WorldDropData): boolean {
+    if (!drop.phase) return !drop.onRaft;
+    return drop.phase === 'floating' || drop.phase === 'sinking' ||
+      (drop.phase === 'settled' && drop.y < GAME_CONFIG.SEA_LEVEL);
+  }
+
   private updateWetSurface(entry: DropEntry, dt: number): void {
     const profile = WATER_IMPACT_PROFILES[entry.surfaceKind];
-    entry.wetness = entry.data.onRaft ? Math.max(0, entry.wetness - dt / profile.wetSeconds)
-      : Math.min(1, entry.wetness + dt * 5);
+    entry.wetness = this.isWet(entry.data) ? Math.min(1, entry.wetness + dt * 5)
+      : Math.max(0, entry.wetness - dt / profile.wetSeconds);
     const stage = Math.round(entry.wetness * WET_LEVELS);
     if (stage === entry.wetStage) return;
     entry.wetStage = stage;

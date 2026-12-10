@@ -79,7 +79,7 @@ export function stepPlayerPhysics(
       const verticalInput = Number(input.jumpHeld) - Number(input.crouchActive);
       const submergedFraction = (GAME_CONFIG.SEA_LEVEL - state.y) / GAME_CONFIG.PLAYER_HEIGHT;
       const buoyancy = getBuoyancyRatio(PLAYER_DENSITY_KG_M3, submergedFraction);
-      const floatAcceleration = GAME_CONFIG.GRAVITY * (buoyancy - 1);
+      const floatAcceleration = GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * (buoyancy - 1);
       // Bound the passive speed without losing changes in buoyancy between nearby depths.
       const passiveSpeed = MAX_PASSIVE_SWIM_SPEED
         * Math.tanh(floatAcceleration / (SWIM_VERTICAL_DRAG * MAX_PASSIVE_SWIM_SPEED));
@@ -90,7 +90,7 @@ export function stepPlayerPhysics(
   } else if (grounded && input.jumpHeld) {
     state.vy = GAME_CONFIG.JUMP_VELOCITY;
   } else if (!state.leapingOutOfWater || state.y >= WATER_SURFACE_Y) {
-    state.vy -= GAME_CONFIG.GRAVITY * dt;
+    state.vy -= GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * dt;
   }
 
   let targetY = state.y + state.vy * dt;

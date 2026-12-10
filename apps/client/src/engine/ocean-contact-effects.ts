@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
+  GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
   getSinkingBodyY, getTerrainHeight, getWaveHeight, solidWaterBody,
   type GraphicsQuality, type MaterialWaterBody, type SeaState, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
@@ -20,7 +20,6 @@ const RING_COUNT = BUDGET.high.rings;
 const STAMP_COUNT = RING_COUNT + BUDGET.high.edges + BUDGET.high.flotsam;
 const TILE = GAME_CONFIG.BLOCK_SIZE;
 const DEMO_HALF_HEIGHT = .16;
-const GRAVITY = 9.81;
 const EDGE_FOAM_SECONDS = 0.62;
 const UP = new THREE.Vector3(0, 1, 0);
 const EDGE_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -84,7 +83,7 @@ export class OceanContactEffects {
   private readonly normal = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private readonly edges: Edge[] = [];
-  private readonly trackedDrops = new Map<string, { raft: boolean; frame: number }>();
+  private readonly trackedDrops = new Map<string, { raft: boolean; frame: number; waterImpactAt: number }>();
   private readonly pending: Drop[] = [];
   private demo: Demo | null = null;
   private pendingDemo: (Drop & { floorY: number }) | null = null;
@@ -216,7 +215,16 @@ export class OceanContactEffects {
     let accepted = 0;
     for (const d of drops) {
       const previous = this.trackedDrops.get(d.id);
-      if (!d.onRaft && accepted < 4 && this.distanceSq(d.x, d.z) < range ** 2 &&
+      const impactAt = d.waterImpactAt ?? 0;
+      const age = now - impactAt;
+      const nearby = accepted < 4 && this.distanceSq(d.x, d.z) < range ** 2;
+      if (d.phase) {
+        if (nearby && impactAt > 0 && impactAt !== previous?.waterImpactAt &&
+            age >= -500 && age <= 500) {
+          this.impact(d.x, d.z, 0.68, getItemWaterBody(d.itemId).material, d.waterImpactSpeed ?? 0);
+          accepted += 1;
+        }
+      } else if (nearby && !d.onRaft &&
           (previous?.raft || (!previous && now - d.createdAt >= -1000 && now - d.createdAt <= 2200))) {
         this.triggerImpact(d.x, d.z, 0.68, getItemWaterBody(d.itemId).material);
         accepted += 1;
@@ -224,7 +232,8 @@ export class OceanContactEffects {
       if (previous) {
         previous.raft = d.onRaft;
         previous.frame = this.frame;
-      } else this.trackedDrops.set(d.id, { raft: d.onRaft, frame: this.frame });
+        previous.waterImpactAt = impactAt;
+      } else this.trackedDrops.set(d.id, { raft: d.onRaft, frame: this.frame, waterImpactAt: impactAt });
     }
     for (const [id, entry] of this.trackedDrops) {
       if (entry.frame !== this.frame) this.trackedDrops.delete(id);
@@ -255,13 +264,13 @@ export class OceanContactEffects {
       const before = d.y - d.water - DEMO_HALF_HEIGHT;
       const oldVelocity = d.vy;
       const waterVelocity = dt > 0 ? (surface - d.water) / dt : 0;
-      d.y += d.vy * dt - 0.5 * GRAVITY * dt * dt;
-      d.vy -= GRAVITY * dt;
+      d.y += d.vy * dt - 0.5 * WORLD_GRAVITY_MPS2 * dt * dt;
+      d.vy -= WORLD_GRAVITY_MPS2 * dt;
       const after = d.y - surface - DEMO_HALF_HEIGHT;
       if (after <= 0) {
         const fraction = clamp01(before / Math.max(0.001, before - after));
         const hitSurface = THREE.MathUtils.lerp(d.water, surface, fraction);
-        const speed = Math.max(0.2, waterVelocity - (oldVelocity - GRAVITY * dt * fraction));
+        const speed = Math.max(0.2, waterVelocity - (oldVelocity - WORLD_GRAVITY_MPS2 * dt * fraction));
         d.hitAge = dt * (1 - fraction);
         d.entryY = hitSurface + DEMO_HALF_HEIGHT;
         d.entrySpeed = speed * 0.68;
@@ -355,8 +364,8 @@ export class OceanContactEffects {
       p.age += dt;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      p.y += p.vy * dt - 0.5 * GRAVITY * dt * dt;
-      p.vy -= GRAVITY * dt;
+      p.y += p.vy * dt - 0.5 * WORLD_GRAVITY_MPS2 * dt * dt;
+      p.vy -= WORLD_GRAVITY_MPS2 * dt;
       if (p.age > p.ttl || (p.vy < 0 && p.y < this.height(p.x, p.z) - 0.025)) {
         p.age = -1;
         continue;

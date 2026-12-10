@@ -1,5 +1,5 @@
 import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
-import { RAFT_DECK_TOP_Y } from '@drift/shared';
+import { RAFT_DECK_TOP_Y, type DropPhase, type PlayerPosture } from '@drift/shared';
 
 export class PlayerRoomState extends Schema {
   userId = '';
@@ -11,7 +11,7 @@ export class PlayerRoomState extends Schema {
   z = 0.75;
   yaw = 0;
   pitch = 0;
-  posture = 'stand';
+  posture: PlayerPosture = 'stand';
   moving = false;
   sprinting = false;
   selectedHotbar = 0;
@@ -56,8 +56,12 @@ export class WorldDropState extends Schema {
   z = 0;
   vx = 0;
   vz = 0;
-  onRaft = true;
+  vy = 0;
+  phase: DropPhase = 'air';
+  onRaft = false;
   createdAt = 0;
+  waterImpactAt = 0;
+  waterImpactSpeed = 0;
 }
 
 defineTypes(WorldDropState, {
@@ -69,6 +73,9 @@ defineTypes(WorldDropState, {
   z: 'number',
   onRaft: 'boolean',
   createdAt: 'number',
+  phase: 'string',
+  waterImpactAt: 'number',
+  waterImpactSpeed: 'number',
 });
 
 export class WorldRoomState extends Schema {

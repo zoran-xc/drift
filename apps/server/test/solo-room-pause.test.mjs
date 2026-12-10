@@ -45,10 +45,18 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   const host = await client.create(WORLD_ROOM_NAME, {
     ...hostOptions,
     action: 'create',
-    snapshot: createInitialWorldSnapshot({ name: 'Pause regression', worldSeed: 42 }),
+    snapshot: {
+      ...createInitialWorldSnapshot({ name: 'Pause regression', worldSeed: 42 }),
+      drops: [{
+        id: 'paused-stone', itemId: 'stone', count: 1, x: -12, y: 7, z: -12,
+        phase: 'air', vx: 0, vy: -1, vz: 0, createdAt: 0, waterImpactAt: 0, waterImpactSpeed: 0,
+      }],
+    },
   });
   t.after(() => { try { host.connection.close(); } catch {} });
   let latestClock;
+  let checkpoint;
+  host.onMessage(ServerMessage.SNAPSHOT_SYNC, (payload) => { if (payload.requestId === 'pause-drop') checkpoint = payload.snapshot; });
   host.onMessage(ServerMessage.ROOM_CLOCK, (clock) => { latestClock = clock; });
   const readX = () => host.state.flotsam?.[0]?.x;
   await waitFor(() => typeof readX() === 'number' && host.state.roomCode, 'host state did not sync');
@@ -59,8 +67,17 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   await waitFor(() => latestClock?.pausedAtMs != null, 'host pause was not acknowledged');
   await sleep(110);
   const frozenX = readX();
+  const dropY = () => host.state.drops.get('paused-stone')?.y;
+  const frozenDropY = dropY();
+  assert.ok(frozenDropY < 7 && frozenDropY > 5);
   await sleep(230);
   assert.equal(readX(), frozenX, 'world advanced while paused');
+  assert.equal(dropY(), frozenDropY, 'airborne drop advanced while paused');
+  host.send(ClientMessage.REQUEST_SNAPSHOT, { requestId: 'pause-drop' });
+  await waitFor(() => checkpoint?.drops?.[0]?.id === 'paused-stone', 'paused drop missing from checkpoint');
+  assert.equal(checkpoint.drops[0].phase, 'air');
+  assert.ok(Math.abs(checkpoint.drops[0].y - frozenDropY) < 1e-6);
+  assert.ok(checkpoint.drops[0].vy < -1);
 
   const guest = await client.joinById(host.roomId, {
     ...options('pause-test-guest'),
@@ -70,6 +87,12 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   t.after(() => { try { guest.connection.close(); } catch {} });
   await waitFor(() => latestClock?.pausedAtMs === null, 'joining did not release the pause');
   await waitFor(() => readX() !== frozenX, 'resumed world did not advance');
+  await waitFor(() => dropY() < frozenDropY, 'airborne drop did not resume');
+  host.send(ClientMessage.INVENTORY_DROP, { slot: 0, count: 1 });
+  const liveRelease = await waitFor(() => [...host.state.drops.values()].find((drop) =>
+    drop.itemId === 'plank' && drop.phase === 'air'), 'inventory release did not spawn airborne');
+  assert.ok(liveRelease.y > 0.8 && liveRelease.waterImpactAt === 0);
+  await waitFor(() => liveRelease.phase !== 'air', 'released inventory item never contacted a surface');
 
   guest.send(ClientMessage.SET_WORLD_PAUSED, true);
   host.send(ClientMessage.SET_WORLD_PAUSED, true);
