@@ -99,8 +99,8 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     category: 'tool',
     maxStack: 1,
     colorHex: 0xb78b62,
-    description: '木柄铁头的木工锤',
-    waterBody: { material: 'metal', massKg: .85, volumeM3: .00022 },
+    description: '方木锤头与木柄制成的木工锤',
+    waterBody: solidWaterBody('wood', .003),
   },
   debug_wand: {
     id: 'debug_wand',

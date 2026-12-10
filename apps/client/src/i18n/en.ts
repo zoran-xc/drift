@@ -16,8 +16,8 @@ export const english: Readonly<Record<string, string>> = {
   "选择空格放入一半": "Choose an empty slot to place half",
   "关闭合成": "Close crafting",
   "打开 / 关闭合成": "Open / close crafting",
-  "木工锤": "Claw hammer",
-  "木柄铁头的木工锤": "A carpenter’s hammer with a wooden handle",
+  "木工锤": "Wooden mallet",
+  "方木锤头与木柄制成的木工锤": "A wooden mallet with a square head and wooden handle",
   "背包没有空位": "No room in inventory",
 
   "铺木甲板": "Place deck",

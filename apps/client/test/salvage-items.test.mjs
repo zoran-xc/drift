@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { createServer } from 'vite';
+import { floatsInSeawater, getItemWaterBody } from '@drift/shared';
 
 test('drift salvage has distinct inventory art and solid held/dropped geometry', async (t) => {
   const vite = await createServer({
@@ -51,8 +52,14 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     assert.equal(held.group.children.every(mesh => !mesh.castShadow), true);
     assert.equal(drop.group.children.every(mesh => mesh.castShadow), true);
     if (itemId === 'tool_hammer') {
-      assert.equal(drop.group.children.length, 4);
-      assert.deepEqual([...new Set(drop.group.children.map(mesh => mesh.material.userData.waterMaterial))], ['wood', 'metal']);
+      assert.equal(drop.group.children.length, 2);
+      assert.deepEqual([...new Set(drop.group.children.map(mesh => mesh.material.userData.waterMaterial))], ['wood']);
+      const head = drop.group.children[1];
+      head.geometry.computeBoundingBox();
+      const headSize = head.geometry.boundingBox.getSize(new THREE.Vector3());
+      assert.ok(headSize.x > .23 && headSize.y > .11 && headSize.z > .11);
+      assert.equal(getItemWaterBody('tool_hammer').material, 'wood');
+      assert.equal(floatsInSeawater(getItemWaterBody('tool_hammer')), true);
     }
     if (itemId === 'plastic') assert.equal(Boolean(drop.group.children[0].geometry.getAttribute('color')), true);
     held.dispose();

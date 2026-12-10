@@ -88,7 +88,7 @@ export function createSalvageItemModel(
   group.name = `salvage-${itemId}`;
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   const materials: THREE.MeshStandardMaterial[] = [];
-  const material = (kind: 'wood' | 'plastic' | 'metal', opts: THREE.MeshStandardMaterialParameters) => {
+  const material = (kind: 'wood' | 'plastic', opts: THREE.MeshStandardMaterialParameters) => {
     const surface = new THREE.MeshStandardMaterial(opts);
     surface.userData['waterMaterial'] = kind;
     materials.push(surface);
@@ -123,21 +123,15 @@ export function createSalvageItemModel(
     hand.set(.055, -.020, -.065);
     tilt.set(.32, -.28, .22);
   } else {
-    const wood = material('wood', { map: woodTexture, color: woodTexture ? 0xe9bd89 : 0xb77c48, roughness: .82 });
-    const steel = material('metal', { color: 0x93a5ae, roughness: .43, metalness: .58 });
+    const handle = material('wood', { map: woodTexture, color: woodTexture ? 0xe7c69b : 0xc69460, roughness: .85 });
+    const block = material('wood', { map: woodTexture, color: woodTexture ? 0xd3ad83 : 0xb4804e, roughness: .91 });
     add(solidProfile([
-      [-.022, -.208], [.017, -.208], [.026, -.164], [.015, .106], [.009, .16],
-      [-.010, .16], [-.017, .083], [-.030, -.165],
-    ], .039, .005), wood);
+      [-.020, -.210], [.017, -.210], [.022, -.183], [.019, .114],
+      [.017, .152], [-.017, .152], [-.024, .114], [-.025, -.183],
+    ], .039, .004), handle);
     add(solidProfile([
-      [-.117, .170], [-.070, .170], [-.060, .157], [.033, .151], [.055, .130],
-      [.039, .118], [-.066, .118], [-.073, .109], [-.117, .109],
-    ], .060, .004), steel);
-    // Two separate tapered claws with a visible nail-pulling notch.
-    for (const z of [-.021, .021]) {
-      add(solidProfile([[.032, .151], [.065, .149], [.096, .134], [.113, .102],
-        [.101, .095], [.080, .115], [.043, .119]], .016, .002), steel, 0, 0, z);
-    }
+      [-.119, .086], [.119, .086], [.119, .204], [-.119, .204],
+    ], .114, .005), block);
     grip.set(-.006, -.125, .017);
     hand.set(.012, -.010, -.056);
   }
