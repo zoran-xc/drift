@@ -167,20 +167,22 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
               </div>
             </section>
             <section className="inventory-items dx-panel" data-inventory-safe>
-              <h3 className="dx-label">{t('随身物品')}</h3>
-              <div className="inventory-grid inventory-grid--bag" aria-label={t('随身物品')}>
-                {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
-              </div>
-              <h3 className="dx-label inventory-hand-label">{t('快捷栏')}</h3>
-              <div className="inventory-grid inventory-grid--hotbar" aria-label={t('快捷栏')}>
-                {HOTBAR_ACTIONS.map((action, i) => cell({ slot: i }, t(formatKeyCode(keys[action]))))}
-              </div>
-              {legacySlots.length > 0 && <details className="inventory-legacy">
-                <summary>{t('旧存档待整理物品（{0} 格）', legacySlots.length)}</summary>
-                <div className="inventory-grid">
-                  {legacySlots.map(slot => cell({ slot }))}
+              <div className="inventory-cargo">
+                <h3 className="dx-label">{t('随身物品')}</h3>
+                <div className="inventory-grid inventory-grid--bag" aria-label={t('随身物品')}>
+                  {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
                 </div>
-              </details>}
+                <h3 className="dx-label inventory-hand-label">{t('快捷栏')}</h3>
+                <div className="inventory-grid inventory-grid--hotbar" aria-label={t('快捷栏')}>
+                  {HOTBAR_ACTIONS.map((action, i) => cell({ slot: i }, t(formatKeyCode(keys[action]))))}
+                </div>
+                {legacySlots.length > 0 && <details className="inventory-legacy">
+                  <summary>{t('旧存档待整理物品（{0} 格）', legacySlots.length)}</summary>
+                  <div className="inventory-grid">
+                    {legacySlots.map(slot => cell({ slot }))}
+                  </div>
+                </details>}
+              </div>
             </section>
           </div>
         </div>
