@@ -157,10 +157,6 @@ export class WeatherEffects {
     this.receiverUniforms.uDriftCloudReceiverEnabled.value = enabled ? 1 : 0;
   }
 
-  public applyWaterCloudShadows(material: THREE.ShaderMaterial): void {
-    if (material.uniforms['uDriftCloudMap']) Object.assign(material.uniforms, this.cloudUniforms, this.receiverUniforms);
-  }
-
   public addCloudShadowsTo(root: THREE.Object3D): void {
     this.roots.add(root);
     this.scanCooldown = 0;

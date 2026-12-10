@@ -77,7 +77,6 @@ export class OceanAtmosphere {
   public cloudLight = 1;
   public stormCeiling = 0;
   public hurricane = 0;
-  public shadowRadius = 1;
   public shadowStrength = 0;
   public weatherTime = 0;
   public sea: SeaState = SEA_STATES[1];
@@ -267,7 +266,6 @@ export class OceanAtmosphere {
     this.reflectionStrength *= 1 - this.stormCeiling * .74;
     this.fillIntensity *= 1 - this.stormCeiling * .50;
     this.hemiIntensity *= 1 - this.stormCeiling * .51;
-    this.shadowRadius = 0.9 + overcast * 2.6;
     this.shadowStrength = horizonFade * (0.15 + this.daylight * 0.85)
       * smoothStep(0.02, 0.27, cover) * (1 - smoothStep(0.68, 0.99, cover)) * 0.48;
     this.airFogDensity = 0.0043 + 0.001 * (1 - this.daylight);

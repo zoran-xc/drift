@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import { hurricaneSwellPhase } from './hurricane-swell.js';
-import { createCloudShadowUniforms } from './cloud-shadows.js';
 import { OceanSpray } from './ocean-spray.js';
 import { OCEAN_FRAGMENT_SHADER, OCEAN_VERTEX_SHADER } from './ocean-shaders.js';
 
@@ -98,7 +97,6 @@ export class OceanRenderer {
   public constructor(options: OceanRendererOptions) {
     this.quality = options.quality;
     this.uniforms = {
-      ...createCloudShadowUniforms(),
       uTime: { value: 0 },
       uFoamClock: { value: 0 },
       uWaveRotation: { value: new THREE.Vector2(1, 0) },

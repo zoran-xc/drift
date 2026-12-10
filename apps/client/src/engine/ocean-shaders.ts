@@ -1,5 +1,4 @@
 import { FLOTSAM_SPAWN_TINT } from './flotsam-spawn-overlay.js';
-import { CLOUD_SHADOW_RECEIVER_GLSL } from './cloud-shadows.js';
 import { HURRICANE_SWELL } from './hurricane-swell.js';
 import { CROSSING_SEAS } from './crossing-seas.js';
 import { MARINE_MIST } from './marine-mist.js';
@@ -115,7 +114,6 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform vec2 uCrossCurrent;
   ${MARINE_MIST}
   ${FLOTSAM_SPAWN_TINT}
-  ${CLOUD_SHADOW_RECEIVER_GLSL}
 
   void main() {
     vec3 eye=cameraPosition-vWorldPos;
@@ -142,9 +140,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     if (!gl_FrontFacing) geom=-geom;
     vec3 N=normalize(geom+vec3(ripple.x,0.,ripple.y)*detail*mix(.37,2.6,wind)*(.50+riff));
     float nv=clamp(dot(N,V),0.,1.);
-    float direct = driftCloudReceiver(vWorldPos);
     float nl=max(dot(N,L),0.);
-    nl *= direct;
     float fresnel=.020+.980*pow(1.0-nv,5.0);
     float facingSky=clamp(reflect(-V,N).y,0.,1.);
     float relief=smoothstep(-.34,.66,vBody/(.5+wind*1.3));
@@ -154,7 +150,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     // Light through the lip. The deeper face remains cool rather than uniformly glossy.
     float scatter=smoothstep(.36,.79,vCrest)*(.36+.64*vFront)
       *pow(clamp(dot(V,normalize(-L+.64*N)),0.,1.),2.3);
-    glass+=uShallowColor*scatter*mix(.16,1.25,wind)*mix(.13,1.,daylight)*mix(1.,.54,uStorm)*direct;
+    glass+=uShallowColor*scatter*mix(.16,1.25,wind)*mix(.13,1.,daylight)*mix(1.,.54,uStorm);
     glass+=uShallowColor*wind*relief*relief*(.08+.13*seaPatches)*daylight;
     vec3 reflected=uSkyReflectionColor*mix(.37,.86,1.0-facingSky)
       *mix(.64,1.08,seaPatches)*mix(1.0,.63,uStorm);
@@ -163,7 +159,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     vec3 H=normalize(L+V+vec3(0.,.001,0.));
     float hdot=max(dot(N,H),0.);
     float glitter=pow(hdot,mix(170.,56.,wind))*.23+pow(hdot,mix(680.,230.,wind))*1.15;
-    color+=uSunColor*glitter*uLightStrength*direct*mix(.42,1.12,riff);
+    color+=uSunColor*glitter*uLightStrength*mix(.42,1.12,riff);
 
     // Bright, torn caps occupy only the crest. The trailing sheet is a much thinner,
     // dimmer lace advected away from it; don't fill the whole wave face with white.

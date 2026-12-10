@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG } from '@drift/shared';
 import { CASCADE_LENGTHS, OceanSim, defaultOceanParams } from './ocean-sim.js';
 import { OceanSpray } from '../ocean-spray.js';
-import { createCloudShadowUniforms } from '../cloud-shadows.js';
 import { attachWaterOptics } from '../water-optics-pass.js';
 import { hurricaneSwellPhase } from '../hurricane-swell.js';
 import { COLOR_STAGE, FRAGMENT, OPTICAL_COLOR, VERTEX } from './surface.js';
@@ -55,7 +54,6 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   const params = defaultOceanParams();
   const sim = withRenderState(() => new OceanSim(renderer, params));
   const u = {
-    ...createCloudShadowUniforms(),
     uDisp0: { value: sim.displacement[0] },
     uDisp1: { value: sim.displacement[1] },
     uDisp2: { value: sim.displacement[2] },

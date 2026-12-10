@@ -72,7 +72,6 @@ import { createFftWater } from './spectral-water/index.js';
 import { SolarGlare } from './solar-glare.js';
 import { CasterShadows } from './caster-shadows.js';
 import { FlagThroughWater } from './flag-through-water.js';
-import { WaterCasterShadow } from './water-caster-shadow.js';
 import { CLOUD_SHADOW_SAMPLE_GLSL } from './cloud-shadows.js';
 import { ScreenGi } from './screen-gi.js';
 import type { OpaqueWaterCapture } from './water-optics-pass.js';
@@ -172,7 +171,6 @@ export class DriftSceneManager {
   private readonly solarGlare: SolarGlare;
   private readonly casterShadows: CasterShadows;
   private readonly flagThroughWater = new FlagThroughWater();
-  private readonly waterCasterShadow = new WaterCasterShadow();
   private readonly screenGi: ScreenGi;
   private readonly glareOccluders: THREE.Object3D[];
   private lighting: ResolvedLighting;
@@ -284,7 +282,8 @@ export class DriftSceneManager {
     this.updateExposure();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = this.quality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Interpolate depth comparisons across texels rather than displaying the shadow grid.
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -329,7 +328,7 @@ export class DriftSceneManager {
       fogDensity: SKY_FOG_DENSITY,
     });
     this.flotsamSpawnOverlay.bind(this.oceanRenderer.mesh.material);
-    this.attachWaterLighting(this.oceanRenderer.mesh);
+    this.flagThroughWater.attach(this.oceanRenderer.mesh);
     this.scene.add(this.oceanRenderer.mesh);
 
     this.raftRenderer = new RaftRenderer();
@@ -416,7 +415,7 @@ export class DriftSceneManager {
     this.oceanExperiment = experiment;
     this.contactEffects.setRippleSurfaceMode(Boolean(experiment.setImpacts));
     if (experiment.mesh) {
-      this.attachWaterLighting(experiment.mesh);
+      this.flagThroughWater.attach(experiment.mesh);
       this.scene.add(experiment.mesh);
       this.oceanRenderer.mesh.visible = false;
     }
@@ -771,14 +770,6 @@ export class DriftSceneManager {
     this.renderer.toneMappingExposure = getSceneExposure(this.brightness, this.atmosphere.daylight, previewFloor);
   }
 
-  private attachWaterLighting(mesh: THREE.Object3D): void {
-    this.waterCasterShadow.attach(mesh);
-    this.flagThroughWater.attach(mesh);
-    if (mesh instanceof THREE.Mesh && mesh.material instanceof THREE.ShaderMaterial) {
-      this.weatherEffects.applyWaterCloudShadows(mesh.material);
-    }
-  }
-
   private applyLighting(quality: GraphicsQuality): void {
     this.lighting = resolveLighting(quality, this.lightingOverrides);
     this.casterShadows.configure({
@@ -961,13 +952,11 @@ export class DriftSceneManager {
         this.flagThroughWater.update(this.camera.position, this.raftRenderer, this.sampleDebrisWater);
         const bounceQuality = lighting.indirect && surface?.renderOpaque && this.quality !== 'low' ? this.quality : null;
         this.screenGi.prepare(this.scene, bounceQuality);
-        this.waterCasterShadow.update(this.sunLight, this.renderer);
         if (surface?.renderOpaque) {
           const capture = surface.renderOpaque(this.scene, this.camera, this.skipInRefraction);
           if (bounceQuality && capture) this.screenGi.compute(capture, this.camera);
           // Opaque capture already rendered the same scene's shadow map.
           shadow.autoUpdate = false;
-          this.waterCasterShadow.update(this.sunLight, this.renderer);
         }
         if (lighting.solarGlare) {
           this.scene.updateMatrixWorld();
@@ -1081,7 +1070,6 @@ export class DriftSceneManager {
     this.updateAtmosphere(dtSec, worldTimeMs);
     this.sunLight.color.copy(sky.sunColor);
     this.sunLight.intensity = sky.keyIntensity;
-    this.sunLight.shadow.radius = sky.shadowRadius;
     this.sunLight.target.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.sunLight.position
       .copy(sky.lightDirection)
