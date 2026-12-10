@@ -136,7 +136,7 @@ export function applyValidatedMovement(
 
   const onDeck = payload.posture === 'stand' || isCrouching(payload.posture);
   const target = { x: nextX, y: nextY, z: nextZ };
-  const stance = onDeck ? getRaftGroundPosture(construct, player, { ...target, y: player.y }, isCrouching(payload.posture)) : payload.posture;
+  const stance = onDeck ? getRaftGroundPosture(construct, player, { ...target, y: player.y }, isCrouching(payload.posture), player.posture === 'crouch-low') : payload.posture;
   const next = resolveRaftMovement(construct, player, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
   player.x = next.x;
   player.y = next.y;

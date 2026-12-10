@@ -33,6 +33,7 @@ export interface PlayerPhysicsState {
   leapingOutOfWater: boolean;
   surfaceTreading?: boolean;
   climbNeedsRelease?: boolean;
+  returnToCrouch?: boolean;
   swimSpaceHeld?: boolean;
   swimKickCooldownS?: number;
   raftContact?: Vec3;
@@ -123,7 +124,11 @@ export function stepPlayerPhysics(
   const inputLength = Math.hypot(input.forward, input.strafe);
   const hasInput = inputLength > 0.01;
   const grounded = state.onRaft;
-  const initialStance = grounded ? getRaftGroundPosture(construct, state, state, input.crouchActive) : 'stand';
+  const wasLow = state.posture === 'crouch-low';
+  if (!grounded || input.crouchActive) state.returnToCrouch = false;
+  else if (wasLow) state.returnToCrouch = true;
+  const wantsCrouch = input.crouchActive || state.returnToCrouch === true;
+  const initialStance = grounded ? getRaftGroundPosture(construct, state, state, wantsCrouch, wasLow) : 'stand';
   const crouched = grounded && isCrouching(initialStance);
   const sprinting = input.sprintRequested && hasInput && !input.crouchActive && !crouched;
   const speed = state.swimming
@@ -181,7 +186,7 @@ export function stepPlayerPhysics(
     targetY = boundedY;
   }
   const target = { x: state.x + state.vx * dt, y: targetY, z: state.z + state.vz * dt };
-  const stance = grounded ? getRaftGroundPosture(construct, state, { ...target, y: state.y }, input.crouchActive) : 'stand';
+  const stance = grounded ? getRaftGroundPosture(construct, state, { ...target, y: state.y }, wantsCrouch, wasLow) : 'stand';
   const next = resolveRaftMovement(construct, state, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
   const cx = (target.x - next.x) / dt, cy = Math.max(0, (target.y - next.y) / dt), cz = (target.z - next.z) / dt;
   state.raftContact = state.swimming && Math.hypot(cx, cy, cz) > .20 ? { x: cx, y: cy, z: cz } : undefined;

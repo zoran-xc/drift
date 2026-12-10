@@ -62,9 +62,9 @@ export const LOW_CROUCH_WALK_GAIT: GaitProfile = {
   ...CROUCH_WALK_GAIT,
   dutyFactor: .76,
   halfStride: .14,
-  swingLift: .047,
+  swingLift: .038,
   previewSpeedMps: .42,
-  pelvisBaseOffset: -.53,
+  pelvisBaseOffset: -.24,
   pelvisBounceAmp: .009,
 };
 

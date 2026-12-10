@@ -9,6 +9,7 @@ const FOUNDATION_BOTTOM_Y = -0.09;
 const CONTACT_EPSILON = 0.0000001;
 const CROUCH_HEIGHT = 1.25;
 const LOW_CROUCH_HEIGHT = .97;
+const LOW_CROUCH_EXIT_MARGIN = .48;
 
 export const isCrouching = (p: PlayerPosture | undefined): p is 'crouch' | 'crouch-low' => p === 'crouch' || p === 'crouch-low';
 export const getPlayerCollisionHeight = (p?: PlayerPosture) =>
@@ -122,9 +123,14 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
 }
 
 export function getRaftGroundPosture(
-  raft: ConstructData | null | undefined, feet: Vec3, destination: Vec3, crouchRequested: boolean,
+  raft: ConstructData | null | undefined, feet: Vec3, destination: Vec3, crouchRequested: boolean, wasLow = false,
 ): 'stand' | 'crouch' | 'crouch-low' {
   const here = getRaftHeadroom(raft, feet);
+  // Lean in early and stay folded until the whole pose (not just its feet) clears the lip.
+  if (wasLow) {
+    const nearby = getRaftHeadroom(raft, feet, LOW_CROUCH_EXIT_MARGIN);
+    if (nearby >= LOW_CROUCH_HEIGHT && nearby < CROUCH_HEIGHT) return 'crouch-low';
+  }
   if (!crouchRequested && here >= GAME_CONFIG.PLAYER_HEIGHT) return 'stand';
   const ahead = crouchRequested ? getRaftHeadroom(raft, destination, .17) : here;
   const gap = Math.min(here, ahead);

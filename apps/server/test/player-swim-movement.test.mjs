@@ -85,14 +85,20 @@ test('network and local players both duck under a one-metre opening, stay low on
       assert.equal(client.posture, 'crouch-low', 'low headroom suppresses stand and jump even on release');
       assert.equal(client.y, RAFT_DECK_TOP_Y);
     }
-    if (client.x > .85 && client.posture === 'stand') returned = true;
+    if (client.x > .64 && client.x < 1.04) assert.equal(client.posture, 'crouch-low', 'exit includes extra clearance');
+    if (client.x > 1.14 && client.posture === 'crouch') returned = true;
     if (frame % 3 !== 0) continue;
     applyValidatedMovement(server, { ...client, pitch: 0, seq: frame }, .05, raft);
     assert.ok(Math.abs(server.x - client.x) < .015);
     if (client.x > -.3 && client.x < .4) assert.equal(server.posture, 'crouch-low');
   }
-  assert.deepEqual([...stances], ['crouch', 'crouch-low', 'stand']);
-  assert.ok(returned, 'normal height returns after leaving the obstruction');
+  assert.deepEqual([...stances], ['crouch', 'crouch-low']);
+  assert.ok(returned, 'returns to ordinary crouch after leaving the obstruction');
+  assert.equal(server.posture, 'crouch');
+  const resting = { ...move, strafe: 0, crouchActive: false };
+  stepPlayerPhysics(client, { ...resting, crouchActive: true }, 1 / 60, raft);
+  stepPlayerPhysics(client, resting, 1 / 60, raft);
+  assert.equal(client.posture, 'stand', 'a fresh press and release exits the returned crouch');
   raft.blocks['0,1,0'].typeId = 'foundation';
   const tooLow = makeClient();
   for (let i = 0; i < 160; i++) stepPlayerPhysics(tooLow, { ...move, crouchActive: true }, 1 / 60, raft);

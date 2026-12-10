@@ -164,6 +164,7 @@ export class FirstPersonController {
     this.phys.leapingOutOfWater = false;
     this.phys.surfaceTreading = false;
     this.phys.climbNeedsRelease = false;
+    this.phys.returnToCrouch = false;
     this.phys.swimSpaceHeld = false;
     this.phys.swimKickCooldownS = 0;
     this.pendingRaftContact = undefined;
@@ -271,7 +272,12 @@ export class FirstPersonController {
         this.sprintToggled = !this.sprintToggled;
       }
       if (e.code === kb.crouchDive && this.settings.controls.toggleCrouch) {
-        this.crouchToggled = !this.crouchToggled;
+        if (this.phys.returnToCrouch && this.phys.posture === 'crouch') {
+          this.phys.returnToCrouch = false;
+          this.crouchToggled = false;
+        } else {
+          this.crouchToggled = !this.crouchToggled;
+        }
       }
     }
 

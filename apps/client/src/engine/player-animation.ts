@@ -502,13 +502,13 @@ export function updatePlayerLocomotionAnimation(
 
     const support = solved.supportSignal;
     out.poseX = support * (isRun ? 0.032 : isCrouch ? 0.024 : 0.029);
-    out.poseZ = (isRun ? 0.035 : isJog ? 0.022 : isCrouch ? -0.044 : 0.012) + state.groundGrade * 0.05;
+    out.poseZ = (isRun ? 0.035 : isJog ? 0.022 : isCrouch ? (lowCrouch ? -.13 : -.044) : 0.012) + state.groundGrade * 0.05;
     const hipTwist = isRun ? 0.15 : isCrouch ? 0.085 : isJog ? 0.125 : 0.105;
     const shoulderTwist = isRun ? 0.17 : isCrouch ? 0.075 : isJog ? 0.138 : 0.105;
     out.poseRotY = -stride * hipTwist;
     out.bodyRotY = stride * (hipTwist + shoulderTwist);
     // Rotation +X tips the upright torso toward the rig's forward axis +Z.
-    out.bodyRotX = (isCrouch ? (lowCrouch ? .83 : .49) : isRun ? 0.24 : isJog ? 0.15 : 0.09) + state.groundGrade * (state.groundGrade < 0 ? 0.25 : 0.39);
+    out.bodyRotX = (isCrouch ? (lowCrouch ? 1.42 : .49) : isRun ? 0.24 : isJog ? 0.15 : 0.09) + state.groundGrade * (state.groundGrade < 0 ? 0.25 : 0.39);
     out.bodyRotZ = state.turnLean - solved.pelvisRoll * 0.65 - support * 0.017;
 
     // 严格右手系反向摆臂：左腿在前 (stride > 0) -> 左臂后摆 (+rotX)，右臂前摆 (-rotX)
@@ -528,7 +528,7 @@ export function updatePlayerLocomotionAnimation(
       (hasHeldItem ? -0.58 : isCrouch ? -0.56 : isRun ? -0.88 : isJog ? -0.62 : -0.22) -
       Math.max(0, -out.rightArmRotX) * (isRun ? 0.38 : 0.3);
 
-    out.headRotX = -(out.bodyRotX * 0.72);
+    out.headRotX = lowCrouch && isCrouch ? -1.00 : -(out.bodyRotX * 0.72);
     out.headRotY = -(out.poseRotY + out.bodyRotY) * 0.72;
     out.headRotZ = -state.turnLean * 0.28;
   } else if (nextState === 'jump_rise') {
@@ -615,9 +615,9 @@ export function updatePlayerLocomotionAnimation(
     const pelvisOffset = Math.min(state.leftFootHeight, state.rightFootHeight) + drop - crouchHeightAdjustment + Math.sin(t * 2) * .006;
     const legLength = rig.upperLegLen + rig.lowerLegLen;
     out.poseY = rig.basePoseY + pelvisOffset;
-    out.poseZ = lowCrouch ? -.075 : -.048;
+    out.poseZ = lowCrouch ? -.15 : -.048;
     out.poseRotY = -.025;
-    out.bodyRotX = lowCrouch ? .83 : .49;
+    out.bodyRotX = lowCrouch ? 1.42 : .49;
     out.bodyRotY = .05;
     const leg = (forward: number, foot: number) => solveTwoBoneLegIK({
       upperLen: rig.upperLegLen, lowerLen: rig.lowerLegLen,
@@ -640,7 +640,7 @@ export function updatePlayerLocomotionAnimation(
     out.leftForearmRotX = -0.56;
     out.rightForearmRotX = hasHeldItem ? -0.64 : -0.56;
 
-    out.headRotX = -out.bodyRotX * .72;
+    out.headRotX = lowCrouch ? -1.00 : -out.bodyRotX * .72;
     out.headRotY = Math.sin(t * 0.72) * 0.16;
   } else if (nextState === 'swim_idle' || nextState === 'swim_move') {
     const isMoving = nextState === 'swim_move';

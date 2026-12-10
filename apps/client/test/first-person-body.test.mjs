@@ -80,8 +80,17 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   assert.ok(getPlayerHeadPivot(body.group).localToWorld(new Vector3(0, .214, 0)).y < RAFT_DECK_TOP_Y + 1,
     'the tall avatar bends at the waist and knees sufficiently to fit');
   const lowEye = camera.position.y;
-  body.update({ x: 1, y: RAFT_DECK_TOP_Y, z: 0 }, { ...low, posture: 'crouch' }, raft, wave);
+  const rigPosture = body.group.userData.playerRig;
+  const lowKnee = rigPosture.leftKneePivot.rotation.x;
+  const lowAnkle = Math.abs(rigPosture.leftAnklePivot.rotation.x);
+  const lowHip = rigPosture.posePivot.position.y;
+  assert.ok(rigPosture.bodyPivot.rotation.x > 1.3, 'torso folds close to horizontal');
+  body.update({ x: 1.2, y: RAFT_DECK_TOP_Y, z: 0 }, { ...low, posture: 'crouch' }, raft, wave);
   assert.ok(camera.position.y > lowEye && camera.position.y < RAFT_DECK_TOP_Y + 1.15, 'eye rises gradually beyond the roof');
+  for (let i = 0; i < 60; i++) body.update({ x: 1.2, y: RAFT_DECK_TOP_Y, z: 0 }, { ...low, posture: 'crouch' }, raft, wave);
+  assert.ok(lowKnee < rigPosture.leftKneePivot.rotation.x, 'deeper crouch straightens the knees');
+  assert.ok(lowAnkle < Math.abs(rigPosture.leftAnklePivot.rotation.x), 'deeper crouch straightens the ankles');
+  assert.ok(lowHip > rigPosture.posePivot.position.y, 'hips sit higher in the folded pose');
   for (let i = 0; i < 90; i++) body.update(feet, { ...params, posture: 'stand', onRaft: true }, null, wave);
 
   const stand = { ...params, posture: 'stand', dtSec: 0 };
