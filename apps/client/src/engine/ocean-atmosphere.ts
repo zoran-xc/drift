@@ -124,8 +124,8 @@ export class OceanAtmosphere {
       wrapCloud(sx + sz - clock * .0072),
       wrapCloud(sz - sx + clock * .0036),
     );
-    const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
-    const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);
+    // Rain strength follows the evolving weather, not a synchronous oscillation across all drops.
+    const autoRain = smoothStep(.14, .84, (storm * .86 + cover * .14) * .88);
     const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
       ? autoRain
       : THREE.MathUtils.clamp(p.precipitation, 0, 1);
