@@ -3,6 +3,7 @@ import { GAME_CONFIG, HOTBAR_ACTIONS } from '@drift/shared';
 import { sendInventoryDrop, sendPickupDrop, sendSelectHotbar } from '../../net/room-client.js';
 import { useAppStore } from '../../stores/app-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
+import { getHotbarWheelStep } from './hotbar-wheel.js';
 
 /**
  * HUD 全局热键：背包 / 聊天 / 拾取 / 丢弃 / 快捷栏数字键与滚轮。
@@ -14,6 +15,7 @@ export function useHudHotkeys(): void {
 
   useEffect(() => {
     const store = useAppStore.getState;
+    const mac = /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
 
     const select = (index: number): void => {
       store().setSelectedHotbar(index);
@@ -59,8 +61,8 @@ export function useHudHotkeys(): void {
 
     const onWheel = (event: WheelEvent): void => {
       const s = store();
-      if (s.paused || s.inventoryOpen || s.activeModal !== 'none' || s.chatOpen || event.deltaY === 0) return;
-      const dir = Math.sign(event.deltaY) * (invertScroll ? -1 : 1);
+      if (s.paused || s.inventoryOpen || s.activeModal !== 'none' || s.chatOpen || event.ctrlKey || event.deltaY === 0) return;
+      const dir = getHotbarWheelStep(event.deltaY, mac, invertScroll);
       const n = GAME_CONFIG.HOTBAR_SIZE;
       select((s.selectedHotbar + dir + n) % n);
     };
