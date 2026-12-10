@@ -17,38 +17,39 @@ export const CLOUD_GLSL = /* glsl */ `
     return clamp(log2(max(1., max(length(dx), length(dy)) * texels)), 0., 3.);
   }
 
-  float cloudMass(vec2 field, float h, float threshold, float tower) {
+  float cloudMass(vec3 field, float h, float threshold, float tower) {
     if (h <= 0. || h >= 1.) return 0.;
-    // A common condensation base; billows erode into lobes toward the top.
+    // Low flat condensation level, then increasingly broken lobes at the crown.
     float base = smoothstep(0., .13, h);
     float crown = smoothstep(.25, 1., h);
-    float shape = field.r + (field.g - .50) * .33;
-    return base * smoothstep(threshold, threshold + .105, shape - crown * mix(.26, .16, tower));
+    float edge = field.r + (field.g - .50) * .33 - crown * mix(.19, .11, tower) - threshold;
+    float erosion = (field.b - .54) * mix(.47,.39,tower);
+    return base * smoothstep(-.012, .105, edge + erosion);
   }
 
   float cloudVolumeMass(vec3 p, float h, float threshold, float tower) {
     if (h <= 0. || h >= 1.) return 0.;
-    return cloudMass(volumeField(p), h, threshold, tower);
+    return cloudMass(textureLod(uCloudNoise, p, 0.).rgb, h, threshold, tower);
   }
 
   struct CloudPalette {
-    vec3 top;
-    vec3 base;
+    vec3 ambient;
+    vec3 direct;
     vec3 rim;
   };
 
   CloudPalette cloudPalette(float sunAlign, vec3 sunColor, float warmth) {
-    vec3 top = mix(vec3(.090,.119,.180), vec3(.98,.97,.93), uDaylight);
-    vec3 base = mix(vec3(.012,.021,.038), vec3(.21,.30,.41), uDaylight);
-    top = mix(top, vec3(.25,.32,.42) * (.28 + .72 * uDaylight), uStorm);
-    base = mix(base, vec3(.077,.113,.165) * (.23 + .77 * uDaylight), uStorm);
-    vec3 rim = sunColor * (pow(sunAlign, 8.) * (1. - .66 * uStorm) * uDaylight * (.10 + .20 * warmth));
-    return CloudPalette(top, base, rim);
+    vec3 ambient = mix(vec3(.012,.021,.037), vec3(.145,.22,.31), uDaylight);
+    ambient = mix(ambient, vec3(.082,.116,.167) * (.28 + .72 * uDaylight), uStorm);
+    vec3 direct = mix(vec3(.058,.077,.112), mix(vec3(.85,.83,.78), sunColor * .81, warmth * .68), uDaylight);
+    direct *= mix(1., .34, uStorm) * uCloudLight;
+    vec3 rim = sunColor * pow(sunAlign, 9.) * mix(1.,.25,uStorm) * uDaylight * (.12 + .21 * warmth) * uCloudLight;
+    return CloudPalette(ambient, direct, rim);
   }
 
-  vec3 cloudLighting(CloudPalette palette, float lighting, float altitude) {
-    return mix(palette.base, palette.top, clamp(lighting * .69 + altitude * .27, 0., 1.))
-      + palette.rim * lighting;
+  vec3 cloudLighting(CloudPalette palette, float direct, float altitude) {
+    vec3 ambient = palette.ambient * mix(.73,1.27,altitude);
+    return ambient + palette.direct * direct + palette.rim * direct * direct;
   }
 
   vec2 filteredVolumeField(vec3 p, float lod) {
@@ -58,36 +59,50 @@ export const CLOUD_GLSL = /* glsl */ `
   // Base heights of ~0.7, ~1.1, ~3.4 and ~8 altitude units are projected
   // independently, so the layers have different apparent sizes and motion.
   vec4 marineDeck(vec3 dir, float mip, CloudPalette palette) {
-    vec2 p = dir.xz * (.28 / (dir.y + .085));
+    vec2 p = dir.xz * (.28 * uCloudAltitudes.x / (dir.y + .085));
     vec2 uv = vec2(p.x + p.y * .20, p.y * 1.30) + uCloudDrift.xy + vec2(.26,.71);
     uv += vec2(.16,.27) * sin(dot(p,vec2(1.60,-.92))) + vec2(.21,-.11) * sin(dot(p,vec2(.70,1.81)));
-    vec2 field = filteredVolumeField(vec3(uv, .56), max(0., mip - .08));
-    float deck = smoothstep(.34, .85, uCloudCover);
+    vec3 field = textureLod(uCloudNoise, vec3(uv, .56), max(0., mip - .08)).rgb;
+    float deck = max(uCloudStructure.x, smoothstep(.34, .85, uCloudCover));
     float threshold = mix(.68, .35, deck);
-    float density = smoothstep(threshold, threshold + .17, mix(field.r, field.g, .30));
-    float alpha = density * deck * smoothstep(.068,.22,dir.y) * mix(.59,.94,uStorm);
-    return vec4(cloudLighting(palette, .76 - density * .40, .37), alpha);
+    float density = smoothstep(threshold, threshold + .17, mix(field.r, field.g, .30) + .11 * (field.b - .5));
+    float horizonFade = smoothstep(.095,.26,dir.y);
+    float alpha = density * deck * horizonFade * mix(.55,.98,uStorm);
+    alpha = mix(alpha, horizonFade * mix(.61,.97,density), uCloudStructure.x * uStorm);
+    float light = .68 - density * .38 + .30 * (field.b - .50);
+    #if DRIFT_CLOUD_QUALITY > 0
+      if (alpha > .04 && dir.y > .24) {
+        // Oblique directional probe on the thin stratiform footprint, not a second march.
+        vec3 key = mix(uMoonDirection, uSunDirection, uDaylight);
+        vec2 shift = vec2(key.x + key.z * .20, key.z * 1.30);
+        vec2 sunward = filteredVolumeField(vec3(uv + shift * .059, .59 + .04 * key.y), mip);
+        float blocker = smoothstep(threshold, threshold + .17, mix(sunward.r, sunward.g, .30));
+        light *= mix(1., exp(-1.44 * blocker), smoothstep(.24, .47, dir.y));
+      }
+    #endif
+    return vec4(cloudLighting(palette, light, .37), alpha);
   }
 
   vec4 convectiveImpostor(vec2 enter, vec2 delta, float lod, float threshold,
                           float tower, float opacity, CloudPalette palette) {
     // The same footprint and extinction as the nearby volume, filtered when distant.
-    vec2 field = filteredVolumeField(vec3(enter + delta * .31, .29), lod);
+    vec3 field = textureLod(uCloudNoise, vec3(enter + delta * .31, .25), lod).rgb;
     float density = cloudMass(field, .32, threshold - .027, tower);
-    return vec4(cloudLighting(palette, .72 - density * .32, .42),
-      1. - exp(-density * mix(3.2, 4.8, tower) * opacity));
+    float light = .67 - .28 * density + .27 * (field.b - .50);
+    return vec4(cloudLighting(palette, light, .42),
+      1. - exp(-density * mix(4.8, 6.2, tower) * opacity * sqrt(uCloudAltitudes.y)));
   }
 
   vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette) {
     float y = dir.y;
     float reach = 1. / (y + .085);
-    float tower = smoothstep(.23, .87, uStorm);
+    float tower = max(smoothstep(.23, .87, uStorm) * (1. - uCloudStructure.x), uCloudStructure.y);
     // Start at the same base; storm growth extends upward instead of scaling the whole slab.
     vec2 enter = projection + uCloudDrift.xy;
-    vec2 delta = projection * mix(.26, 1.70, tower);
-    float opacity = smoothstep(.04,.28,uCloudCover) * smoothstep(.065,.24,y);
-    float threshold = mix(.659, .505, smoothstep(.26,.92,uCloudCover));
-    float nearWeight = smoothstep(.16, .40, y);
+    vec2 delta = projection * mix(.57, 1.88, tower) * uCloudAltitudes.y / uCloudAltitudes.x;
+    float opacity = smoothstep(.04,.28,uCloudCover) * smoothstep(.105,.28,y);
+    float threshold = mix(.623, .49, smoothstep(.26,.92,uCloudCover));
+    float nearWeight = smoothstep(.13, .35, y);
     float farMip = max(mip, mix(1.65, 0., nearWeight));
     #if DRIFT_CLOUD_QUALITY == 0
       return convectiveImpostor(enter, delta, farMip, threshold, tower, opacity, palette);
@@ -99,36 +114,50 @@ export const CLOUD_GLSL = /* glsl */ `
       }
       #if DRIFT_CLOUD_QUALITY == 1
         const int STEPS = 5;
-        // One ray-level light probe on the default tier; no extra probe per march step.
-        float shadow = 0.;
-        if (nearWeight > .48) {
-          vec3 towardLight = vec3(enter + delta * .43 + key.xz * .085, .39 + abs(key.y) * .12);
-          shadow = cloudVolumeMass(towardLight, .54, threshold, tower) * smoothstep(.48, .81, nearWeight);
-        }
       #else
         const int STEPS = 10;
-        float probeWeight = smoothstep(.45, .87, nearWeight);
-        float rise = .16 + .14 * abs(key.y);
-        vec3 lightOffset = vec3(key.xz * .055, rise * mix(.30,.53,tower));
+      #endif
+      float probeWeight = smoothstep(.40, .81, nearWeight);
+      float depth = mix(.205, .44, tower) * uCloudAltitudes.y;
+      float rise = .11 + .24 * max(key.y,0.);
+      vec3 lightOffset = vec3(key.xz * .115, rise * depth);
+      #if DRIFT_CLOUD_QUALITY == 1
+        float direct = 1.;
+        if (probeWeight > .001) {
+          // Stable point within the cloud base profile. Latching to the first
+          // nonzero march step makes neighboring pixels jump between probes.
+          const float LIGHT_H = .40;
+          vec3 probe = vec3(enter + delta * LIGHT_H, .16 + LIGHT_H * depth) + lightOffset;
+          float blocker = cloudVolumeMass(probe, LIGHT_H + rise, threshold, tower);
+          direct = mix(1., exp(-1.76 * blocker), probeWeight);
+        }
       #endif
       vec3 accum = vec3(0.);
       float transmission = 1.;
       float stepCount = floor(mix(2., float(STEPS), smoothstep(.16,.85,nearWeight)) + .5);
-      float stepOpacity = min(2.1, .87 + reach * .21) * mix(5.0, 7.0, tower) * opacity / stepCount;
+      float stepOpacity = min(2.1, .87 + reach * .21) * mix(6.6, 8.2, tower) * opacity * sqrt(uCloudAltitudes.y) / stepCount;
       float jitter = (volumeField(vec3(dir.xz * 1.3 + .19, .87)).g - .5) * .60;
       for (int i = 0; i < STEPS; ++i) {
         if (float(i) >= stepCount) break;
         float h = (float(i) + .5 + jitter) / stepCount;
-        vec3 samplePos = vec3(enter + delta * h, .16 + h * mix(.30, .53, tower));
+        vec3 samplePos = vec3(enter + delta * h, .16 + h * depth);
         float density = cloudVolumeMass(samplePos, h, threshold, tower);
         if (density < .002) continue;
-        float light = .72 - .34 * density;
+        // Beer attenuation through the sunward sample dims interiors, while
+        // a thin directly lit crest still receives most of the key light.
+        float light = .93 - .40 * density;
+        // Resolve small billows in the lit face only where a volume sample
+        // contributes. The horizon footprints never pay for these details.
+        if (probeWeight > .08) {
+          float billow = textureLod(uCloudNoise, samplePos * 2.41 + vec3(.19,.63,.31), .25).b;
+          light *= mix(1., mix(.77, 1.19, smoothstep(.27,.73,billow)), probeWeight);
+        }
         #if DRIFT_CLOUD_QUALITY == 1
-          light *= 1. - shadow * (.32 - .17 * h);
+          light *= direct;
         #else
           if (probeWeight > .001) {
-            float shadow = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
-            light = mix(light, exp(-(shadow * 1.4 + density * .54)), probeWeight);
+            float blocker = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
+            light *= mix(1., exp(-1.76 * blocker), probeWeight);
           }
         #endif
         float absorbed = 1. - exp(-density * stepOpacity);
@@ -143,7 +172,7 @@ export const CLOUD_GLSL = /* glsl */ `
   }
 
   vec4 middleClouds(vec3 dir, float mip) {
-    vec2 p = dir.xz * (.68 / (dir.y + .10));
+    vec2 p = dir.xz * (.68 * uCloudAltitudes.z / (dir.y + .10));
     vec2 uv = vec2(p.x*.87 - p.y*.21, p.y*.84 + p.x*.27) + uCloudDrift.zw + vec2(.73,.46);
     uv += .16 * sin(vec2(dot(p,vec2(1.29,.78)),dot(p,vec2(.47,-1.56))));
     vec2 field = filteredVolumeField(vec3(uv, .42), mip + .37);
@@ -157,14 +186,14 @@ export const CLOUD_GLSL = /* glsl */ `
   }
 
   vec4 upperClouds(vec3 dir, float mip) {
-    vec2 p = dir.xz * (1.57 / (dir.y + .14));
-    vec2 uv = vec2(.29 * p.x + .12 * p.y, 1.02 * p.y - .63 * p.x) + uHighCloudDrift;
+    vec2 p = dir.xz * (1.57 * uCloudAltitudes.w / (dir.y + .14));
+    vec2 uv = vec2(.43 * p.x + .19 * p.y, .96 * p.y - .53 * p.x) + uHighCloudDrift;
     // Wind-stretched filaments bend and merge rather than repeating straight bands.
     uv += vec2(.23,.38) * sin(dot(p,vec2(.87,.69))) + vec2(-.12,.17) * sin(dot(p,vec2(1.41,-.82)));
     vec2 field = filteredVolumeField(vec3(uv, .83), mip + .60);
     float wisps = smoothstep(.058,.23,dir.y) * smoothstep(.37,.77,uCloudLayers);
     float thinVeil = smoothstep(.45,.93,uCloudLayers) * (1. - smoothstep(.30,.75,uStorm));
-    float filament = smoothstep(.52,.74,mix(field.r,field.g,.66));
+    float filament = smoothstep(.56,.76,mix(field.r,field.g,.55));
     float film = smoothstep(.29,.75,field.r);
     float density = mix(filament,film,thinVeil * .72);
     vec3 color = mix(vec3(.048,.063,.102), vec3(.79,.88,.96), uDaylight);

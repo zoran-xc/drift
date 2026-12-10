@@ -1,6 +1,7 @@
 import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
+import { MARINE_PRESETS, type CloudForm } from '../engine/marine-weather.js';
 import { FLOTSAM_VARIANTS, RESOURCE_PARCEL_MIN, RESOURCE_STACK_LIMIT, getItemDef,
   type FlotsamKind, type WaterImpactMaterial } from '@drift/shared';
 import type { DemoResourceId, OceanDemoDrop } from '../engine/ocean-demo-drops.js';
@@ -9,12 +10,14 @@ import { useSettingsStore } from '../stores/settings-store.js';
 
 export interface OceanDebugState {
   controls: OceanPreviewControls;
+  preset: PresetId;
   closeup: boolean;
   probe: boolean;
   drop: { id: number; spec: OceanDemoDrop } | null;
 }
 
 export const DEFAULT_OCEAN_DEBUG: OceanDebugState = {
+  preset: 'custom',
   controls: { sea: 1, sky: 1, hour: 15.4, playing: true, precipitation: null, fog: null },
   closeup: false,
   probe: false,
@@ -23,6 +26,39 @@ export const DEFAULT_OCEAN_DEBUG: OceanDebugState = {
 
 const SEAS = ['平静', '中浪', '大浪', '巨浪'];
 const SKIES = ['晴空', '薄云', '层云', '乌云'];
+const PRESETS = {
+  custom: '自定义', auto: '自动海况', clear: '晴空静海', fair: '晴间多云',
+  drizzle: '小雨', rain: '中雨', heavy: '大雨', gale: '暴雨风暴', cyclone: '飓风海况', fog: '海雾',
+} as const;
+const CLOUD_LABELS: Record<CloudForm, string> = {
+  auto: '随天气', cumulus: '低层积云', stratus: '低层层云', altocumulus: '中层高积云',
+  cirrus: '高层卷云', nimbostratus: '雨层云', cumulonimbus: '积雨云',
+};
+const RAIN_LABELS = ['无雨', '小雨', '中雨', '大雨', '暴雨'];
+type PresetId = keyof typeof PRESETS;
+
+function options<T extends string>(labels: Record<T, string>) {
+  return (Object.keys(labels) as T[]).map((value) => ({ value, label: t(labels[value]) }));
+}
+
+function Dial({ label, value, min, max, step, reading, scroll = false, onChange }: {
+  label: string; value: number; min: number; max: number; step: number;
+  reading: string; scroll?: boolean; onChange: (value: number) => void;
+}) {
+  return (
+    <label className="studio-ocean-range">
+      <span>{label} <output>{reading}</output></span>
+      <input aria-label={label} aria-valuetext={reading} type="range" min={min} max={max} step={step}
+        value={value} onChange={(e) => onChange(e.currentTarget.valueAsNumber)}
+        onWheel={scroll ? (e) => {
+          if (document.activeElement === e.currentTarget && e.deltaY !== 0) {
+            onChange((value + Math.sign(e.deltaY) * .25 + max) % max);
+          }
+        } : undefined} />
+    </label>
+  );
+}
+
 const MATERIALS = { wood: '木块', metal: '实心金属块', stone: '石块', plastic: '塑料块' } as const;
 type DropChoice = { value: string; label: string; choice: OceanDemoDrop };
 function dropChoices(): DropChoice[] {
@@ -53,7 +89,7 @@ export function OceanDebugPanel({ state, onChange }: {
   state: OceanDebugState;
   onChange: (state: OceanDebugState) => void;
 }) {
-  const { controls } = state;
+  const { controls, preset } = state;
   const [item, setItem] = useState('plank');
   const [count, setCount] = useState(1);
   const choices = dropChoices();
@@ -61,7 +97,17 @@ export function OceanDebugPanel({ state, onChange }: {
   const resource = choice.kind === 'resource';
   const quality = useSettingsStore((s) => s.settings.graphics.quality);
   const updateGraphics = useSettingsStore((s) => s.updateGraphics);
-  const update = (patch: Partial<OceanPreviewControls>) => onChange({ ...state, controls: { ...controls, ...patch } });
+  const update = (patch: Partial<OceanPreviewControls>) => {
+    const tuneWeather = Object.keys(patch).some((key) => !['playing', 'hour', 'lightExposure', 'sunHeading'].includes(key));
+    onChange({ ...state, preset: tuneWeather ? 'custom' : preset, controls: { ...controls, ...patch } });
+  };
+  const applyPreset = (id: PresetId) => {
+    if (id === 'custom') { onChange({ ...state, preset: id }); return; }
+    const choice: Partial<OceanPreviewControls> = id === 'auto'
+      ? { sea: 'auto', sky: 'auto', precipitation: null, fog: null }
+      : MARINE_PRESETS[id];
+    onChange({ ...state, preset: id, controls: { ...DEFAULT_OCEAN_DEBUG.controls, hour: controls.hour, playing: controls.playing, ...choice } });
+  };
   const sea = typeof controls.sea === 'number' ? controls.sea : 1;
   const sky = typeof controls.sky === 'number' ? controls.sky : 1;
   const hour = controls.hour ?? 15.4;
@@ -70,58 +116,12 @@ export function OceanDebugPanel({ state, onChange }: {
     <div className="studio-ocean">
       <p className="studio-ocean-note">{t("直接调整当前画面，不修改房间设置或存档。")}</p>
       <section className="studio-section">
-        <span className="studio-section-title">{t("海面与天空")}</span>
-        <label className="studio-ocean-range">
-          <span>{t("海浪")} <output>{controls.sea === 'auto' ? t("自动") : t(rangeLabel(SEAS, sea))}</output></span>
-          <input aria-label={t("海浪强度")} type="range" min={0} max={3} step={0.01} value={sea} onChange={(e) => update({ sea: e.currentTarget.valueAsNumber })} />
-        </label>
-        <label className="studio-ocean-range">
-          <span>{t("云层")} <output>{controls.sky === 'auto' ? t("自动") : t(rangeLabel(SKIES, sky))}</output></span>
-          <input aria-label={t("云层厚度")} type="range" min={0} max={3} step={0.01} value={sky} onChange={(e) => update({ sky: e.currentTarget.valueAsNumber })} />
-        </label>
-        <label className="studio-ocean-range">
-          <span>{t("时间")} <output>{controls.hour === null ? t("昼夜循环") : clockLabel(hour)}</output></span>
-          <input aria-label={t("时刻")} type="range" min={0} max={24} step={0.05} value={hour}
-            onChange={(e) => update({ hour: e.currentTarget.valueAsNumber })}
-            onWheel={(e) => {
-              if (document.activeElement !== e.currentTarget || e.deltaY === 0) return;
-              update({ hour: (hour + Math.sign(e.deltaY) * .25 + 24) % 24 });
-            }} />
-        </label>
-        <div className="studio-ocean-actions">
-          <button type="button" className="studio-chip" aria-pressed={controls.sea === 'auto' && controls.sky === 'auto'}
-            onClick={() => update(controls.sea === 'auto' && controls.sky === 'auto' ? { sea, sky } : { sea: 'auto', sky: 'auto' })}>{t("自动海况")}</button>
-          <button type="button" className="studio-chip" aria-pressed={controls.hour === null}
-            onClick={() => update({ hour: controls.hour === null ? hour : null })}>{t("自动昼夜")}</button>
-          <button type="button" className="studio-chip" onClick={() => update({ playing: !controls.playing })}>
-            {controls.playing ? t("暂停演变") : t("继续演变")}
-          </button>
-        </div>
         <div className="studio-ocean-pair">
           <div className="dx-select-field">
-            <label htmlFor="ocean-precipitation">{t("降雨")}</label>
-            <DxSelect id="ocean-precipitation" label={t("降雨")} value={String(controls.precipitation ?? 'auto')}
-              onChange={(value) => update({ precipitation: value === 'auto' ? null : +value })}
-              options={[
-                { value: 'auto', label: t("跟随天气") },
-                { value: '0', label: t("无雨") },
-                { value: '0.38', label: t("小雨") },
-                { value: '0.86', label: t("风雨") },
-              ]} />
+            <label htmlFor="ocean-preset">{t("天气预设")}</label>
+            <DxSelect id="ocean-preset" label={t("天气预设")} value={preset}
+              options={options(PRESETS)} onChange={applyPreset} />
           </div>
-          <div className="dx-select-field">
-            <label htmlFor="ocean-fog">{t("海雾")}</label>
-            <DxSelect id="ocean-fog" label={t("海雾")} value={String(controls.fog ?? 'auto')}
-              onChange={(value) => update({ fog: value === 'auto' ? null : +value })}
-              options={[
-                { value: 'auto', label: t("跟随天气") },
-                { value: '0', label: t("无雾") },
-                { value: '0.42', label: t("薄雾") },
-                { value: '0.92', label: t("浓雾") },
-              ]} />
-          </div>
-        </div>
-        <div className="studio-ocean-pair">
           <div className="dx-select-field">
             <label htmlFor="ocean-quality">{t("画质")}</label>
             <DxSelect<typeof quality> id="ocean-quality" label={t("画质")} value={quality}
@@ -132,7 +132,83 @@ export function OceanDebugPanel({ state, onChange }: {
               ]} />
           </div>
         </div>
+        <div className="studio-ocean-actions">
+          <button type="button" className="studio-chip" aria-pressed={controls.hour === null}
+            onClick={() => update({ hour: controls.hour === null ? hour : null })}>{t("自动昼夜")}</button>
+          <button type="button" className="studio-chip" onClick={() => update({ playing: !controls.playing })}>
+            {controls.playing ? t("暂停演变") : t("继续演变")}
+          </button>
+        </div>
       </section>
+      <details className="studio-weather-section" open>
+        <summary>{t("海浪与洋流")}</summary>
+        <div className="studio-section">
+          <Dial label={t("海浪强度")} value={sea} min={0} max={3} step={.01}
+            reading={controls.sea === 'auto' ? t("自动") : t(rangeLabel(SEAS, sea))}
+            onChange={(sea) => update({ sea })} />
+          <Dial label={t("风浪方向偏移")} value={controls.waveDirection ?? 0} min={-180} max={180} step={1}
+            reading={`${controls.waveDirection ?? 0}°`} onChange={(waveDirection) => update({ waveDirection })} />
+          <Dial label={t("波浪推进速度")} value={controls.waveSpeed ?? 1} min={.25} max={2} step={.05}
+            reading={`${(controls.waveSpeed ?? 1).toFixed(2)}×`} onChange={(waveSpeed) => update({ waveSpeed })} />
+          <Dial label={t("表层流速")} value={controls.currentSpeed ?? 0} min={0} max={2} step={.05}
+            reading={controls.currentSpeed == null ? t("自动") : `${controls.currentSpeed.toFixed(2)} m/s`}
+            onChange={(currentSpeed) => update({ currentSpeed })} />
+          <Dial label={t("洋流方向")} value={controls.currentDirection ?? 0} min={0} max={360} step={1}
+            reading={`${controls.currentDirection ?? 0}°`} onChange={(currentDirection) => update({ currentDirection })} />
+          <p className="studio-ocean-note">{t("洋流调试只改变水面表现，不推动船或物品。")}</p>
+        </div>
+      </details>
+      <details className="studio-weather-section">
+        <summary>{t("云层与降雨")}</summary>
+        <div className="studio-section">
+          <div className="studio-ocean-pair">
+            <div className="dx-select-field">
+              <label htmlFor="ocean-cloud-form">{t("云型")}</label>
+              <DxSelect id="ocean-cloud-form" label={t("云型")} value={controls.cloudForm ?? 'auto'}
+                options={options(CLOUD_LABELS)} onChange={(cloudForm) => update({ cloudForm })} />
+            </div>
+            <div className="dx-select-field">
+              <label htmlFor="ocean-precipitation">{t("降雨")}</label>
+              <DxSelect id="ocean-precipitation" label={t("降雨")} value={String(controls.precipitation ?? 'auto')}
+                onChange={(value) => update({ precipitation: value === 'auto' ? null : +value })}
+                options={[
+                  { value: 'auto', label: t("跟随天气") },
+                  ...[0, .24, .52, .76, 1].map((rate, i) => ({ value: String(rate), label: t(RAIN_LABELS[i]!) })),
+                  { value: '0.89', label: t("风暴雨") },
+                ]} />
+            </div>
+          </div>
+          <Dial label={t("云量")} value={sky} min={0} max={3} step={.01}
+            reading={controls.sky === 'auto' ? t("自动") : t(rangeLabel(SKIES, sky))}
+            onChange={(sky) => update({ sky })} />
+          {([
+            ['cloudBase', '低云云底'], ['cloudDepth', '低云厚度'],
+            ['cloudMid', '中云高度'], ['cloudHigh', '高云高度'],
+          ] as const).map(([key, label]) => (
+            <Dial key={key} label={t(label)} value={controls[key] ?? 1} min={.5} max={1.65} step={.05}
+              reading={`${(controls[key] ?? 1).toFixed(2)}×`} onChange={(v) => update({ [key]: v })} />
+          ))}
+          <Dial label={t("风速（视觉）")} value={controls.wind ?? 1.55} min={0} max={15} step={.05}
+            reading={`${((controls.wind ?? 1.55) / 1.55).toFixed(1)}×`} onChange={(wind) => update({ wind })} />
+        </div>
+      </details>
+      <details className="studio-weather-section">
+        <summary>{t("时间、光照与海雾")}</summary>
+        <div className="studio-section">
+          <Dial label={t("时刻")} scroll value={hour} min={0} max={24} step={.05}
+            reading={controls.hour === null ? t("昼夜循环") : clockLabel(hour)} onChange={(hour) => update({ hour })} />
+          <Dial label={t("日月方位偏移")} value={controls.sunHeading ?? 0} min={-180} max={180} step={1}
+            reading={`${controls.sunHeading ?? 0}°`} onChange={(sunHeading) => update({ sunHeading })} />
+          <Dial label={t("直射光强度")} value={controls.lightExposure ?? 1} min={0} max={1.8} step={.05}
+            reading={`${(controls.lightExposure ?? 1).toFixed(2)}×`} onChange={(lightExposure) => update({ lightExposure })} />
+          <div className="dx-select-field">
+            <label htmlFor="ocean-fog">{t("海雾")}</label>
+            <DxSelect id="ocean-fog" label={t("海雾")} value={String(controls.fog ?? 'auto')}
+              onChange={(value) => update({ fog: value === 'auto' ? null : +value })}
+              options={options({ auto: '跟随天气', 0: '无雾', .42: '薄雾', .92: '浓雾' })} />
+          </div>
+        </div>
+      </details>
       <section className="studio-section">
         <span className="studio-section-title">{t("水线与落水")}</span>
         <div className="studio-ocean-actions">

@@ -86,6 +86,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   let prevScale = -1;
   let prevChop = -1;
   let prevSpectrum = -1;
+  let prevDirection = Number.NaN;
   let dtSinceUpdate = 0;
   let disposed = false;
 
@@ -121,7 +122,9 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
       }
       dtSinceUpdate += Math.max(0, dt);
       const delta = waveTime - prevTime;
-      const shapeChanged = Math.abs(scale - prevScale) > 0.0001 || Math.abs(chop - prevChop) > 0.0001;
+      const direction = THREE.MathUtils.radToDeg(environment?.waveDirection ?? 0);
+      const directionChanged = direction !== prevDirection;
+      const shapeChanged = directionChanged || Math.abs(scale - prevScale) > 0.0001 || Math.abs(chop - prevChop) > 0.0001;
       if ((delta === 0 && !shapeChanged) || (delta > 0 && delta < 1/32)) return;
 
       // Stable seeded wind/swell spectrum: rising sea shifts the peak and widens whitecap coverage.
@@ -136,6 +139,11 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         params.swellFetchKm = mix(450, 760, severity);
         sim.dirty = true;
         prevSpectrum = severity;
+      }
+      if (directionChanged) {
+        params.windDirection = 20 + direction;
+        sim.dirty = true;
+        prevDirection = direction;
       }
       params.waveGain = (scale * 0.24) / (1 + Math.max(0, scale - 1) * 0.46);
       params.choppiness = mix(0.58, 1.18, chop);

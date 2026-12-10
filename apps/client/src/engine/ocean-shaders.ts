@@ -6,6 +6,7 @@ import { UNDERWATER_SURFACE } from './underwater-surface.js';
 // Gerstner-style lateral compression, wind waves and whitewater remain render-only.
 export const OCEAN_VERTEX_SHADER = /* glsl */ `
   uniform float uTime, uSeaLevel, uWaveScale, uChop;
+  uniform vec2 uWaveRotation;
   varying vec3 vWorldPos;
   varying vec2 vSeaUV;
   varying float vCompression, vCrest, vFront, vBody, vCrossing;
@@ -46,10 +47,11 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
                         + .13*cos(dot(uv,vec2(.035,.071)) - .31*t);
     float warped = .51*sin(dot(uv,vec2(.13,-.23)) + .78*t);
     float wind = (.02 + .67 * seaPower) * setShape;
-    addWave(vec2(.37,.24), dot(uv,vec2(.37,.24)) + 2.01*t + warped, wind, 1.03, .46*chop, offset,h,j,crest,front,body);
-    addWave(vec2(-.19,.48), dot(uv,vec2(-.19,.48)) + 2.46*t - warped*.68, wind*.59, .73, .33*chop, offset,h,j,crest,front,body);
-    addWave(vec2(.59,-.17), dot(uv,vec2(.59,-.17)) + 2.69*t + warped, wind*.42, .78, .31*chop, offset,h,j,crest,front,body);
-    addWave(vec2(.73,.54), dot(uv,vec2(.73,.54)) + 3.02*t, wind*.20, .56, .25*chop, offset,h,j,crest,front,body);
+    mat2 windRotation = mat2(uWaveRotation.x, uWaveRotation.y, -uWaveRotation.y, uWaveRotation.x);
+    addWave(windRotation * vec2(.37,.24), dot(uv,windRotation * vec2(.37,.24)) + 2.01*t + warped, wind, 1.03, .46*chop, offset,h,j,crest,front,body);
+    addWave(windRotation * vec2(-.19,.48), dot(uv,windRotation * vec2(-.19,.48)) + 2.46*t - warped*.68, wind*.59, .73, .33*chop, offset,h,j,crest,front,body);
+    addWave(windRotation * vec2(.59,-.17), dot(uv,windRotation * vec2(.59,-.17)) + 2.69*t + warped, wind*.42, .78, .31*chop, offset,h,j,crest,front,body);
+    addWave(windRotation * vec2(.73,.54), dot(uv,windRotation * vec2(.73,.54)) + 3.02*t, wind*.20, .56, .25*chop, offset,h,j,crest,front,body);
     float travel = length(cameraPosition.xz-uv);
     float near = 1.0-smoothstep(28.0,107.0,travel);
     h += near * (.014 + .062*seaPower) *
