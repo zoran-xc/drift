@@ -13,6 +13,9 @@ export const SCREEN_GI_FRAGMENT = /* glsl */ `
   bool inFrame(vec2 uv) {
     return all(greaterThan(uv, uDepthTexel)) && all(lessThan(uv, 1. - uDepthTexel));
   }
+  vec2 depthCenter(vec2 uv) {
+    return (floor(uv / uDepthTexel) + .5) * uDepthTexel;
+  }
   vec3 depthPosition(vec2 uv) {
     return positionAt(uv, texture2D(uSceneDepth, uv).r);
   }
@@ -50,14 +53,16 @@ export const SCREEN_GI_FRAGMENT = /* glsl */ `
   }
   void main() {
     gl_FragColor = vec4(0.);
-    float depth = texture2D(uSceneDepth, vUv).r;
-    if (!inFrame(vUv) || depth >= .999999) return;
-    vec3 p = positionAt(vUv, depth);
+    // With nearest depth, reconstruct geometry at the sampled texel center.
+    // Using the unsnapped shading UV produces alternating normal slopes on a plane.
+    vec2 base = depthCenter(vUv);
+    float depth = texture2D(uSceneDepth, base).r;
+    if (!inFrame(base) || depth >= .999999) return;
+    vec3 p = positionAt(base, depth);
     if (-p.z > 36. || -p.z < .2) return;
-    vec3 n = surfaceNormal(vUv, p);
+    vec3 n = surfaceNormal(base, p);
     if (dot(n,n) < .6) return;
 
-    const float pi = 3.14159265;
     const float radius = 3.4;
     vec2 focal = vec2(uProjection[0][0], uProjection[1][1]);
     vec2 footprint = min(vec2(.28), .5 * radius * focal / max(.5, -p.z));
@@ -68,7 +73,7 @@ export const SCREEN_GI_FRAGMENT = /* glsl */ `
       if (float(i) >= uSamples) break;
       float ring = sqrt((float(i) + .5) / uSamples);
       float angle = phase + float(i) * 2.3999632;
-      vec2 uv = vUv + vec2(cos(angle), sin(angle)) * footprint * ring;
+      vec2 uv = depthCenter(base + vec2(cos(angle), sin(angle)) * footprint * ring);
       if (!inFrame(uv)) continue;
       float sampleDepth = texture2D(uSceneDepth, uv).r;
       if (sampleDepth >= .999999) continue;
