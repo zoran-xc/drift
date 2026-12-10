@@ -112,7 +112,6 @@ export const CLOUD_GLSL = /* glsl */ `
       }
       #if DRIFT_CLOUD_QUALITY == 1
         const int STEPS = 5;
-        float direct = -1.;
       #else
         const int STEPS = 10;
       #endif
@@ -120,6 +119,17 @@ export const CLOUD_GLSL = /* glsl */ `
       float depth = mix(.30, .53, tower);
       float rise = .11 + .24 * max(key.y,0.);
       vec3 lightOffset = vec3(key.xz * .115, rise * depth);
+      #if DRIFT_CLOUD_QUALITY == 1
+        float direct = 1.;
+        if (probeWeight > .001) {
+          // Stable point within the cloud base profile. Latching to the first
+          // nonzero march step makes neighboring pixels jump between probes.
+          const float LIGHT_H = .40;
+          vec3 probe = vec3(enter + delta * LIGHT_H, .16 + LIGHT_H * depth) + lightOffset;
+          float blocker = cloudVolumeMass(probe, LIGHT_H + rise, threshold, tower);
+          direct = mix(1., exp(-2.25 * blocker), probeWeight);
+        }
+      #endif
       vec3 accum = vec3(0.);
       float transmission = 1.;
       float stepCount = floor(mix(2., float(STEPS), smoothstep(.16,.85,nearWeight)) + .5);
@@ -135,13 +145,7 @@ export const CLOUD_GLSL = /* glsl */ `
         // a thin directly lit crest still receives most of the key light.
         float light = .77 - .51 * density;
         #if DRIFT_CLOUD_QUALITY == 1
-          if (probeWeight > .001) {
-            if (direct < 0.) {
-              float blocker = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
-              direct = exp(-2.25 * blocker);
-            }
-            light *= mix(1., direct, probeWeight);
-          }
+          light *= direct;
         #else
           if (probeWeight > .001) {
             float blocker = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
