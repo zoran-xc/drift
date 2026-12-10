@@ -721,7 +721,7 @@ export class DriftSceneManager {
         this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
-          this.flotsamAmbience.group, worldTimeMs);
+          this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
         this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
         if (this.mode === 'room' && !worldFrozen) {

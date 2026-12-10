@@ -5,6 +5,7 @@ import {
   type GraphicsQuality, type MaterialWaterBody, type SeaState, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import type { RaftRenderer } from './raft-renderer.js';
+import { OceanContactLod } from './ocean-contact-lod.js';
 import { OceanSplashCrowns } from './ocean-splash-crown.js';
 import { CONTACT_FRAGMENT, CONTACT_VERTEX, DROPLET_FRAGMENT, DROPLET_VERTEX } from './ocean-contact-shaders.js';
 
@@ -58,6 +59,10 @@ export class OceanContactEffects {
   private readonly renderVelocity = new Float32Array(PARTICLE_COUNT * 3);
   private readonly crowns: OceanSplashCrowns;
   private readonly contactData = new Float32Array(STAMP_COUNT * 4);
+  private readonly contactDetails = new Float32Array(STAMP_COUNT);
+  private readonly effectView = new OceanContactLod();
+  private readonly viewport = new THREE.Vector4();
+  private viewCssHeight = 720;
   private readonly particleGeometry = new THREE.BufferGeometry();
   private readonly contactGeometry = new THREE.PlaneGeometry(2, 2);
   private readonly particleMaterial = new THREE.ShaderMaterial({
@@ -115,8 +120,14 @@ export class OceanContactEffects {
     this.particleGeometry.setDrawRange(0, 0);
     this.particlesMesh.frustumCulled = false;
     this.particlesMesh.renderOrder = 12;
+    this.particlesMesh.onBeforeRender = (renderer) => {
+      const viewportPixels = renderer.getCurrentViewport(this.viewport).w;
+      this.particleMaterial.uniforms['uPixelScale']!.value =
+        this.effectView.pixelsPerMeterAtUnitDepth * (viewportPixels / this.viewCssHeight);
+    };
     this.contactGeometry.rotateX(-Math.PI / 2);
     this.contactGeometry.setAttribute('aContact', new THREE.InstancedBufferAttribute(this.contactData, 4).setUsage(THREE.DynamicDrawUsage));
+    this.contactGeometry.setAttribute('aDetail', new THREE.InstancedBufferAttribute(this.contactDetails, 1).setUsage(THREE.DynamicDrawUsage));
     this.stamps.frustumCulled = false;
     this.stamps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.stamps.count = 0;
@@ -165,6 +176,7 @@ export class OceanContactEffects {
   public update(
     dt: number, waveTime: number, sea: SeaState, camera: THREE.Camera, raft?: RaftContact,
     drops?: readonly WorldDropData[], daylight = 1, sampleSurface?: SampleSurface, flotsam?: THREE.Object3D, worldTimeMs = Date.now(),
+    viewportHeightCssPx = typeof window === 'undefined' ? 720 : window.innerHeight,
   ): void {
     const step = Math.max(0, Math.min(dt, 0.1));
     const cap = BUDGET[this.quality];
@@ -178,6 +190,8 @@ export class OceanContactEffects {
     this.raftFoamCount = 0;
     this.frame += 1;
     camera.getWorldPosition(this.eye);
+    this.viewCssHeight = Math.max(1, viewportHeightCssPx);
+    this.effectView.update(camera, this.viewCssHeight, cap.range);
     this.contactMaterial.uniforms['uTime']!.value = this.time;
     this.contactMaterial.uniforms['uDaylight']!.value = daylight;
     this.particleMaterial.uniforms['uDaylight']!.value = daylight;
@@ -189,12 +203,13 @@ export class OceanContactEffects {
     for (const pending of this.pending) this.impact(pending.x, pending.z, pending.strength, pending.material);
     this.pending.length = 0;
     this.updateRings(step);
-    this.crowns.update(step, daylight);
+    this.crowns.update(step, daylight, this.effectView);
     this.updateParticles(step);
     this.stamps.count = this.stampCount;
     if (this.stampCount > 0) {
       this.stamps.instanceMatrix.needsUpdate = true;
       this.contactGeometry.getAttribute('aContact').needsUpdate = true;
+      this.contactGeometry.getAttribute('aDetail').needsUpdate = true;
     }
   }
 
@@ -333,7 +348,11 @@ export class OceanContactEffects {
   ): void {
     const cap = BUDGET[this.quality].droplets;
     const force = Math.sqrt(strength);
-    for (let i = 0; i < count; i += 1) {
+    // Budget per event, not per camera frame: a moving eye never respawns beads.
+    const eventPixels = this.effectView.pixels(x, y, z, 1.12 * force * Math.max(width, lift));
+    const eventLod = THREE.MathUtils.smoothstep(eventPixels, 7, 89) * this.effectView.distanceGain(x, z);
+    const amount = Math.round(count * eventLod);
+    for (let i = 0; i < amount; i += 1) {
       const p = this.particles[this.particleCursor % cap]!;
       this.particleCursor += 1;
       const seed = this.serial++;
@@ -370,11 +389,13 @@ export class OceanContactEffects {
         p.age = -1;
         continue;
       }
-      if (this.distanceSq(p.x, p.z) > budget.range ** 2) continue;
+      const pixels = this.effectView.pixels(p.x, p.y, p.z, p.size);
+      const visibility = THREE.MathUtils.smoothstep(pixels, 0.75, 3.6) * this.effectView.distanceGain(p.x, p.z);
+      if (visibility <= 0.008) continue;
       const k = used++ * 3;
       this.renderPosition[k] = p.x; this.renderPosition[k + 1] = p.y; this.renderPosition[k + 2] = p.z;
       this.renderDrop[k] = p.size;
-      this.renderDrop[k + 1] = 0.94 * (1 - THREE.MathUtils.smoothstep(p.age / p.ttl, 0.68, 1));
+      this.renderDrop[k + 1] = 0.94 * (1 - THREE.MathUtils.smoothstep(p.age / p.ttl, 0.68, 1)) * visibility;
       this.renderDrop[k + 2] = p.seed;
       this.renderVelocity[k] = p.vx; this.renderVelocity[k + 1] = p.vy; this.renderVelocity[k + 2] = p.vz;
     }
@@ -398,14 +419,17 @@ export class OceanContactEffects {
       const fade = clamp01(1 - r.age / 3.0);
       if (fade === 0) { r.age = -1; continue; }
       if (this.distanceSq(r.x, r.z) > cap.range ** 2) continue;
-      if (sourceCount < this.rippleSources.length) {
-        this.rippleSources[sourceCount++]!.set(r.x, r.z, r.age, r.strength);
-      }
       const rise = Math.min(1, 0.28 + r.age * 6.0);
       const radius = (0.24 + 0.92 * r.age + 0.21 * Math.sqrt(r.age)) * Math.sqrt(r.strength) * r.spread;
-      this.stamp(r.x, r.z, radius, radius * 0.93, 0, Math.min(1, r.strength * 0.87) * fade ** 1.13 * rise,
-        true, r.seed, 1 - fade);
-      this.ringCount += 1;
+      const height = this.height(r.x, r.z);
+      const rangeGain = this.effectView.distanceGain(r.x, r.z);
+      const sourcePixels = this.effectView.pixels(r.x, height, r.z, radius * 2.0);
+      const normalGain = THREE.MathUtils.smoothstep(sourcePixels, 4, 21) * rangeGain;
+      if (sourceCount < this.rippleSources.length && normalGain > 0.008) {
+        this.rippleSources[sourceCount++]!.set(r.x, r.z, r.age, r.strength * normalGain);
+      }
+      if (this.stamp(r.x, r.z, radius, radius * 0.93, 0, Math.min(1, r.strength * 0.87) * fade ** 1.13 * rise,
+        true, r.seed, 1 - fade, height)) this.ringCount += 1;
     }
     for (let i = sourceCount; i < this.rippleSources.length; i += 1) this.rippleSources[i]!.set(0, 0, -1, 0);
   }
@@ -495,10 +519,11 @@ export class OceanContactEffects {
       if (alpha < 0.025) continue;
       const drift = 0.055 + age * 0.24;
       const shift = (fracHash(e.phase + 69) - 0.5) * TILE * 0.36;
-      this.stamp(x + normalX * drift + normalZ * shift, z + normalZ * drift - normalX * shift,
-        TILE * (0.22 + 0.13 * age), 0.13 + 0.16 * age, angle, alpha, false, e.phase, age);
-      this.foamCount += 1;
-      this.raftFoamCount += 1;
+      if (this.stamp(x + normalX * drift + normalZ * shift, z + normalZ * drift - normalX * shift,
+        TILE * (0.22 + 0.13 * age), 0.13 + 0.16 * age, angle, alpha, false, e.phase, age)) {
+        this.foamCount += 1;
+        this.raftFoamCount += 1;
+      }
     }
   }
 
@@ -516,16 +541,24 @@ export class OceanContactEffects {
       const contact = clamp01(1 - Math.max(0, Math.abs(this.point.y - this.height(x, z)) - 0.09) * 2.8);
       if (contact < 0.12) continue;
       const pulse = 0.75 + 0.25 * Math.sin((this.time + dt) * 2.2 + i * 1.17);
-      this.stamp(x, z, 0.55, 0.34, child.rotation.y, contact * (0.16 + 0.52*sea.foam) * pulse, false, 12+i, 0);
-      count += 1;
+      if (this.stamp(x, z, 0.55, 0.34, child.rotation.y,
+        contact * (0.16 + 0.52*sea.foam) * pulse, false, 12+i, 0)) count += 1;
     }
     this.foamCount += count;
   }
 
-  private stamp(x: number, z: number, width: number, length: number, yaw: number, alpha: number, ring: boolean, seed: number, age: number): void {
+  private stamp(
+    x: number, z: number, width: number, length: number, yaw: number, alpha: number,
+    ring: boolean, seed: number, age: number, height?: number,
+  ): boolean {
+    const rangeGain = this.effectView.distanceGain(x, z);
+    if (rangeGain <= 0.008) return false;
+    const h = height ?? this.height(x, z);
+    const pixels = this.effectView.pixels(x, h, z, 2 * Math.min(width, length));
+    const visibility = THREE.MathUtils.smoothstep(pixels, ring ? 5 : 2.0, ring ? 31 : 14) * rangeGain;
+    if (alpha * visibility <= 0.009) return false;
     const id = this.stampCount++;
     const radius = ring ? Math.min(0.62, width) : 0.26;
-    const h = this.height(x, z);
     const dx = this.height(x + radius, z) - h;
     const dz = this.height(x, z + radius) - h;
     this.normal.set(-dx / radius, 1, -dz / radius).normalize();
@@ -536,8 +569,10 @@ export class OceanContactEffects {
     this.instance.updateMatrix();
     this.stamps.setMatrixAt(id, this.instance.matrix);
     const i = id * 4;
-    this.contactData[i] = alpha; this.contactData[i + 1] = ring ? 1 : 0;
+    this.contactData[i] = alpha * visibility; this.contactData[i + 1] = ring ? 1 : 0;
     this.contactData[i + 2] = (seed * 1.618) % 6.283; this.contactData[i + 3] = age;
+    this.contactDetails[id] = THREE.MathUtils.smoothstep(pixels, ring ? 16 : 7, ring ? 58 : 27) * rangeGain;
+    return true;
   }
 
   public dispose(): void {

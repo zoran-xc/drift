@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+import type { OceanContactLod } from './ocean-contact-lod.js';
+
 const MAX_CROWNS = 6;
 const LIFETIME = 0.42;
 const VERTEX = /* glsl */ `
@@ -7,17 +9,21 @@ attribute vec4 aCrown;
 attribute vec4 aShape;
 varying vec2 vSheet;
 varying vec3 vWorld;
-varying float vProgress,vSeed,vEnergy;
+varying float vProgress,vSeed,vEnergy,vDetail;
 
 void main() {
   float angle = uv.x * 6.283185;
   float s = uv.y;
-  float q = clamp(aCrown.x / aCrown.y, 0.0, 1.0);
+  float q = clamp(aCrown.x / ${LIFETIME}, 0.0, 1.0);
+  float detail = aCrown.y;
   float seed = aShape.x;
   float direction = aShape.y;
   float bias = aShape.z;
   float lip = smoothstep(0.57, 1.0, s);
-  float lobe = 0.74 + 0.17*sin(7.0*angle+seed) + 0.10*cos(11.0*angle-seed) + 0.06*sin(19.0*angle);
+  float lobe = 0.74 + 0.17*sin(7.0*angle+seed);
+  if (detail > 0.03) {
+    lobe += detail * (0.10*cos(11.0*angle-seed) + 0.06*sin(19.0*angle));
+  }
   float push = 1.0 + bias * cos(angle - direction);
   float grow = 0.18 + 0.82 * pow(q, 0.62);
   float rise = smoothstep(0.0, 0.30, q) * (1.0 - smoothstep(0.43, 1.0, q));
@@ -30,6 +36,7 @@ void main() {
   vProgress = q;
   vSeed = seed;
   vEnergy = aShape.w;
+  vDetail = detail;
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -37,25 +44,33 @@ const FRAGMENT = /* glsl */ `
 uniform float uDaylight;
 varying vec2 vSheet;
 varying vec3 vWorld;
-varying float vProgress,vSeed,vEnergy;
+varying float vProgress,vSeed,vEnergy,vDetail;
 
 void main() {
   float angle = vSheet.x * 6.283185;
   float s = vSheet.y;
-  float teeth = 0.63 + 0.14 * sin(angle*7.0+vSeed) + 0.115 * cos(angle*13.0-vSeed)
-    + 0.11*sin(angle*19.0+0.4*vSeed);
+  float teeth = 0.70;
+  if (vDetail > 0.03) {
+    teeth += vDetail * (0.14 * sin(angle*7.0+vSeed) + 0.115 * cos(angle*13.0-vSeed)
+      + 0.11*sin(angle*19.0+0.4*vSeed));
+  }
   float torn = mix(0.94, teeth, smoothstep(0.06, 0.53, vProgress));
   float aa = max(fwidth(s), 0.012)*0.77;
   float rim = (1.0 - smoothstep(0.025, 0.12+aa, abs(s-torn))) * smoothstep(0.29, 0.56, s);
   float coverage = smoothstep(0.04, 0.16, s) * (1.0-smoothstep(torn-aa, torn+aa, s));
-  float gap = smoothstep(0.09, 0.33, sin(angle*11.0+vSeed) + 0.60 * sin(angle*17.0-vSeed));
-  coverage *= 1.0 - gap*smoothstep(0.43, 0.89, vProgress)*smoothstep(0.18, 0.62, s)*0.83;
+  if (vDetail > 0.03) {
+    float gap = smoothstep(0.09, 0.33, sin(angle*11.0+vSeed) + 0.60 * sin(angle*17.0-vSeed));
+    coverage *= 1.0 - gap*smoothstep(0.43, 0.89, vProgress)*smoothstep(0.18, 0.62, s)*0.83*vDetail;
+  }
   float fade = 1.0 - smoothstep(0.52, 1.0, vProgress);
   float alpha = coverage * fade * mix(0.37, 0.84, rim) * vEnergy;
   if (alpha < 0.016) discard;
-  vec3 n = normalize(cross(dFdx(vWorld),dFdy(vWorld)));
-  vec3 v = normalize(cameraPosition-vWorld);
-  float grazing = pow(1.0-clamp(abs(dot(n,v)),0.0,1.0),3.0);
+  float grazing = 0.16;
+  if (vDetail > 0.03) {
+    vec3 n = normalize(cross(dFdx(vWorld),dFdy(vWorld)));
+    vec3 v = normalize(cameraPosition-vWorld);
+    grazing = mix(grazing,pow(1.0-clamp(abs(dot(n,v)),0.0,1.0),3.0),vDetail);
+  }
   vec3 body = mix(vec3(0.12,0.33,0.41), vec3(0.17,0.64,0.68), uDaylight);
   vec3 bright = mix(vec3(0.42,0.63,0.72), vec3(0.88,0.99,0.96), uDaylight);
   vec3 color = mix(body, bright, clamp(0.13 + grazing*0.38 + rim*0.75,0.0,1.0));
@@ -107,7 +122,7 @@ export class OceanSplashCrowns {
     state.direction = direction; state.bias = bias; state.energy = energy;
   }
 
-  public update(dt: number, daylight: number): void {
+  public update(dt: number, daylight: number, view: OceanContactLod): void {
     let count = 0;
     this.material.uniforms['uDaylight']!.value = daylight;
     for (let i = 0; i < this.capacity; i += 1) {
@@ -115,9 +130,14 @@ export class OceanSplashCrowns {
       if (state.age < 0) continue;
       state.age += dt;
       if (state.age >= LIFETIME) { state.age = -1; continue; }
+      const pixels = view.pixels(state.x, state.y, state.z, Math.min(state.radius * 2, state.height));
+      const rangeGain = view.distanceGain(state.x, state.z);
+      const visibility = THREE.MathUtils.smoothstep(pixels, 3.0, 25) * rangeGain;
+      if (visibility <= 0.008) continue;
+      const detail = THREE.MathUtils.smoothstep(pixels, 12, 55) * rangeGain;
       this.mesh.setMatrixAt(count, this.matrix.makeTranslation(state.x, state.y, state.z));
-      this.ages.setXYZW(count, state.age, LIFETIME, state.radius, state.height);
-      this.shapes.setXYZW(count, state.seed, state.direction, state.bias, state.energy);
+      this.ages.setXYZW(count, state.age, detail, state.radius, state.height);
+      this.shapes.setXYZW(count, state.seed, state.direction, state.bias, state.energy * visibility);
       count += 1;
     }
     this.mesh.count = count;
