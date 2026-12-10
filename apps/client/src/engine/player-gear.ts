@@ -166,7 +166,18 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
-  if (isSalvageItem(itemId)) return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood, 'held', castShadow);
+  if (isSalvageItem(itemId)) {
+    const model = createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
+      itemId === 'tool_hammer' ? 'held' : 'drop', castShadow);
+    if (itemId === 'plastic') {
+      // The hotbar is one unit, so show a hand-sized sample of the same blue block mesh.
+      const group = new THREE.Group();
+      group.add(model.group);
+      model.group.scale.setScalar(.48);
+      return { group, dispose: model.dispose };
+    }
+    return model;
+  }
   const group = new THREE.Group();
   const res: GearResources = { geometries: [], materials: [] };
   const pack = getPixelTexturePack();
@@ -179,8 +190,6 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
 
   if (itemId === 'palm_leaf') {
     const leaf = createPlantFiberModel();
-    leaf.group.position.set(.012, -.044, -.15);
-    leaf.group.rotation.set(.48, .38, .28);
     leaf.group.traverse(part => { part.castShadow = castShadow; });
     return leaf;
   }
@@ -206,20 +215,31 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
     mesh.position.set(0.01, 0.02, -0.1);
     mesh.rotation.set(0.35, 0.2, 0.15);
     group.add(mesh);
-  } else {
-    // 调试手杖 / 通用魔杖
+  } else if (itemId === 'stone') {
+    const shape = new THREE.IcosahedronGeometry(1, 1);
+    const points = shape.getAttribute('position');
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+      const irregularity = 1 + .10 * Math.sin(x * 6.8 + z * 7.2 + y * 5.4);
+      points.setXYZ(i, x * .043 * irregularity, y * .039 * irregularity, z * .040 * irregularity);
+    }
+    shape.computeVertexNormals();
+    group.add(trackMesh(res, shape, makeMat({ color: 0x77736c, roughness: .95, flatShading: true }), castShadow));
+  } else if (itemId === 'scrap_metal') {
+    const offcut = new THREE.Shape([
+      new THREE.Vector2(-.049, -.039), new THREE.Vector2(.048, -.044), new THREE.Vector2(.051, .034),
+      new THREE.Vector2(.025, .051), new THREE.Vector2(-.039, .046), new THREE.Vector2(-.052, .026),
+    ]);
+    const shape = new THREE.ExtrudeGeometry(offcut, { depth: .040, bevelEnabled: true,
+      bevelSize: .004, bevelThickness: .004, bevelSegments: 1 });
+    shape.translate(0, 0, -.020).rotateX(-Math.PI / 2);
+    group.add(trackMesh(res, shape, makeMat({ color: 0x868d92, roughness: .57, metalness: .60 }), castShadow));
+  } else if (itemId === 'debug_wand') {
     const woodMat = makeMat({ color: 0x7b4c26, roughness: 0.8 });
-    const gemMat = makeMat({
-      color: 0x48d8eb,
-      emissive: 0x16687a,
-      emissiveIntensity: 0.55,
-      roughness: 0.22,
-    });
-    const rod = trackMesh(res, new THREE.CapsuleGeometry(0.016, 0.34, 6, 10), woodMat, castShadow);
-    rod.rotation.set(0.9, 0.15, 0.12);
-    rod.position.set(0.01, 0.04, -0.12);
-    const gem = trackMesh(res, new THREE.OctahedronGeometry(0.056, 0), gemMat, castShadow);
-    gem.position.set(0.03, 0.16, -0.27);
+    const gemMat = makeMat({ color: 0x48d8eb, emissive: 0x16687a, emissiveIntensity: .55, roughness: .22 });
+    const rod = trackMesh(res, new THREE.CapsuleGeometry(.016, .34, 6, 10), woodMat, castShadow);
+    const gem = trackMesh(res, new THREE.OctahedronGeometry(.056, 0), gemMat, castShadow);
+    gem.position.y = .217;
     group.add(rod, gem);
   }
 

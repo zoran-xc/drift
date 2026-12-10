@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
-import { alignGripSocket, FirstPersonGrip, gripAnchorForItem } from './first-person-grip.js';
+import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip } from './first-person-grip.js';
 import {
   FEMALE_ANATOMY,
   MALE_ANATOMY,
@@ -411,7 +411,7 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   }
 
-  if (itemId) {
+  if (itemId && hasItemGrip(itemId)) {
     const visual = createHeldItemVisual(itemId, true);
     const [x, y, z] = gripAnchorForItem(itemId);
     visual.group.position.set(-x, -y, -z);

@@ -121,8 +121,10 @@ export const useAvatarStore = create<AvatarStoreState>()((set) => ({
   setTerrainMode: (terrainMode) => set({ terrainMode }),
   setPreviewSpeed: (previewSpeed) => set({ previewSpeed }),
   setPreviewPaused: (previewPaused) => set({ previewPaused }),
-  setPreviewHeldItemId: (previewHeldItemId) => set({ previewHeldItemId, gripAngle: null }),
-  setGripAngle: (gripAngle) => set(gripAngle ? { gripAngle, previewHeldItemId: 'tool_hammer' } : { gripAngle }),
+  setPreviewHeldItemId: (previewHeldItemId) => set({ previewHeldItemId }),
+  setGripAngle: (gripAngle) => set((state) => ({ gripAngle,
+    previewHeldItemId: gripAngle && !state.gripAngle ? state.previewHeldItemId ?? 'tool_hammer' : state.previewHeldItemId,
+  })),
   setCameraPreset: (cameraPreset) =>
     set({
       cameraPreset,

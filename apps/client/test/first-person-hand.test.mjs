@@ -15,7 +15,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   });
   t.after(() => vite.close());
   const { FirstPersonHand } = await vite.ssrLoadModule('/src/engine/first-person-hand.ts');
-  const { FirstPersonGrip, gripAnchorForItem } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const { FirstPersonGrip, gripAnchorForItem, hasItemGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
   const { HAND_LENGTH_M, FEMALE_ANATOMY } = await vite.ssrLoadModule('/src/engine/humanoid-anatomy.ts');
 
   // The Node test exercises pivots, not texture painting; native Chrome covers real canvas/WebGL.
@@ -114,13 +114,13 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   settledItem('plank');
   assert.notDeepEqual(shape(), before);
   assert.deepEqual(shape(), queuedSupport);
-  assert.ok(palmFacingCamera() < 0, 'item grip keeps its original roll');
+  assert.ok(palmFacingCamera() > 0, 'the plank rests on the palm side');
   for (let i = 0; i < 4; i++) hand.update(0.05, 0, false, false, false);
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
 
   const item = frame.children.find((object) => object !== grip).children[0];
-  assert.ok(item.localToWorld(new Vector3(0.057, -0.116, -0.117))
-    .distanceTo(frame.getWorldPosition(new Vector3())) < 1e-7);
+  const heldPlank = item.localToWorld(new Vector3(...gripAnchorForItem('plank')));
+  assert.ok(wristMount.worldToLocal(heldPlank).distanceTo(new Vector3(-.090, .021, .024)) < 1e-6);
   settledItem(null);
   assert.equal(item.parent, null);
   assert.deepEqual(shape(), before);
@@ -188,17 +188,29 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     assert.ok(Math.hypot(sum.y, sum.z) < .0025, 'forearm rings share the wrist centerline');
   }
   const styles = new Set();
-  for (const held of [null, 'plank', 'plastic', 'tool_hammer']) {
+  const smallItems = ['tool_hammer', 'plank', 'plastic', 'palm_leaf', 'stone', 'scrap_metal', 'debug_wand'];
+  const noGrip = [null, 'foundation_block', 'crate_block', 'pillar_block', 'unknown_future_item'];
+  for (const held of smallItems) {
     settledItem(held);
+    assert.ok(hasItemGrip(held));
     styles.add(JSON.stringify(shape()));
+    assert.equal(itemMount.children.length, 1, held);
     camera.updateMatrixWorld(true);
-    grip.traverse((object) => {
-      if (!object.isMesh) return;
-      assert.ok(object.geometry.getAttribute('normal').array.every(Number.isFinite), object.name);
-      assert.ok(new Box3().setFromObject(object, true).max.z < -0.1, object.name);
-    });
+    for (const object of [grip, itemMount.children[0]]) {
+      object.traverse((part) => {
+        if (!part.isMesh) return;
+        assert.ok(part.geometry.getAttribute('normal').array.every(Number.isFinite), held);
+        assert.ok(new Box3().setFromObject(part, true).max.z < -.1, `${held} respects the camera near plane`);
+      });
+    }
   }
-  assert.equal(styles.size, 4);
+  assert.equal(styles.size, smallItems.length, 'the seven small items have separately fitted finger poses');
+  for (const held of noGrip) {
+    settledItem(held);
+    assert.ok(!hasItemGrip(held));
+    assert.equal(itemMount.children.length, 0, held);
+    assert.deepEqual(shape(), before, `${held} keeps a relaxed bare hand`);
+  }
 
   // Both body views share an anatomically right canonical grip, not the
   // left-facing surface implied by the asset's pre-transform bone name.

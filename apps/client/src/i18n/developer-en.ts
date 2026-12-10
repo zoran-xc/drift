@@ -79,7 +79,7 @@ export const developerEnglish: Readonly<Record<string, string>> = {
   "CROUCH_WALK · 潜行": "CROUCH_WALK · Crouch walking",
   "SWIM_IDLE · 踩水": "SWIM_IDLE · Treading water",
   "SWIM_MOVE · 自由泳": "SWIM_MOVE · Freestyle swimming",
-  "握槌近看": "Hammer grip close-up",
+  "握持近看": "Grip close-up",
   "手心": "Palm",
   "拇指侧": "Thumb side",
   "手背": "Dorsal side",

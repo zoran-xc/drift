@@ -26,7 +26,10 @@ test('full-body avatar uses two independent authored hands mounted on the forear
       Object.assign(this, init);
     }
   };
-  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }),
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+  }) }) };
   t.after(() => {
     globalThis.fetch = previousFetch;
     globalThis.Request = PreviousRequest;
@@ -104,6 +107,19 @@ test('full-body avatar uses two independent authored hands mounted on the forear
   assert.ok(itemGrip.distanceTo(socket.getWorldPosition(new Vector3())) < 1e-7);
   setPlayerHeldItem(player, null);
   assert.ok(rightThumb.quaternion.equals(rightRest));
+
+  for (const id of ['plank', 'plastic', 'palm_leaf', 'stone', 'scrap_metal', 'debug_wand']) {
+    setPlayerHeldItem(player, id);
+    assert.equal(socket.children.length, 1, id);
+    assert.ok(rightThumb.quaternion.angleTo(rightRest) > .1, id);
+    const contact = socket.children[0].localToWorld(new Vector3(...gripAnchorForItem(id)));
+    assert.ok(contact.distanceTo(socket.getWorldPosition(new Vector3())) < 1e-7, id);
+  }
+  for (const id of ['foundation_block', 'crate_block', 'pillar_block']) {
+    setPlayerHeldItem(player, id);
+    assert.equal(socket.children.length, 0, id);
+    assert.ok(rightThumb.quaternion.equals(rightRest), id);
+  }
 
   const wristY = right.position.y;
   applyAvatarDNA(player, {

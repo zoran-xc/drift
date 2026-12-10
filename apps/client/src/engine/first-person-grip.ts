@@ -7,79 +7,129 @@ import { FEMALE_ANATOMY, MALE_ANATOMY, HAND_LENGTH_M, type GenderAnatomySpec } f
 export type StudioGripAngle = 'palm' | 'thumb' | 'back' | 'fingers';
 export type FirstPersonGripPose = 'relaxed' | 'power' | 'pinch' | 'support';
 
-// Contact point on the existing 3D item's surface, in its own model coordinates.
-const GRIP_POINTS: Readonly<Record<string, readonly [number, number, number]>> = {
-  plank: [0.057, -0.116, -0.117],
-  plastic: [0.055, -0.020, -0.065],
-  palm_leaf: [0.012, -0.035, -0.067],
-  crate_block: [0.085, -0.095, 0.000],
-  foundation_block: [0.085, -0.032, -0.020],
-  pillar_block: [0.044, -0.042, -0.071],
+type XYZ = readonly [number, number, number];
+type Thumb = readonly [number, number, number, number];
+type GripProfile = {
+  pose: Exclude<FirstPersonGripPose, 'relaxed'>;
+  modelContact: XYZ;
+  handContact: XYZ;
+  modelToHand: THREE.Quaternion;
+  viewRoll: number;
+  fingers?: readonly XYZ[];
+  thumb?: Thumb;
 };
-const DEFAULT_GRIP_POINT = [0.012, -0.010, -0.056] as const;
-// Held hammer's handle center and long axis in its rendered model frame.
-// The old .012/-.010/-.056 reference is the contacted surface, not the shaft center.
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const axisRotation = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
+const modelBasis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>
+  new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+const cradle = axisRotation(X_AXIS, Math.PI / 2);
+
+// Preserve the existing bevelled hammer grip and its original view angle.
 const HAMMER_MODEL_ROTATION = new THREE.Quaternion().setFromEuler(new THREE.Euler(.12, -.28, -.14));
 const HAMMER_MODEL_CENTER = new THREE.Vector3(.004, 0, -.017).applyQuaternion(HAMMER_MODEL_ROTATION)
   .add(new THREE.Vector3(.012, -.010, -.056)).toArray();
-const HAMMER_MODEL_AXIS = new THREE.Vector3(0, 1, 0).applyQuaternion(HAMMER_MODEL_ROTATION);
-const HAMMER_GRIP_CENTER = new THREE.Vector3(-.0812, .002, .0468);
+const HAMMER_MODEL_AXIS = Y_AXIS.clone().applyQuaternion(HAMMER_MODEL_ROTATION);
 const HAMMER_GRIP_AXIS = new THREE.Vector3(-.314, 1, -.009).normalize();
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 const HAMMER_GRIP_ROTATION = new THREE.Quaternion().setFromUnitVectors(HAMMER_MODEL_AXIS, HAMMER_GRIP_AXIS)
-  .premultiply(new THREE.Quaternion().setFromAxisAngle(HAMMER_GRIP_AXIS, -.225));
-// Fitted against the bevelled wooden shaft, in order from the proximal joint
-// to the distal joint. The thumb opposes the curled digits, not the handle edge.
-const HAMMER_FINGERS = [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]] as const;
-const HAMMER_THUMB = [2, -30, 68, 20] as const;
+  .premultiply(axisRotation(HAMMER_GRIP_AXIS, -.225));
 
-export function gripAnchorForItem(itemId: string): readonly [number, number, number] {
-  return itemId === 'tool_hammer' ? HAMMER_MODEL_CENTER : GRIP_POINTS[itemId] ?? DEFAULT_GRIP_POINT;
+const PROFILES: Readonly<Record<string, GripProfile>> = {
+  tool_hammer: {
+    pose: 'power', viewRoll: -.12,
+    modelContact: HAMMER_MODEL_CENTER, handContact: [-.0812, .002, .0468], modelToHand: HAMMER_GRIP_ROTATION,
+    fingers: [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]],
+    thumb: [2, -30, 68, 20],
+  },
+  plank: {
+    pose: 'support', viewRoll: .79,
+    modelContact: [.053, -.022, .154], handContact: [-.090, .021, .024],
+    modelToHand: modelBasis(Y_AXIS, Z_AXIS, X_AXIS),
+    fingers: [[-8, -4, -2], [-10, -6, 0], [-6, -6, 1], [-2, -4, 3]],
+    thumb: [12, -9, 12, 0],
+  },
+  plastic: {
+    pose: 'support', viewRoll: .94,
+    modelContact: [.017, -.036, -.005], handContact: [-.083, .002, .023],
+    modelToHand: cradle,
+    fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
+    thumb: [10, -25, 57, 17],
+  },
+  palm_leaf: {
+    pose: 'pinch', viewRoll: .52,
+    // The visible first row of the existing leaf is the pinched, thin stem.
+    modelContact: [.077, -.014, -.169], handContact: [-.100, .025, .048],
+    modelToHand: modelBasis(Z_AXIS, X_AXIS, Y_AXIS).multiply(axisRotation(Y_AXIS, .41)),
+    fingers: [[35, 40, 26], [17, 30, 27], [17, 32, 31], [23, 33, 30]],
+    thumb: [22, -19, 34, 18],
+  },
+  stone: {
+    pose: 'support', viewRoll: .79,
+    modelContact: [0, -.036, 0], handContact: [-.085, -.003, .018],
+    modelToHand: cradle,
+    fingers: [[11, 21, 17], [10, 22, 22], [9, 24, 22], [8, 25, 25]],
+    thumb: [10, -24, 59, 26],
+  },
+  scrap_metal: {
+    pose: 'support', viewRoll: .69,
+    modelContact: [0, -.025, -.006], handContact: [-.083, .005, .021],
+    modelToHand: cradle,
+    fingers: [[15, 22, 20], [10, 25, 20], [10, 27, 23], [9, 27, 24]],
+    thumb: [6, -24, 56, 21],
+  },
+  debug_wand: {
+    pose: 'power', viewRoll: -.02,
+    modelContact: [0, -.107, 0], handContact: [-.086, .002, .0346],
+    modelToHand: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, HAMMER_GRIP_AXIS),
+    fingers: [[16, 40, 27], [15, 40, 26], [13, 39, 26], [14, 32, 26]],
+    thumb: [4, -26, 61, 22],
+  },
+};
+
+export function hasItemGrip(itemId: string | null): boolean {
+  return itemId !== null && Object.hasOwn(PROFILES, itemId);
 }
 
-const GRIP_POSES: Readonly<Record<string, FirstPersonGripPose>> = {
-  tool_hammer: 'power', pillar_block: 'power',
-  plastic: 'pinch', palm_leaf: 'pinch',
-  plank: 'support', foundation_block: 'support', crate_block: 'support',
-};
+function gripProfile(itemId: string | null): GripProfile | undefined {
+  return itemId && Object.hasOwn(PROFILES, itemId) ? PROFILES[itemId] : undefined;
+}
+
+export function gripAnchorForItem(itemId: string): XYZ {
+  return gripProfile(itemId)?.modelContact ?? [0, 0, 0];
+}
+
 export function gripPoseForItem(itemId: string | null): FirstPersonGripPose {
-  return itemId ? GRIP_POSES[itemId] ?? 'power' : 'relaxed';
+  return gripProfile(itemId)?.pose ?? 'relaxed';
 }
 
 export const VIEW_WRIST_OFFSET = [.091, 0, .029] as const;
 const WRIST = new THREE.Vector3(...VIEW_WRIST_OFFSET);
-// Empty hand shows the palm; holding poses keep their item-facing orientation.
-const OVERLAY_ROLL = { relaxed: -.20, power: Math.PI, pinch: Math.PI - .10, support: Math.PI + .08 } as const;
 function overlayRollForItem(itemId: string | null): number {
-  return itemId === 'tool_hammer' ? -.12 : OVERLAY_ROLL[gripPoseForItem(itemId)];
+  return gripProfile(itemId)?.viewRoll ?? -.20;
 }
 
-// Both views solve the same tool-to-hand transform. For the overlay only, place
-// the solved contact relative to its camera wrist; the world avatar uses its real wrist.
+// Both cameras use the same hand-local contact and item orientation. Only the
+// perspective view adds its own arm framing and roll.
 export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec,
   overlayScale?: number): void {
-  if (itemId === 'tool_hammer') {
-    const [width, length, depth] = spec.handScale;
-    const h = overlayScale ?? 1;
-    socket.position.set(HAMMER_GRIP_CENTER.x * length * h, HAMMER_GRIP_CENTER.y * width * h,
-      HAMMER_GRIP_CENTER.z * depth * h);
-    socket.quaternion.copy(HAMMER_GRIP_ROTATION);
-    if (overlayScale !== undefined) {
-      const roll = new THREE.Quaternion().setFromAxisAngle(X_AXIS, overlayRollForItem(itemId));
-      socket.position.applyQuaternion(roll).add(WRIST);
-      socket.quaternion.premultiply(roll);
-    }
-    return;
-  }
-  if (overlayScale !== undefined) {
+  const profile = gripProfile(itemId);
+  if (!profile) {
     socket.position.set(0, 0, 0);
     socket.quaternion.identity();
     return;
   }
   const [width, length, depth] = spec.handScale;
-  socket.rotation.set(-overlayRollForItem(itemId), 0, 0);
-  socket.position.copy(WRIST).negate().applyQuaternion(socket.quaternion);
-  socket.position.set(socket.position.x * length, socket.position.y * width, socket.position.z * depth);
+  const [x, y, z] = profile.handContact;
+  const h = overlayScale ?? 1;
+  socket.position.set(x * length * h, y * width * h, z * depth * h);
+  socket.quaternion.copy(profile.modelToHand);
+  if (overlayScale !== undefined) {
+    const roll = axisRotation(X_AXIS, profile.viewRoll);
+    socket.position.applyQuaternion(roll).add(WRIST);
+    socket.quaternion.premultiply(roll);
+  }
 }
 
 const FINGERS = ['index', 'middle', 'ring', 'pinky'] as const;
@@ -218,12 +268,12 @@ export class FirstPersonGrip {
     this.updateSleeve();
     if (this.bind.size === 0) return;
     const { fingers, outerCurl, thumb } = POSES[this.pose];
-    const hammer = this.itemId === 'tool_hammer';
-    const thumbAngles = hammer ? HAMMER_THUMB : thumb;
+    const profile = gripProfile(this.itemId);
+    const thumbAngles = profile?.thumb ?? thumb;
     for (const { bone, rotation } of this.bind.values()) bone.quaternion.copy(rotation);
     for (const [i, finger] of FINGERS.entries()) {
       for (const [segment, joint] of JOINTS.entries()) {
-        const flex = hammer ? HAMMER_FINGERS[i]![segment]! : fingers[segment]! + (segment === 0 ? i * outerCurl : 0);
+        const flex = profile?.fingers?.[i]?.[segment] ?? (fingers[segment]! + (segment === 0 ? i * outerCurl : 0));
         this.bind.get(`${finger}_0${joint}_r`)!.bone.rotateZ(deg(-flex));
       }
     }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AvatarDNA } from '@drift/shared';
-import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, VIEW_WRIST_OFFSET } from './first-person-grip.js';
+import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip, VIEW_WRIST_OFFSET } from './first-person-grip.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY } from './humanoid-anatomy.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
 
@@ -65,6 +65,7 @@ export class FirstPersonHand {
   }
 
   public setHeldItem(itemId: string | null): void {
+    itemId = hasItemGrip(itemId) ? itemId : null;
     if (this.disposed || this.requestedItemId === itemId) return;
     this.requestedItemId = itemId;
     if (!this.group.visible) {

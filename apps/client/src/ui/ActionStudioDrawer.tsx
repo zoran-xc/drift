@@ -1,6 +1,7 @@
 import { t } from '../i18n/language.js';
 import {
   BODY_PRESETS,
+  ITEM_REGISTRY,
   SKIN_TONE_SWATCHES,
   type AvatarDNA,
   type AvatarGender,
@@ -65,10 +66,7 @@ const SPEEDS: readonly number[] = [0.25, 0.5, 1];
 
 const HELD_ITEMS: readonly { id: string | null; label: string }[] = [
   { id: null, label: '空手' },
-  { id: 'tool_hammer', label: '木工锤' },
-  { id: 'plank', label: '木板' },
-  { id: 'plastic', label: '塑料瓶' },
-  { id: 'palm_leaf', label: '植物纤维' },
+  ...Object.values(ITEM_REGISTRY).map(({ id, name }) => ({ id, label: name })),
 ];
 
 const STATE_LABEL_MAP: Record<string, string> = {
@@ -210,7 +208,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
               </div>
 
               <div className="studio-section">
-                <span className="studio-section-title">{t("握槌近看")}</span>
+                <span className="studio-section-title">{t("握持近看")}</span>
                 <div className="studio-chip-grid studio-chip-grid--4">
                   {GRIP_ANGLES.map((angle) => (
                     <button key={angle.id} type="button"
