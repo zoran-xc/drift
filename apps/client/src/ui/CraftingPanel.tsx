@@ -8,7 +8,7 @@ export type { CraftingCategory, CraftingIngredient, CraftingRecipe } from '@drif
 
 const CATEGORIES = [
   { id: 'all', label: '全部', path: 'M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h6v6h-6z' },
-  { id: 'tool', label: '生存工具', path: 'm4 20 9-9m-1-4 4-4 5 5-4 4-5-5Z' },
+  { id: 'tool', label: '工具', path: 'M3 4h12l4 4v5h-7l-2 9H6l2-9H3z' },
   { id: 'resource', label: '基础材料', path: 'm3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4m-18 5 9 4 9-4' },
   { id: 'block', label: '建筑构件', path: 'm3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10' },
   { id: 'consumable', label: '消耗品', path: 'M12 21c-4 0-6-3-6-6 0-4 4-6 6-11 2 5 6 7 6 11 0 3-2 6-6 6Z' },
@@ -55,60 +55,72 @@ function roomForRecipe(inventory: readonly (InventorySlot | null)[], ingredients
 
 export function CraftingPanel({ inventory, recipes = CRAFTING_RECIPES, onCraft, embedded = false }: CraftingPanelProps) {
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const [selected, selectRecipe] = useState<string | null>(null);
   const heading = useId();
-  const filtered = category === 'all' ? recipes : recipes.filter((recipe) => recipe.category === category);
+  const recipeCategories = CATEGORIES.filter(entry => entry.id !== 'all' && recipes.some(recipe => recipe.category === entry.id));
+  const categories = recipeCategories.length > 1 ? [CATEGORIES[0], ...recipeCategories] : recipeCategories;
+  const active = categories.find(entry => entry.id === category) ?? categories[0];
+  const filtered = !active || active.id === 'all' ? recipes : recipes.filter(recipe => recipe.category === active.id);
+  const recipe = filtered.find(item => item.id === selected) ?? filtered[0];
   const counts = aggregate(inventory);
+  const ingredients = recipe ? [...aggregate(recipe.ingredients)] : [];
+  const hasIngredients = !!recipe && ingredients.every(([id, required]) => (counts.get(id) ?? 0) >= required);
+  const canCraft = !!recipe && hasIngredients && roomForRecipe(inventory, ingredients, recipe.output);
+  const name = recipe ? itemName(recipe.output.itemId) : '';
   return (
     <aside className="crafting-panel" aria-labelledby={embedded ? undefined : heading} aria-label={embedded ? t('合成') : undefined}>
       {!embedded && <h2 id={heading} className="crafting-title">{t('合成')}</h2>}
-      <div className="crafting-categories" role="group" aria-label={t('合成分类')}>
-        {CATEGORIES.map((entry) => (
-          <button key={entry.id} type="button" className="crafting-category" title={t(entry.label)}
-            aria-label={t(entry.label)} aria-pressed={category === entry.id}
-            onClick={() => setCategory(entry.id)}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={entry.path} />
-            </svg>
-          </button>
-        ))}
-      </div>
-      <div className="crafting-list" key={category}>
-        {filtered.length === 0 && <p className="crafting-empty">{t('暂无可合成的物品')}</p>}
-        {filtered.map((recipe) => {
-          const ingredients = [...aggregate(recipe.ingredients)];
-          const hasIngredients = ingredients.every(([id, required]) => (counts.get(id) ?? 0) >= required);
-          const canCraft = hasIngredients && roomForRecipe(inventory, ingredients, recipe.output);
-          const name = itemName(recipe.output.itemId);
-          const label = t('合成 {0}', name);
-          return (
-            <article className="crafting-recipe" key={recipe.id}>
-              <button type="button" className="crafting-output" aria-label={label}
-                title={hasIngredients && !canCraft ? t('背包没有空位') : undefined}
-                disabled={!canCraft || !onCraft} onClick={() => onCraft?.(recipe.id)}>
-                <ItemBadge itemId={recipe.output.itemId} size={23} />
-                <strong>{name}</strong>
-                <span>×{recipe.output.count}</span>
+      {!recipe ? <p className="crafting-empty">{t('暂无可合成的物品')}</p> :
+        <div className="crafting-body">
+          <div className="crafting-categories" role="group" aria-label={t('合成分类')}>
+            {categories.map(entry => (
+              <button key={entry.id} type="button" className="crafting-category" title={t(entry.label)}
+                aria-pressed={active?.id === entry.id}
+                onClick={() => { setCategory(entry.id); selectRecipe(null); }}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d={entry.path} />
+                </svg>
+                <span>{t(entry.label)}</span>
               </button>
-              {hasIngredients && !canCraft && <p className="crafting-empty">{t('背包没有空位')}</p>}
-              <div className="crafting-ingredients" role="group" aria-label={t('所需材料')}>
-                {ingredients.map(([id, required]) => {
-                  const have = counts.get(id) ?? 0;
-                  return (
-                    <button type="button" key={id} title={canCraft && onCraft ? label : undefined}
-                      className={'crafting-ingredient' + (have < required ? ' is-short' : '')}
-                      disabled={!canCraft || !onCraft} onClick={() => onCraft?.(recipe.id)}>
-                      <ItemBadge itemId={id} size={17} />
-                      <span>{itemName(id)}</span>
+            ))}
+          </div>
+          <div className="crafting-list" role="group" aria-label={t('配方')}>
+            {filtered.map(entry => (
+              <button type="button" className="crafting-choice" key={entry.id}
+                aria-pressed={entry.id === recipe.id} onClick={() => selectRecipe(entry.id)}>
+                <ItemBadge itemId={entry.output.itemId} size={22} />
+                <span>{itemName(entry.output.itemId)}</span>
+              </button>
+            ))}
+          </div>
+          <section className="crafting-detail" aria-label={name}>
+            <div className="crafting-result">
+              <ItemBadge itemId={recipe.output.itemId} size={38} />
+              <div><h3>{name}</h3><span>{t('产出 {0} 件', recipe.output.count)}</span></div>
+            </div>
+            <div className="crafting-ingredients" role="group" aria-label={t('所需材料')}>
+              <h4>{t('所需材料')}</h4>
+              {ingredients.map(([id, required]) => {
+                const have = counts.get(id) ?? 0;
+                return (
+                  <div key={id} className={'crafting-ingredient' + (have < required ? ' is-short' : '')}>
+                    <ItemBadge itemId={id} size={19} />
+                    <span>{itemName(id)}</span>
+                    <span className="crafting-stock">
                       <span className="crafting-quantity">{have}/{required}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                      <small>{have < required ? t('还缺 {0}', required - have) : t('足够')}</small>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <footer className="crafting-footer">
+              {hasIngredients && !canCraft && <p className="crafting-empty">{t('背包没有空位')}</p>}
+              <button type="button" className="crafting-output"
+                disabled={!canCraft || !onCraft} onClick={() => onCraft?.(recipe.id)}>{t('制造 {0}', name)}</button>
+            </footer>
+          </section>
+        </div>}
     </aside>
   );
 }
