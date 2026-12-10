@@ -48,11 +48,18 @@
   clip-path: polygon(0 0, 100% 62%, 53% 67%, 53% 100%);
   pointer-events: none;
 }
-.raft-build-wear {
-  position: fixed; top: calc(50% + 14px); left: 50%; transform: translateX(-50%);
-  background: var(--hud-ink-glass); color: var(--hud-accent-hot);
-  border-radius: 4px; padding: 4px 8px; font-size: 12px; white-space: nowrap;
+.raft-build-wear, .raft-build-material {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px;
+  background: var(--hud-ink-glass); color: var(--hud-bone);
+  border-radius: 5px; padding: 4px 8px; font: 650 12px/1.3 var(--hud-sans);
+  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
 }
+.raft-build-wear { bottom: calc(50% + 18px); flex-direction: column; }
+.raft-build-wear progress { display: block; width: 100%; height: 3px; accent-color: var(--hud-accent-hot); }
+.raft-build-material { top: calc(50% + 18px); }
+.raft-build-quantity { color: #b0e4ba; }
+.raft-build-material[data-short='true'] .raft-build-quantity { color: #ffb1a4; }
 .raft-build-hint {
   position: fixed; top: calc(50% + 75px); left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px; font: 600 12px/1.3 var(--hud-sans); white-space: nowrap;

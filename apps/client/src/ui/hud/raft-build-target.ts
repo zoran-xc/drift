@@ -28,14 +28,18 @@ export function getHudRaftBuildTarget(s: AimState, mode: HammerBuildMode, rotati
   const target = getAimedRaftBuildTarget(view.raft, view.player, kind, rotation);
   if (!target) return null;
   const plan = getRaftBuildPlan(view.raft, target, view.player, item, s.players);
-  const available = s.inventory.reduce((sum, slot) => sum + (slot?.itemId === plan?.item ? slot?.count ?? 0 : 0), 0);
+  const materials = plan && {
+    itemId: plan.item,
+    required: plan.cost,
+    available: s.inventory.reduce((sum, slot) => sum + (slot?.itemId === plan.item ? slot.count : 0), 0),
+  };
   const actualBlock = view.raft.blocks[`${target.gx},${target.gy ?? 0},${target.gz}`];
   const blockId = plan?.blockId ?? (kind === 'place' ? getPlaceableRaftBlock(item)
     : kind === 'repair' || kind === 'upgrade' ? actualBlock?.typeId : RAFT_BUILD_RECIPES[kind].blockId);
   if (!blockId) return null;
-  const ready = !!plan && available >= plan.cost;
+  const ready = !!materials && materials.available >= materials.required;
   return {
-    target, ready, blockId,
+    target, ready, blockId, materials,
     gy: plan?.gy ?? target.gy ?? 0,
     blockRotation: kind === 'repair' || kind === 'upgrade' ? actualBlock?.rotation ?? 0 : rotation,
     reason: ready ? null : plan ? 'materials' as const : 'position' as const,

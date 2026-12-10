@@ -30,9 +30,11 @@ export function RaftBuildHud() {
   const hud = useAppStore(useShallow((s) => {
     if (!available(s)) return null;
     const item = heldBuildingItem(s);
+    const build = !open && item ? getHudRaftBuildTarget(s, activeMode, rotation) : null;
+    // Keep the selector shallow: telemetry updates every frame, but these values rarely change.
     return {
-      item, wear: getAimedDurability(s),
-      reason: !open && item ? getHudRaftBuildTarget(s, activeMode, rotation)?.reason ?? null : null,
+      item, wear: getAimedDurability(s), reason: build?.reason,
+      materialId: build?.materials?.itemId, have: build?.materials?.available, need: build?.materials?.required,
     };
   }));
   const menu = useRef<HTMLDivElement>(null);
@@ -152,9 +154,18 @@ export function RaftBuildHud() {
   if (!hud) return null;
   const variants: HammerBuildMode[] = isDeckMode(expanded) ? ['deck', 'deck_standard'] : [expanded];
   return <>
-    {!open && hud.wear !== null && <div className="raft-build-wear" role="status">{t('耐久 {0}%', hud.wear)}</div>}
+    {!open && hud.wear !== null && <div className="raft-build-wear">
+      <span>{t('耐久 {0}%', hud.wear)}</span>
+      <progress max={100} value={hud.wear} aria-label={t('耐久 {0}%', hud.wear)} />
+    </div>}
+    {!open && hud.materialId && hud.have !== undefined && hud.need !== undefined && hud.need > 0 &&
+      <div className="raft-build-material" data-short={hud.reason === 'materials'}>
+        <ItemBadge itemId={hud.materialId} size={24} />
+        <span className="raft-build-quantity" aria-label={t('已有 {0}，需要 {1}', hud.have, hud.need)}>{hud.have} / {hud.need}</span>
+        {hud.reason === 'materials' && <span className="raft-build-warning">{t('材料不足')}</span>}
+      </div>}
     {!open && hud.item && <div className="raft-build-hint">
-      {hud.reason && <span className="raft-build-warning">{t(hud.reason === 'materials' ? '材料不足' : '此处不可放置')}</span>}
+      {hud.reason === 'position' && <span className="raft-build-warning">{t('此处不可放置')}</span>}
       <span><KeyCap code="Mouse0" size="sm" />{t(hud.item === 'tool_hammer' ? (isDeckMode(activeMode) ? choices[activeMode].variant : choices[activeMode].type) : '放置')}</span>
       {(hud.item !== 'tool_hammer' || isDeckMode(activeMode)) && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
       {hud.item === 'tool_hammer' && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}

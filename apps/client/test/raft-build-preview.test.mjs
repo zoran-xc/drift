@@ -11,7 +11,7 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
     server: { middlewareMode: true, ws: false, watch: null },
   });
   t.after(() => vite.close());
-  const { getHudRaftBuildTarget } = await vite.ssrLoadModule('/src/ui/hud/raft-build-target.ts');
+  const { getAimedDurability, getHudRaftBuildTarget } = await vite.ssrLoadModule('/src/ui/hud/raft-build-target.ts');
   const { RaftBuildPreview } = await vite.ssrLoadModule('/src/engine/raft-build-preview.ts');
   const ship = createInitialWorldSnapshot({ name: 'Preview' }).constructs[0];
   const spawn = getRaftSpawnPoint(ship);
@@ -29,10 +29,12 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   const occupied = sync();
   assert.equal(occupied.reason, 'position');
   assert.equal(occupied.ready, false);
+  assert.equal(occupied.materials, null);
   assert.equal(preview.group.visible, false);
   player.z = -1;
   const valid = sync();
   assert.equal(valid.ready, true);
+  assert.deepEqual(valid.materials, { itemId: 'plank', available: 4, required: 2 });
   assert.equal(preview.group.visible, true);
   const mesh = preview.group.getObjectByName('old-deck');
   assert.equal(mesh.visible, true);
@@ -42,7 +44,9 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   assert.equal(mesh.material.depthWrite, false, 'preview must not affect world depth');
   app.inventory[1].count = 2;
   assert.equal(sync().ready, true);
-  assert.equal(getHudRaftBuildTarget(app, 'deck_standard', 0).reason, 'materials');
+  const standard = getHudRaftBuildTarget(app, 'deck_standard', 0);
+  assert.equal(standard.reason, 'materials');
+  assert.deepEqual(standard.materials, { itemId: 'plank', available: 2, required: 4 });
   app.inventory[1].count = 1;
   assert.equal(sync().reason, 'materials');
   assert.equal(preview.group.visible, true);
@@ -50,6 +54,22 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   player.z = -2;
   assert.equal(sync().reason, 'position');
   assert.equal(preview.group.visible, false);
+  player.x = 1;
+  player.z = 1;
+  const block = ship.blocks['1,0,1'] = { typeId: OLD_WOOD_DECK, hp: 20, rotation: 0 };
+  assert.notEqual(getAimedDurability(app), null);
+  app.selectedHotbar = 2;
+  assert.notEqual(getAimedDurability(app), null, 'damaged block health is independent of the held item');
+  assert.equal(getHudRaftBuildTarget(app, 'repair', 0), null);
+  app.selectedHotbar = 0;
+  assert.deepEqual(getHudRaftBuildTarget(app, 'repair', 0).materials, { itemId: 'plank', available: 1, required: 1 });
+  app.inventory[1] = null;
+  const missing = getHudRaftBuildTarget(app, 'repair', 0);
+  assert.equal(missing.reason, 'materials');
+  assert.deepEqual(missing.materials, { itemId: 'plank', available: 0, required: 1 });
+  block.hp = 100;
+  assert.equal(getHudRaftBuildTarget(app, 'repair', 0).materials, null);
+  assert.equal(getAimedDurability(app), null);
 });
 
 test('rotated preview matches every actual deck piece across grid and wave transforms; upgrades only show missing GLB parts', async (t) => {

@@ -76,6 +76,7 @@ export const english: Readonly<Record<string, string>> = {
   "铺木甲板": "Place deck",
   "加装浮筒": "Attach pontoon",
   "材料不足": "Not enough materials",
+  "已有 {0}，需要 {1}": "Have {0}, need {1}",
   "登录": "Sign In",
   "注册": "Register",
   "用户名": "Username",
