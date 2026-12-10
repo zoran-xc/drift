@@ -10,6 +10,35 @@ export interface ControlSettings {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
+export const LIGHTING_FEATURES = [
+  'indirect', 'solarGlare', 'cloudShadows', 'raftShadows', 'entityShadows', 'placedLights',
+] as const;
+export type LightingFeature = (typeof LIGHTING_FEATURES)[number];
+export type LightingOverrides = Partial<Record<LightingFeature, boolean>>;
+export type ResolvedLighting = Record<LightingFeature, boolean>;
+
+export function normalizeLightingOverrides(input: unknown): LightingOverrides {
+  if (input === null || typeof input !== 'object') return {};
+  const candidate = input as Record<string, unknown>;
+  const output: LightingOverrides = {};
+  for (const key of LIGHTING_FEATURES) {
+    if (typeof candidate[key] === 'boolean') output[key] = candidate[key];
+  }
+  return output;
+}
+
+export function resolveLighting(quality: GraphicsQuality, overrides: LightingOverrides = {}): ResolvedLighting {
+  const fast = quality === 'low';
+  return {
+    indirect: !fast && (overrides.indirect ?? quality === 'high'),
+    solarGlare: overrides.solarGlare ?? !fast,
+    cloudShadows: overrides.cloudShadows ?? !fast,
+    raftShadows: overrides.raftShadows ?? !fast,
+    entityShadows: overrides.entityShadows ?? !fast,
+    placedLights: overrides.placedLights ?? true,
+  };
+}
+
 export const GRAPHICS_BRIGHTNESS = { min: 0.6, max: 1.8, step: 0.05, standard: 1 } as const;
 
 export function normalizeGraphicsBrightness(value: unknown): number {
@@ -30,6 +59,7 @@ export interface GraphicsSettings {
   fov: number;
   quality: GraphicsQuality;
   showFps: boolean;
+  lighting: LightingOverrides;
 }
 
 export interface AudioSettings {
@@ -171,6 +201,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     fov: 75,
     quality: 'medium',
     showFps: false,
+    lighting: {},
   },
   audio: {
     masterVolume: 0.8,

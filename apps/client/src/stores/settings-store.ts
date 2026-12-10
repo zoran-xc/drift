@@ -4,6 +4,7 @@ import {
   DEFAULT_USER_SETTINGS,
   normalizeGraphicsBrightness,
   normalizeGraphicsRenderScale,
+  normalizeLightingOverrides,
   type AudioSettings,
   type ControlSettings,
   type GraphicsSettings,
@@ -84,6 +85,7 @@ function loadSettings(): UserSettings {
           graphics?.quality === 'low' || graphics?.quality === 'medium' || graphics?.quality === 'high'
             ? graphics.quality
             : DEFAULT_USER_SETTINGS.graphics.quality,
+        lighting: normalizeLightingOverrides(graphics?.lighting),
         showFps:
           typeof graphics?.showFps === 'boolean'
             ? graphics.showFps
@@ -104,7 +106,7 @@ function loadSettings(): UserSettings {
 function cloneDefaultSettings(): UserSettings {
   return {
     controls: { ...DEFAULT_USER_SETTINGS.controls },
-    graphics: { ...DEFAULT_USER_SETTINGS.graphics },
+    graphics: { ...DEFAULT_USER_SETTINGS.graphics, lighting: {} },
     audio: { ...DEFAULT_USER_SETTINGS.audio },
     keyBindings: { ...DEFAULT_KEY_BINDINGS },
   };
@@ -148,6 +150,7 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
         graphics: {
           ...state.settings.graphics,
           ...patch,
+          lighting: normalizeLightingOverrides(patch.lighting ?? state.settings.graphics.lighting),
           brightness: normalizeGraphicsBrightness(patch.brightness ?? state.settings.graphics.brightness),
           renderScale: normalizeGraphicsRenderScale(patch.renderScale ?? state.settings.graphics.renderScale),
         },
