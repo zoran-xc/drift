@@ -1,6 +1,6 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { canUseLocalDevLogin, clearStoredToken, fetchMe, HttpError, getStoredToken, loginLocalDev } from './net/api.js';
+import { useAuthSession } from './use-auth-session.js';
 import { resumeLastRoom } from './net/room-client.js';
 import { RoomRecoveryNotice } from './ui/RoomRecoveryNotice.js';
 import { verifyClientVersion } from './net/version.js';
@@ -32,57 +32,21 @@ export function App() {
   const error = useAppStore((s) => s.error);
   const notice = useAppStore((s) => s.notice);
 
-  const setAuth = useAppStore((s) => s.setAuth);
-  const setAuthLoading = useAppStore((s) => s.setAuthLoading);
   const setVersionReport = useAppStore((s) => s.setVersionReport);
   const setWorlds = useAppStore((s) => s.setWorlds);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
   const setError = useAppStore((s) => s.setError);
   const setNotice = useAppStore((s) => s.setNotice);
 
-  // 启动时静默恢复会话 + 读取本机 IndexedDB 存档列表
+  useAuthSession();
+
   useEffect(() => {
     let cancelled = false;
-
-    async function bootstrapSession(): Promise<void> {
-      const savedToken = getStoredToken();
-      const localDev = canUseLocalDevLogin();
-      if (!savedToken && !localDev) return;
-
-      setAuthLoading(true);
-      try {
-        if (savedToken) {
-          try {
-            const { user } = await fetchMe(savedToken);
-            if (!cancelled) setAuth(savedToken, user);
-            return;
-          } catch (error) {
-            if (cancelled || !(error instanceof HttpError) || error.status !== 401) return;
-            clearStoredToken();
-          }
-        }
-        if (localDev) {
-          const { token, user } = await loginLocalDev();
-          if (!cancelled) setAuth(token, user);
-        }
-      } catch {
-        // 无本地开发服务时仍可用普通账号登录。
-      } finally {
-        if (!cancelled) setAuthLoading(false);
-      }
-    }
-
     void listWorlds().then((localWorlds) => {
       if (!cancelled) setWorlds(localWorlds);
     }).catch(() => {});
-    void bootstrapSession();
-    const retrySession = () => { if (!useAppStore.getState().user) void bootstrapSession(); };
-    window.addEventListener('online', retrySession);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('online', retrySession);
-    };
-  }, [setAuth, setAuthLoading, setWorlds]);
+    return () => { cancelled = true; };
+  }, [setWorlds]);
 
   useEffect(() => {
     if (token && userId) void resumeLastRoom();

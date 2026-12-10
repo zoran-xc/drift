@@ -115,6 +115,8 @@ export async function loginLocalDev(): Promise<AuthResponse> {
 
 export async function fetchMe(token: string): Promise<AuthMeResponse> {
   return requestJson<AuthMeResponse>('/api/auth/me', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(5500),
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,

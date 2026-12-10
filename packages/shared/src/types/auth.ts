@@ -12,6 +12,8 @@ export interface AuthResponse {
 
 export interface AuthMeResponse {
   user: UserProfile;
+  /** Renewed by the server only after authenticating the current session. */
+  token?: string;
 }
 
 export interface ApiErrorResponse {

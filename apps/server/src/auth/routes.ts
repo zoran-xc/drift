@@ -181,6 +181,7 @@ export function registerAuthRoutes(fastify: FastifyInstance): void {
   });
 
   fastify.get('/api/auth/me', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const token = extractBearerToken(request.headers.authorization);
     if (!token) {
       const errBody: ApiErrorResponse = {
@@ -201,6 +202,8 @@ export function registerAuthRoutes(fastify: FastifyInstance): void {
 
     if (payload.userId === LOCAL_DEV_USER.id) {
       const response: AuthMeResponse = { user: LOCAL_DEV_USER };
+      // Never extend a development token for a proxied or non-loopback request.
+      if (isLocalDevRequest(request)) response.token = signLocalDevToken();
       return reply.send(response);
     }
     if (localOnly) return reply.code(401).send({ error: '本地账号数据库未配置' });
@@ -214,8 +217,10 @@ export function registerAuthRoutes(fastify: FastifyInstance): void {
       return reply.code(401).send(errBody);
     }
 
+    const user = toUserProfile(userRecord);
     const response: AuthMeResponse = {
-      user: toUserProfile(userRecord),
+      user,
+      token: signAuthToken({ userId: user.id, username: user.username }),
     };
     return reply.code(200).send(response);
   });

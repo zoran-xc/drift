@@ -79,3 +79,33 @@ test('production startup rejects empty or sample JWT secrets', () => {
     assert.match(result.stderr, /Set a unique JWT_SECRET/);
   }
 });
+
+test('active local sessions renew for seven days; expired or proxied sessions never renew', async (t) => {
+  const app = Fastify();
+  registerAuthRoutes(app);
+  t.after(() => app.close());
+  const origin = 'http://127.0.0.1:5173';
+  const host = '127.0.0.1:2567';
+  const day = 24 * 60 * 60_000;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const initial = await app.inject({ method: 'POST', url: '/api/auth/local-dev',
+    headers: { origin, host }, remoteAddress: '127.0.0.1' });
+  assert.equal(initial.statusCode, 200);
+  const { token, user } = initial.json();
+  const check = (value, extra = {}) => app.inject({ method: 'GET', url: '/api/auth/me',
+    headers: { origin, host, authorization: `Bearer ${value}`, ...extra }, remoteAddress: '127.0.0.1' });
+  now += 6 * day;
+  const response = await check(token);
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  const renewed = response.json().token;
+  assert.equal(response.json().user.id, user.id);
+  assert.equal(jwt.decode(renewed).exp - Math.floor(now / 1000), 7 * 86400);
+  assert.equal((await check(renewed, { 'x-forwarded-for': '203.0.113.1' })).json().token, undefined);
+  now += 2 * day;
+  assert.equal((await check(token)).statusCode, 401);
+  assert.equal((await check(renewed)).statusCode, 200);
+  now += 6 * day;
+  assert.equal((await check(renewed)).statusCode, 401);
+});
