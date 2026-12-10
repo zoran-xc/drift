@@ -182,6 +182,7 @@ export function formatKeyCode(code: string): string {
   if (code === 'Mouse1') return '鼠标中键';
   if (code === 'Mouse2') return '鼠标右键';
   if (code === 'Space') return 'Space';
+  if (code === 'Escape') return 'ESC';
   if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
   if (code === 'ControlLeft' || code === 'ControlRight') return 'Ctrl';
   if (code === 'AltLeft' || code === 'AltRight') return 'Alt';
