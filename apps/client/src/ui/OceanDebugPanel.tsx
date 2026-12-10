@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
 import type { WaterImpactMaterial } from '@drift/shared';
@@ -46,20 +47,20 @@ export function OceanDebugPanel({ state, onChange }: {
 
   return (
     <div className="studio-ocean">
-      <p className="studio-ocean-note">直接调整当前画面，不修改房间设置或存档。</p>
+      <p className="studio-ocean-note">{t("直接调整当前画面，不修改房间设置或存档。")}</p>
       <section className="studio-section">
-        <span className="studio-section-title">海面与天空</span>
+        <span className="studio-section-title">{t("海面与天空")}</span>
         <label className="studio-ocean-range">
-          <span>海浪 <output>{controls.sea === 'auto' ? '自动' : rangeLabel(SEAS, sea)}</output></span>
-          <input aria-label="海浪强度" type="range" min={0} max={3} step={0.01} value={sea} onChange={(e) => update({ sea: e.currentTarget.valueAsNumber })} />
+          <span>{t("海浪")} <output>{controls.sea === 'auto' ? t("自动") : t(rangeLabel(SEAS, sea))}</output></span>
+          <input aria-label={t("海浪强度")} type="range" min={0} max={3} step={0.01} value={sea} onChange={(e) => update({ sea: e.currentTarget.valueAsNumber })} />
         </label>
         <label className="studio-ocean-range">
-          <span>云层 <output>{controls.sky === 'auto' ? '自动' : rangeLabel(SKIES, sky)}</output></span>
-          <input aria-label="云层厚度" type="range" min={0} max={3} step={0.01} value={sky} onChange={(e) => update({ sky: e.currentTarget.valueAsNumber })} />
+          <span>{t("云层")} <output>{controls.sky === 'auto' ? t("自动") : t(rangeLabel(SKIES, sky))}</output></span>
+          <input aria-label={t("云层厚度")} type="range" min={0} max={3} step={0.01} value={sky} onChange={(e) => update({ sky: e.currentTarget.valueAsNumber })} />
         </label>
         <label className="studio-ocean-range">
-          <span>时间 <output>{controls.hour === null ? '昼夜循环' : clockLabel(hour)}</output></span>
-          <input aria-label="时刻" type="range" min={0} max={24} step={0.05} value={hour}
+          <span>{t("时间")} <output>{controls.hour === null ? t("昼夜循环") : clockLabel(hour)}</output></span>
+          <input aria-label={t("时刻")} type="range" min={0} max={24} step={0.05} value={hour}
             onChange={(e) => update({ hour: e.currentTarget.valueAsNumber })}
             onWheel={(e) => {
               if (document.activeElement !== e.currentTarget || e.deltaY === 0) return;
@@ -68,46 +69,43 @@ export function OceanDebugPanel({ state, onChange }: {
         </label>
         <div className="studio-ocean-actions">
           <button type="button" className="studio-chip" aria-pressed={controls.sea === 'auto' && controls.sky === 'auto'}
-            onClick={() => update(controls.sea === 'auto' && controls.sky === 'auto' ? { sea, sky } : { sea: 'auto', sky: 'auto' })}>自动海况</button>
+            onClick={() => update(controls.sea === 'auto' && controls.sky === 'auto' ? { sea, sky } : { sea: 'auto', sky: 'auto' })}>{t("自动海况")}</button>
           <button type="button" className="studio-chip" aria-pressed={controls.hour === null}
-            onClick={() => update({ hour: controls.hour === null ? hour : null })}>自动昼夜</button>
+            onClick={() => update({ hour: controls.hour === null ? hour : null })}>{t("自动昼夜")}</button>
           <button type="button" className="studio-chip" onClick={() => update({ playing: !controls.playing })}>
-            {controls.playing ? '暂停演变' : '继续演变'}
+            {controls.playing ? t("暂停演变") : t("继续演变")}
           </button>
         </div>
         <div className="studio-ocean-pair">
-          <label>降雨
-            <select value={controls.precipitation ?? 'auto'} onChange={(e) => update({
+          <label>{t("降雨")}<select value={controls.precipitation ?? 'auto'} onChange={(e) => update({
               precipitation: e.currentTarget.value === 'auto' ? null : +e.currentTarget.value,
             })}>
-              <option value="auto">跟随天气</option><option value="0">无雨</option><option value="0.38">小雨</option><option value="0.86">风雨</option>
+              <option value="auto">{t("跟随天气")}</option><option value="0">{t("无雨")}</option><option value="0.38">{t("小雨")}</option><option value="0.86">{t("风雨")}</option>
             </select>
           </label>
-          <label>画质
-            <select value={quality} onChange={(e) => updateGraphics({ quality: e.currentTarget.value as typeof quality })}>
-              <option value="low">流畅</option><option value="medium">标准</option><option value="high">高画质</option>
+          <label>{t("画质")}<select value={quality} onChange={(e) => updateGraphics({ quality: e.currentTarget.value as typeof quality })}>
+              <option value="low">{t("流畅")}</option><option value="medium">{t("标准")}</option><option value="high">{t("高画质")}</option>
             </select>
           </label>
         </div>
       </section>
       <section className="studio-section">
-        <span className="studio-section-title">水线与落水</span>
+        <span className="studio-section-title">{t("水线与落水")}</span>
         <div className="studio-ocean-actions">
           <button type="button" className="studio-chip" aria-pressed={state.closeup}
-            onClick={() => onChange({ ...state, closeup: !state.closeup })}>近看水线</button>
+            onClick={() => onChange({ ...state, closeup: !state.closeup })}>{t("近看水线")}</button>
           <button type="button" className="studio-chip" aria-pressed={state.probe}
-            onClick={() => onChange({ ...state, probe: !state.probe })}>折射标尺</button>
+            onClick={() => onChange({ ...state, probe: !state.probe })}>{t("折射标尺")}</button>
         </div>
         <div className="studio-ocean-pair studio-ocean-drop">
-          <label>测试块
-            <select value={material} onChange={(e) => setMaterial(e.currentTarget.value as WaterImpactMaterial)}>
-              {Object.entries(MATERIALS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          <label>{t("测试块")}<select value={material} onChange={(e) => setMaterial(e.currentTarget.value as WaterImpactMaterial)}>
+              {Object.entries(MATERIALS).map(([key, name]) => <option key={key} value={key}>{t(name)}</option>)}
             </select>
           </label>
           <button type="button" className="studio-chip" onClick={() => onChange({
             ...state, controls: { ...controls, playing: true },
             drop: { id: (state.drop?.id ?? 0) + 1, material },
-          })}>投放测试块</button>
+          })}>{t("投放测试块")}</button>
         </div>
       </section>
     </div>

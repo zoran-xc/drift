@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   GAME_CONFIG,
@@ -44,11 +45,11 @@ export function AuthModal({ onClose }: ModalProps) {
     event.preventDefault();
     const trimmed = username.trim();
     if (trimmed.length < 2 || trimmed.length > 24) {
-      setLocalError('海员昵称需为 2~24 个字符');
+      setLocalError(t("海员昵称需为 2~24 个字符"));
       return;
     }
     if (password.length < 6) {
-      setLocalError('密码至少 6 位');
+      setLocalError(t("密码至少 6 位"));
       return;
     }
 
@@ -65,12 +66,12 @@ export function AuthModal({ onClose }: ModalProps) {
       setWorlds(worlds);
       setNotice(
         mode === 'register'
-          ? `欢迎登船，${result.user.username}`
-          : `欢迎回来，${result.user.username}`,
+          ? t("欢迎登船，{0}", result.user.username)
+          : t("欢迎回来，{0}", result.user.username),
       );
       onClose();
     } catch (err: unknown) {
-      setLocalError(formatError(err, mode === 'register' ? '注册失败' : '登录失败'));
+      setLocalError(formatError(err, mode === 'register' ? t("注册失败") : t("登录失败")));
     } finally {
       setSubmitting(false);
     }
@@ -87,11 +88,11 @@ export function AuthModal({ onClose }: ModalProps) {
         <div className="dialog-header">
           <div>
             <h2 id="auth-modal-title" className="dialog-title">
-              {mode === 'login' ? '海员登录' : '登记新海员'}
+              {mode === 'login' ? t("海员登录") : t("登记新海员")}
             </h2>
-            <p className="dialog-subtitle">账号用于联机身份识别，世界存档安全保存在本机浏览器</p>
+            <p className="dialog-subtitle">{t("账号用于联机身份识别，世界存档安全保存在本机浏览器")}</p>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
             <CloseIcon size={18} />
           </button>
         </div>
@@ -105,9 +106,7 @@ export function AuthModal({ onClose }: ModalProps) {
                 setMode('login');
                 setLocalError(null);
               }}
-            >
-              已有账号登录
-            </button>
+            >{t("已有账号登录")}</button>
             <button
               type="button"
               className={`segment-btn ${mode === 'register' ? 'is-active' : ''}`}
@@ -115,22 +114,20 @@ export function AuthModal({ onClose }: ModalProps) {
                 setMode('register');
                 setLocalError(null);
               }}
-            >
-              注册新账号
-            </button>
+            >{t("注册新账号")}</button>
           </div>
 
           {localError && <div className="inline-error">{localError}</div>}
 
           <form className="game-form" onSubmit={(e) => void handleSubmit(e)}>
             <label className="game-field">
-              <span>海员昵称</span>
+              <span>{t("海员昵称")}</span>
               <input
                 type="text"
                 className="game-input"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="2~24 位字符"
+                placeholder={t("2~24 位字符")}
                 autoComplete="username"
                 autoFocus
                 required
@@ -138,13 +135,13 @@ export function AuthModal({ onClose }: ModalProps) {
             </label>
 
             <label className="game-field">
-              <span>登录密码</span>
+              <span>{t("登录密码")}</span>
               <input
                 type="password"
                 className="game-input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="至少 6 位"
+                placeholder={t("至少 6 位")}
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 required
               />
@@ -155,7 +152,7 @@ export function AuthModal({ onClose }: ModalProps) {
               className="game-btn game-btn--primary game-btn--block"
               disabled={submitting}
             >
-              {submitting ? '连接海事局...' : mode === 'login' ? '登船' : '登记并登船'}
+              {submitting ? t("连接海事局...") : mode === 'login' ? t("登船") : t("登记并登船")}
             </button>
           </form>
         </div>
@@ -193,7 +190,7 @@ export function WorldsModal({ onClose }: ModalProps) {
     if (trimmedSeed.length > 0) {
       const n = Number(trimmedSeed);
       if (!Number.isFinite(n) || !Number.isInteger(n)) {
-        setError('世界种子必须是整数，留空将随机生成');
+        setError(t("世界种子必须是整数，留空将随机生成"));
         return;
       }
       parsedSeed = n;
@@ -202,7 +199,7 @@ export function WorldsModal({ onClose }: ModalProps) {
     setBusy(true);
     try {
       const snapshot = createInitialWorldSnapshot({
-        name: worldName.trim() || `漂流日记 #${worlds.length + 1}`,
+        name: worldName.trim() || t("漂流日记 #{0}", worlds.length + 1),
         worldSeed: parsedSeed,
         mode,
       });
@@ -211,9 +208,9 @@ export function WorldsModal({ onClose }: ModalProps) {
       setWorldName('');
       setSeedInput('');
       setCreatingMode(false);
-      setNotice(`已新建木筏世界「${snapshot.name}」`);
+      setNotice(t("已新建木筏世界「{0}」", snapshot.name));
     } catch (err: unknown) {
-      setError(formatError(err, '创建世界失败'));
+      setError(formatError(err, t("创建世界失败")));
     } finally {
       setBusy(false);
     }
@@ -228,12 +225,12 @@ export function WorldsModal({ onClose }: ModalProps) {
   }
 
   async function handleDelete(snapshot: WorldSnapshot): Promise<void> {
-    if (!window.confirm(`确定永久删除本地存档「${snapshot.name}」吗？`)) {
+    if (!window.confirm(t("确定永久删除本地存档「{0}」吗？", snapshot.name))) {
       return;
     }
     await deleteWorld(snapshot.worldId);
     await refreshWorlds();
-    setNotice(`已删除「${snapshot.name}」`);
+    setNotice(t("已删除「{0}」", snapshot.name));
   }
 
   function handleExport(snapshot: WorldSnapshot): void {
@@ -257,9 +254,9 @@ export function WorldsModal({ onClose }: ModalProps) {
       const text = await file.text();
       const imported = await importWorldJson(text);
       await refreshWorlds();
-      setNotice(`已导入世界「${imported.name}」`);
+      setNotice(t("已导入世界「{0}」", imported.name));
     } catch (err: unknown) {
-      setError(formatError(err, '导入存档失败'));
+      setError(formatError(err, t("导入存档失败")));
     }
   }
 
@@ -273,12 +270,8 @@ export function WorldsModal({ onClose }: ModalProps) {
       >
         <div className="dialog-header">
           <div>
-            <h2 id="worlds-modal-title" className="dialog-title">
-              选择漂流世界
-            </h2>
-            <p className="dialog-subtitle">
-              本机 IndexedDB 存档 · 第一阶段纯木筏底盘上限 {GAME_CONFIG.MAX_RAFT_TILES} 格
-            </p>
+            <h2 id="worlds-modal-title" className="dialog-title">{t("选择漂流世界")}</h2>
+            <p className="dialog-subtitle">{t('本机 IndexedDB 存档 · 第一阶段纯木筏底盘上限 {0} 格', GAME_CONFIG.MAX_RAFT_TILES)}</p>
           </div>
           <div className="dialog-header-actions">
             <input
@@ -293,18 +286,16 @@ export function WorldsModal({ onClose }: ModalProps) {
               className="game-btn game-btn--ghost game-btn--sm"
               onClick={() => fileInputRef.current?.click()}
             >
-              <UploadIcon size={14} />
-              导入存档
-            </button>
+              <UploadIcon size={14} />{t("导入存档")}</button>
             <button
               type="button"
               className="game-btn game-btn--primary game-btn--sm"
               onClick={() => setCreatingMode((v) => !v)}
             >
               <PlusIcon size={14} />
-              {creatingMode ? '返回列表' : '新建世界'}
+              {creatingMode ? t("返回列表") : t("新建世界")}
             </button>
-            <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+            <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
               <CloseIcon size={18} />
             </button>
           </div>
@@ -314,13 +305,13 @@ export function WorldsModal({ onClose }: ModalProps) {
           {creatingMode ? (
             <form className="game-form" onSubmit={(e) => void handleCreateWorld(e)}>
               <label className="game-field">
-                <span>世界名称</span>
+                <span>{t("世界名称")}</span>
                 <input
                   type="text"
                   className="game-input"
                   value={worldName}
                   onChange={(e) => setWorldName(e.target.value)}
-                  placeholder="例如：南海第一艘木筏"
+                  placeholder={t("例如：南海第一艘木筏")}
                   maxLength={40}
                   autoFocus
                 />
@@ -328,18 +319,18 @@ export function WorldsModal({ onClose }: ModalProps) {
 
               <div className="form-row-2">
                 <label className="game-field">
-                  <span>海域种子（留空随机）</span>
+                  <span>{t("海域种子（留空随机）")}</span>
                   <input
                     type="text"
                     className="game-input"
                     value={seedInput}
                     onChange={(e) => setSeedInput(e.target.value)}
-                    placeholder="随机整数"
+                    placeholder={t("随机整数")}
                   />
                 </label>
 
                 <label className="game-field">
-                  <span>难度模式</span>
+                  <span>{t("难度模式")}</span>
                   <select
                     className="game-input"
                     value={mode}
@@ -347,8 +338,8 @@ export function WorldsModal({ onClose }: ModalProps) {
                       setMode(e.target.value === 'chill' ? 'chill' : 'standard')
                     }
                   >
-                    <option value="standard">标准生存</option>
-                    <option value="chill">轻松漂流</option>
+                    <option value="standard">{t("标准生存")}</option>
+                    <option value="chill">{t("轻松漂流")}</option>
                   </select>
                 </label>
               </div>
@@ -359,13 +350,13 @@ export function WorldsModal({ onClose }: ModalProps) {
                   className="game-btn game-btn--primary"
                   disabled={busy}
                 >
-                  {busy ? '正在生成初始 2×2 木筏...' : '创建木筏世界'}
+                  {busy ? t("正在生成初始 2×2 木筏...") : t("创建木筏世界")}
                 </button>
               </div>
             </form>
           ) : worlds.length === 0 ? (
             <div className="empty-state">
-              <p>还没有本地木筏存档，点击右上角「新建世界」开始第一次漂流。</p>
+              <p>{t("还没有本地木筏存档，点击右上角「新建世界」开始第一次漂流。")}</p>
             </div>
           ) : (
             <div className="world-save-list">
@@ -377,15 +368,11 @@ export function WorldsModal({ onClose }: ModalProps) {
                       <div className="world-save-title-line">
                         <strong>{world.name}</strong>
                         <span className="save-tag">
-                          {world.mode === 'chill' ? '轻松' : '标准'}
+                          {world.mode === 'chill' ? t("轻松") : t("标准")}
                         </span>
-                        <span className="save-tag save-tag--dim">
-                          木筏 {tileCount}/{GAME_CONFIG.MAX_RAFT_TILES} 格
-                        </span>
+                        <span className="save-tag save-tag--dim">{t('木筏 {0}/{1} 格', tileCount, GAME_CONFIG.MAX_RAFT_TILES)}</span>
                       </div>
-                      <div className="world-save-sub">
-                        种子 {world.worldSeed} · 上次保存 {formatTimestamp(world.updatedAt)} · Schema v
-                        {world.schemaVersion}
+                      <div className="world-save-sub">{t('种子 {0} · 上次保存 {1} · Schema v{2}', world.worldSeed, formatTimestamp(world.updatedAt), world.schemaVersion)}
                       </div>
                     </div>
                     <div className="world-save-actions">
@@ -396,13 +383,13 @@ export function WorldsModal({ onClose }: ModalProps) {
                         onClick={() => void handleHost(world)}
                       >
                         <PlayIcon size={13} />
-                        {connecting ? '启航中...' : '开房游玩'}
+                        {connecting ? t("启航中...") : t("开房游玩")}
                       </button>
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label={`导出 ${world.name}`}
-                        title="导出 .drift.json"
+                        aria-label={t("导出 {0}", world.name)}
+                        title={t("导出 .drift.json")}
                         onClick={() => handleExport(world)}
                       >
                         <DownloadIcon size={15} />
@@ -410,8 +397,8 @@ export function WorldsModal({ onClose }: ModalProps) {
                       <button
                         type="button"
                         className="icon-btn icon-btn--danger"
-                        aria-label={`删除 ${world.name}`}
-                        title="删除存档"
+                        aria-label={t("删除 {0}", world.name)}
+                        title={t("删除存档")}
                         onClick={() => void handleDelete(world)}
                       >
                         <TrashIcon size={15} />
@@ -454,12 +441,10 @@ export function JoinRoomModal({ onClose }: ModalProps) {
       >
         <div className="dialog-header">
           <div>
-            <h2 id="join-modal-title" className="dialog-title">
-              加入好友木筏
-            </h2>
-            <p className="dialog-subtitle">输入房主提供的 6 位房间码（需与房主版本一致）</p>
+            <h2 id="join-modal-title" className="dialog-title">{t("加入好友木筏")}</h2>
+            <p className="dialog-subtitle">{t("输入房主提供的 6 位房间码（需与房主版本一致）")}</p>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
             <CloseIcon size={18} />
           </button>
         </div>
@@ -467,13 +452,13 @@ export function JoinRoomModal({ onClose }: ModalProps) {
         <div className="dialog-body">
           <form className="game-form" onSubmit={(e) => void handleSubmit(e)}>
             <label className="game-field">
-              <span>6 位房间码</span>
+              <span>{t("6 位房间码")}</span>
               <input
                 type="text"
                 className="game-input game-input--code"
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="例如 A7K9P2"
+                placeholder={t("例如 A7K9P2")}
                 maxLength={8}
                 autoFocus
                 required
@@ -484,7 +469,7 @@ export function JoinRoomModal({ onClose }: ModalProps) {
               className="game-btn game-btn--primary game-btn--block"
               disabled={connecting || code.trim().length < 4}
             >
-              {connecting ? '正在登船连接...' : '登船加入'}
+              {connecting ? t("正在登船连接...") : t("登船加入")}
             </button>
           </form>
         </div>

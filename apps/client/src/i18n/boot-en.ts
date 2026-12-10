@@ -1,0 +1,17 @@
+export const bootEnglish: Readonly<Record<string, string>> = {
+  "浮木": "Drift",
+  "正在校验游戏版本...": "Checking the game version...",
+  "客户端 v{0} · 联机协议 v{1}": "Client v{0} · Multiplayer protocol v{1}",
+  "发现新版本 v{0}": "New version v{0} available",
+  "{0}。为保证联机同步与本地存档版本一致，请立即拉取最新游戏包体。": "{0}. Update now to keep multiplayer and local saves compatible.",
+  "立即更新并重载": "Update and reload",
+  "正在清理旧缓存并拉取最新版...": "Clearing the old cache and downloading the update...",
+  "正在向服务器校验最新包体版本...": "Checking for the latest version...",
+  "服务端已发布新版本": "The server has a new version",
+  "版本一致，正在加载游戏界面与存档模块...": "Version matches. Loading the game and saves...",
+  "正在初始化海洋世界...": "Preparing the ocean...",
+  "就绪": "Ready",
+  "版本校验接口返回 {0}": "Version endpoint returned {0}",
+  "联机协议版本不匹配（本地 v{0} / 服务端 v{1}），请更新客户端": "Multiplayer protocol mismatch (local v{0} / server v{1}). Update the client.",
+  "发现新版本 {0}（当前 {1}），请更新后进入游戏": "New version {0} available (current {1}). Update to enter the game.",
+};

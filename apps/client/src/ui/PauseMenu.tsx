@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import { leaveCurrentRoom, requestManualSave } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
@@ -22,9 +23,9 @@ export function PauseMenu() {
     if (!roomMeta?.roomCode) return;
     try {
       await navigator.clipboard.writeText(roomMeta.roomCode);
-      setNotice(`已复制房间码 ${roomMeta.roomCode}`);
+      setNotice(t("已复制房间码 {0}", roomMeta.roomCode));
     } catch {
-      setNotice(`房间码：${roomMeta.roomCode}`);
+      setNotice(t("房间码：{0}", roomMeta.roomCode));
     }
   }
 
@@ -47,20 +48,22 @@ export function PauseMenu() {
       className="dx-stage dx-stage--pause"
       role="dialog"
       aria-modal="true"
-      aria-label="游戏暂停菜单"
+      aria-label={t("游戏暂停菜单")}
     >
       <div />
 
       <div className="dx-stage-body">
         <section className="dx-menu-col">
           <div className="dx-pause-head">
-            <span className="dx-label">{worldPaused ? 'DRIFT · 世界已暂停' : 'DRIFT · 暂停菜单'}</span>
-            <h2 className="dx-title">{roomMeta?.worldName ?? '漂流海域'}</h2>
-            <p className="dx-pause-world">种子 {roomMeta?.worldSeed ?? '—'}</p>
+            <span className="dx-label">
+              {worldPaused ? t('DRIFT · 世界已暂停') : t('DRIFT · 暂停菜单')}
+            </span>
+            <h2 className="dx-title">{roomMeta?.worldName ?? t('漂流海域')}</h2>
+            <p className="dx-pause-world">{t('种子 {0}', roomMeta?.worldSeed ?? '—')}</p>
             <DxRule />
           </div>
 
-          <nav className="dx-nav" aria-label="暂停菜单">
+          <nav className="dx-nav" aria-label={t("暂停菜单")}>
             <button
               type="button"
               className="dx-nav-item dx-nav-item--primary"
@@ -68,7 +71,7 @@ export function PauseMenu() {
             >
               <span className="dx-nav-icon"><PlayIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>继续漂流</strong>
+                <strong>{t("继续漂流")}</strong>
               </span>
             </button>
 
@@ -80,9 +83,8 @@ export function PauseMenu() {
               >
                 <span className="dx-nav-icon"><SaveIcon size={17} /></span>
                 <span className="dx-nav-text">
-                  <strong>立即保存本地存档</strong>
-                  <small>
-                    上次落盘：{lastSavedAt ? formatTimestamp(lastSavedAt) : '等待同步'}
+                  <strong>{t("立即保存本地存档")}</strong>
+                  <small>{t('上次落盘：{0}', lastSavedAt ? formatTimestamp(lastSavedAt) : t('等待同步'))}
                   </small>
                 </span>
               </button>
@@ -95,7 +97,7 @@ export function PauseMenu() {
             >
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>游戏设置与键位</strong>
+                <strong>{t("游戏设置与键位")}</strong>
               </span>
             </button>
 
@@ -107,18 +109,18 @@ export function PauseMenu() {
             >
               <span className="dx-nav-icon"><LogOutIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>{leaving ? '正在保存并退房…' : '返回主菜单'}</strong>
-                <small>{isHost ? '房主退房前将自动落盘存档' : '离开当前好友木筏'}</small>
+                <strong>{leaving ? t("正在保存并退房…") : t("返回主菜单")}</strong>
+                <small>{isHost ? t("房主退房前将自动落盘存档") : t("离开当前好友木筏")}</small>
               </span>
             </button>
           </nav>
         </section>
 
         <aside className="dx-crew-aside">
-          <DxPanel eyebrow="联机航程" title={`在线船员 (${players.length})`}>
+          <DxPanel eyebrow={t("联机航程")} title={t("在线船员 ({0})", players.length)}>
             <div className="dx-code-block">
               <div>
-                <span className="dx-code-label">联机房间码</span>
+                <span className="dx-code-label">{t("联机房间码")}</span>
                 <strong className="dx-code-value">{roomMeta?.roomCode ?? '------'}</strong>
               </div>
               <button
@@ -126,19 +128,17 @@ export function PauseMenu() {
                 className="dx-ghost-btn"
                 onClick={() => void handleCopyCode()}
               >
-                <CopyIcon size={13} />
-                复制
-              </button>
+                <CopyIcon size={13} />{t("复制")}</button>
             </div>
 
             <ul className="dx-crew-list">
               {players.map((p) => (
                 <li key={p.sessionId} className="dx-crew-row">
                   <span>
-                    {p.username}
-                    {user && p.userId === user.id && <span className="dx-crew-self">(我)</span>}
+                    {p.userId === 'drift-local-developer' ? t('本地海员') : p.username}
+                    {user && p.userId === user.id && <span className="dx-crew-self">{t("(我)")}</span>}
                   </span>
-                  {p.isHost && <span className="dx-crew-host">船长 ◆</span>}
+                  {p.isHost && <span className="dx-crew-host">{t("船长 ◆")}</span>}
                 </li>
               ))}
             </ul>
@@ -147,7 +147,7 @@ export function PauseMenu() {
       </div>
 
       <footer className="dx-stage-footer">
-        <DxHints items={[['Escape', '返回游戏']]} />
+        <DxHints items={[['Escape', t("返回游戏")]]} />
       </footer>
     </div>
   );

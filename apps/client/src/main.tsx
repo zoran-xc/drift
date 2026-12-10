@@ -1,3 +1,4 @@
+import { localizeServerText } from './i18n/server-text.js';
 /**
  * 浮木 (Drift) 极小首包 Boot Shell
  * 只包含版本校验与加载器，严禁静态引入 React / Three.js / Colyseus。
@@ -6,6 +7,7 @@
 import { APP_VERSION, PROTOCOL_VERSION } from '@drift/shared';
 import { clearClientCachesAndReload, verifyClientVersion } from './net/version.js';
 import './boot.css';
+import { getLanguage, syncDocumentLanguage, t } from './i18n/language.js';
 
 function createBootShell(): {
   root: HTMLElement;
@@ -22,20 +24,21 @@ function createBootShell(): {
 
   const title = document.createElement('h1');
   title.className = 'boot-title';
-  title.textContent = '浮木';
+  title.textContent = t("浮木");
 
   const sub = document.createElement('p');
   sub.className = 'boot-sub';
   sub.textContent = 'DRIFT';
 
-  brand.append(title, sub);
+  brand.append(title);
+  if (getLanguage() === 'zh-CN') brand.append(sub);
 
   const footer = document.createElement('div');
   footer.className = 'boot-footer';
 
   const status = document.createElement('div');
   status.className = 'boot-status';
-  status.textContent = '正在校验游戏版本...';
+  status.textContent = t("正在校验游戏版本...");
 
   const track = document.createElement('div');
   track.className = 'boot-track';
@@ -45,7 +48,7 @@ function createBootShell(): {
 
   const version = document.createElement('div');
   version.className = 'boot-version';
-  version.textContent = `客户端 v${APP_VERSION} · 联机协议 v${PROTOCOL_VERSION}`;
+  version.textContent = t("客户端 v{0} · 联机协议 v{1}", APP_VERSION, PROTOCOL_VERSION);
 
   footer.append(status, track, version);
   shell.append(brand, footer);
@@ -64,19 +67,19 @@ function createBootShell(): {
 
       const heading = document.createElement('h2');
       heading.className = 'boot-update-title';
-      heading.textContent = `发现新版本 v${serverVersion}`;
+      heading.textContent = t("发现新版本 v{0}", serverVersion);
 
       const desc = document.createElement('p');
       desc.className = 'boot-update-desc';
-      desc.textContent = `${reason}。为保证联机同步与本地存档版本一致，请立即拉取最新游戏包体。`;
+      desc.textContent = t("{0}。为保证联机同步与本地存档版本一致，请立即拉取最新游戏包体。", reason);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'boot-update-btn';
-      btn.textContent = '立即更新并重载';
+      btn.textContent = t("立即更新并重载");
       btn.addEventListener('click', () => {
         btn.disabled = true;
-        btn.textContent = '正在清理旧缓存并拉取最新版...';
+        btn.textContent = t("正在清理旧缓存并拉取最新版...");
         void clearClientCachesAndReload();
       });
 
@@ -91,24 +94,25 @@ function createBootShell(): {
 }
 
 async function boot(): Promise<void> {
+  syncDocumentLanguage();
   const bootUi = createBootShell();
-  bootUi.setProgress(22, '正在向服务器校验最新包体版本...');
+  bootUi.setProgress(22, t("正在向服务器校验最新包体版本..."));
 
   const report = await verifyClientVersion();
   if (report.check.needsUpdate && report.server) {
     bootUi.showUpdateRequired(
-      report.check.reason ?? '服务端已发布新版本',
+      report.check.reason ? localizeServerText(report.check.reason) : t("服务端已发布新版本"),
       report.server.appVersion,
     );
     return;
   }
 
-  bootUi.setProgress(58, '版本一致，正在加载游戏界面与存档模块...');
+  bootUi.setProgress(58, t("版本一致，正在加载游戏界面与存档模块..."));
   const { mountGameApp } = await import('./bootstrap-app.js');
 
-  bootUi.setProgress(92, '正在初始化海洋世界...');
+  bootUi.setProgress(92, t("正在初始化海洋世界..."));
   mountGameApp(report);
-  bootUi.setProgress(100, '就绪');
+  bootUi.setProgress(100, t("就绪"));
   bootUi.dismiss();
 }
 

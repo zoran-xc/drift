@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { useState, type DragEvent, type MouseEvent } from 'react';
 import {
   GAME_CONFIG,
@@ -115,7 +116,7 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
         onDragStart={(e) => handleDragStart(e, index)}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => handleDrop(e, index)}
-        title={def ? `${def.name} ×${slot?.count ?? 0}` : '空槽位'}
+        title={def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("空槽位")}
       >
         {hotbarKeyLabel && <span className="inv-slot-key">{hotbarKeyLabel}</span>}
         {slot ? (
@@ -147,15 +148,11 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
       >
         <div className="dialog-header">
           <div>
-            <h2 id="inventory-modal-title" className="dialog-title">
-              随身背包
-            </h2>
-            <p className="dialog-subtitle">
-              拖拽或点击两格交换 / 同类堆叠 · 右键点击可拆分一半 · 按{' '}
-              {formatKeyCode(keyBindings.toggleInventory)} 或 ESC 关闭
-            </p>
+            <h2 id="inventory-modal-title" className="dialog-title">{t("随身背包")}</h2>
+            <p className="dialog-subtitle">{t("拖拽或点击两格交换 / 同类堆叠 · 右键点击可拆分一半 · 按")}{' '}
+              {t(formatKeyCode(keyBindings.toggleInventory))} {t("或 ESC 关闭")}</p>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭背包" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t("关闭背包")} onClick={onClose}>
             <CloseIcon size={18} />
           </button>
         </div>
@@ -164,9 +161,9 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
           <div className="inv-grids">
             <div className="inv-section">
               <div className="inv-section-header">
-                <span>背包槽位 (12)</span>
+                <span>{t('背包槽位 ({0})', GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE)}</span>
                 {splitSource !== null && (
-                  <span className="inv-split-tip">已选中拆分源格，请点击一个空格放入一半</span>
+                  <span className="inv-split-tip">{t("已选中拆分源格，请点击一个空格放入一半")}</span>
                 )}
               </div>
               <div className="inv-grid inv-grid--bag">
@@ -176,18 +173,18 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
 
             <div className="inv-section">
               <div className="inv-section-header">
-                <span>底部快捷栏 (1–8)</span>
+                <span>{t('底部快捷栏 (1–{0})', GAME_CONFIG.HOTBAR_SIZE)}</span>
               </div>
               <div className="inv-grid inv-grid--hotbar">
                 {HOTBAR_ACTIONS.map((action, idx) =>
-                  renderSlot(idx, formatKeyCode(keyBindings[action])),
+                  renderSlot(idx, t(formatKeyCode(keyBindings[action]))),
                 )}
               </div>
             </div>
 
             {/* Step 4 地基占位测试物资发放条 */}
             <div className="inv-test-bar">
-              <span className="inv-test-label">测试物资补给</span>
+              <span className="inv-test-label">{t("测试物资补给")}</span>
               <div className="inv-test-btns">
                 {testItems.map((item) => (
                   <button
@@ -198,7 +195,7 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
                   >
                     <ItemBadge itemId={item.id} size={16} />
                     <span>
-                      +{item.maxStack === 1 ? 1 : 5} {item.name}
+                      +{item.maxStack === 1 ? 1 : 5} {t(item.name)}
                     </span>
                   </button>
                 ))}
@@ -215,20 +212,16 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
                     <ItemBadge itemId={inspectedSlot.itemId} size={36} />
                   </div>
                   <div>
-                    <h3 className="inv-inspector-name">{inspectedDef.name}</h3>
-                    <span className="save-tag">{CATEGORY_LABELS[inspectedDef.category]}</span>
+                    <h3 className="inv-inspector-name">{t(inspectedDef.name)}</h3>
+                    <span className="save-tag">{t(CATEGORY_LABELS[inspectedDef.category])}</span>
                   </div>
                 </div>
-                <p className="inv-inspector-desc">{inspectedDef.description}</p>
+                <p className="inv-inspector-desc">{t(inspectedDef.description)}</p>
                 <div className="inv-inspector-stats">
-                  <span>
-                    数量：{inspectedSlot.count} / {inspectedDef.maxStack}
-                  </span>
-                  <span>
-                    位置：
-                    {selectedSlot !== null && selectedSlot < GAME_CONFIG.HOTBAR_SIZE
-                      ? `快捷栏 ${selectedSlot + 1}`
-                      : `背包 #${(selectedSlot ?? 0) - GAME_CONFIG.HOTBAR_SIZE + 1}`}
+                  <span>{t('数量：{0} / {1}', inspectedSlot.count, inspectedDef.maxStack)}</span>
+                  <span>{t('位置：{0}', selectedSlot !== null && selectedSlot < GAME_CONFIG.HOTBAR_SIZE
+                      ? t("快捷栏 {0}", selectedSlot + 1)
+                      : t("背包 #{0}", (selectedSlot ?? 0) - GAME_CONFIG.HOTBAR_SIZE + 1))}
                   </span>
                 </div>
                 <div className="inv-inspector-actions">
@@ -238,8 +231,7 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
                     onClick={() => {
                       if (selectedSlot !== null) sendInventoryDrop(selectedSlot, 1);
                     }}
-                  >
-                    丢弃 1 个 ({formatKeyCode(keyBindings.dropItem)})
+                  >{t("丢弃 1 个 (")}{t(formatKeyCode(keyBindings.dropItem))})
                   </button>
                   <button
                     type="button"
@@ -249,18 +241,14 @@ export function InventoryModal({ onClose }: InventoryModalProps) {
                         sendInventoryDrop(selectedSlot, inspectedSlot.count);
                       }
                     }}
-                  >
-                    丢弃整组
-                  </button>
+                  >{t("丢弃整组")}</button>
                 </div>
               </>
             ) : (
               <div className="inv-inspector-empty">
-                <p>选中任意有物品的槽位查看详情，或从下方补给栏领取占位测试物品。</p>
-                <p>
-                  按 <strong>{formatKeyCode(keyBindings.dropItem)}</strong> 可将手持物品丢到木筏或海面，瞄准掉落物按{' '}
-                  <strong>{formatKeyCode(keyBindings.interact)}</strong> 拾取。
-                </p>
+                <p>{t("选中任意有物品的槽位查看详情，或从下方补给栏领取占位测试物品。")}</p>
+                <p>{t('按 {0} 可将手持物品丢到木筏或海面，瞄准掉落物按 {1} 拾取。',
+                  t(formatKeyCode(keyBindings.dropItem)), t(formatKeyCode(keyBindings.interact)))}</p>
               </div>
             )}
           </aside>

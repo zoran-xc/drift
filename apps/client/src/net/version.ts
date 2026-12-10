@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import {
   APP_VERSION,
   ASSET_VERSION,
@@ -32,7 +33,7 @@ export async function fetchServerVersion(): Promise<ServerVersionInfo> {
     cache: 'no-store',
   });
   if (!response.ok) {
-    throw new Error(`版本校验接口返回 ${response.status}`);
+    throw new Error(t("版本校验接口返回 {0}", response.status));
   }
   return (await response.json()) as ServerVersionInfo;
 }

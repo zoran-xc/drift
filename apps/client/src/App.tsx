@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { canUseLocalDevLogin, clearStoredToken, fetchMe, getStoredToken, loginLocalDev } from './net/api.js';
 import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
@@ -12,6 +13,7 @@ import { TitleMenu } from './ui/TitleMenu.js';
 import { CloseIcon } from './ui/icons.js';
 
 export function App() {
+  useSyncExternalStore(subscribeLanguage, getLanguage);
   const [developerTab, setDeveloperTab] = useState<DeveloperTab>('ocean');
   const [oceanDebug, setOceanDebug] = useState<OceanDebugState>(DEFAULT_OCEAN_DEBUG);
   const inRoom = useAppStore((s) => s.inRoom);
@@ -133,7 +135,7 @@ export function App() {
               <button
                 type="button"
                 className="toast-close"
-                aria-label="关闭错误提示"
+                aria-label={t("关闭错误提示")}
                 onClick={() => setError(null)}
               >
                 <CloseIcon size={14} />
@@ -146,7 +148,7 @@ export function App() {
               <button
                 type="button"
                 className="toast-close"
-                aria-label="关闭通知"
+                aria-label={t("关闭通知")}
                 onClick={() => setNotice(null)}
               >
                 <CloseIcon size={14} />

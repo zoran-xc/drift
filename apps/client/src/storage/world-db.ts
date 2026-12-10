@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { migrateWorldSnapshot, type WorldSnapshot } from '@drift/shared';
 
@@ -79,7 +80,7 @@ export async function importWorldJson(rawText: string): Promise<WorldSnapshot> {
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    throw new Error('无法解析存档 JSON 文件，请确认文件内容格式正确');
+    throw new Error(t("无法解析存档 JSON 文件，请确认文件内容格式正确"));
   }
 
   const migrated = migrateWorldSnapshot(parsed);

@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import {
   BODY_PRESETS,
   SKIN_TONE_SWATCHES,
@@ -114,18 +115,18 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
   }
 
   return (
-    <aside className={`studio-overlay ${tab === 'ocean' ? 'studio-overlay--ocean' : ''}`} aria-label="开发者调试">
+    <aside className={`studio-overlay ${tab === 'ocean' ? 'studio-overlay--ocean' : ''}`} aria-label={t("开发者调试")}>
       <div className="studio-drawer">
         <header className="studio-header">
           <div>
-            <h2 className="studio-title">开发者调试</h2>
-            <p className="studio-subtitle">{tab === 'ocean' ? '海浪、天气与水线' : '拖拽环绕角色，滚轮缩放'}</p>
+            <h2 className="studio-title">{t("开发者调试")}</h2>
+            <p className="studio-subtitle">{tab === 'ocean' ? t("海浪、天气与水线") : t("拖拽环绕角色，滚轮缩放")}</p>
           </div>
           <button
             type="button"
             className="modal-close"
             onClick={onClose}
-            aria-label="返回设置"
+            aria-label={t("返回设置")}
           >
             <CloseIcon size={16} />
           </button>
@@ -137,41 +138,31 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
             type="button"
             className={`studio-chip ${dna.gender === 'male' ? 'is-active' : ''}`}
             onClick={() => switchGender('male')}
-          >
-            男性素体 · 白平角裤
-          </button>
+          >{t("男性素体 · 白平角裤")}</button>
           <button
             type="button"
             className={`studio-chip ${dna.gender === 'female' ? 'is-active' : ''}`}
             onClick={() => switchGender('female')}
-          >
-            女性素体 · 白背心三角裤
-          </button>
+          >{t("女性素体 · 白背心三角裤")}</button>
         </div>}
 
-        <div className="studio-tabs" role="tablist" aria-label="调试分类">
+        <div className="studio-tabs" role="tablist" aria-label={t("调试分类")}>
           <button type="button" role="tab" aria-selected={tab === 'ocean'}
-            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>
-            海况调试
-          </button>
+            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>{t("海况调试")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'actions'}
             className={`studio-tab ${tab === 'actions' ? 'is-active' : ''}`}
             onClick={() => onTabChange('actions')}
-          >
-            动作与阶梯 IK
-          </button>
+          >{t("动作与阶梯 IK")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'body'}
             className={`studio-tab ${tab === 'body' ? 'is-active' : ''}`}
             onClick={() => onTabChange('body')}
-          >
-            肩宽与体态比例
-          </button>
+          >{t("肩宽与体态比例")}</button>
         </div>
 
         <div className="studio-body">
@@ -179,25 +170,23 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
             <>
               <div className="studio-telemetry">
                 <div className="studio-telemetry-row">
-                  <span>当前状态</span>
-                  <strong>{STATE_LABEL_MAP[animDebug.state] ?? animDebug.state}</strong>
+                  <span>{t("当前状态")}</span>
+                  <strong>{t(STATE_LABEL_MAP[animDebug.state] ?? animDebug.state)}</strong>
                 </div>
                 <div className="studio-telemetry-metrics">
-                  <span>
-                    左脚 {animDebug.leftPlanted ? '锁地' : '悬空'}{' '}
+                  <span>{t('左脚 {0}', animDebug.leftPlanted ? t('锁地') : t('悬空'))}{' '}
                     {formatSignedMeters(animDebug.leftFootHeight)}
                   </span>
-                  <span>
-                    右脚 {animDebug.rightPlanted ? '锁地' : '悬空'}{' '}
+                  <span>{t('右脚 {0}', animDebug.rightPlanted ? t('锁地') : t('悬空'))}{' '}
                     {formatSignedMeters(animDebug.rightFootHeight)}
                   </span>
-                  <span>位移 {animDebug.travelZ.toFixed(1)}m</span>
+                  <span>{t("位移")} {animDebug.travelZ.toFixed(1)}m</span>
                 </div>
               </div>
 
               {/* 绝区零式阶梯/斜坡 Foot IK 地面测试台 */}
               <div className="studio-section">
-                <span className="studio-section-title">脚踏地形 IK 测试台（自动屈膝贴面）</span>
+                <span className="studio-section-title">{t("脚踏地形 IK 测试台（自动屈膝贴面）")}</span>
                 <div className="studio-chip-grid studio-chip-grid--3">
                   {TERRAIN_MODES.map((m) => (
                     <button
@@ -206,7 +195,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                       className={`studio-chip ${terrainMode === m.id ? 'is-active' : ''}`}
                       onClick={() => setTerrainMode(m.id)}
                     >
-                      {m.label}
+                      {t(m.label)}
                     </button>
                   ))}
                 </div>
@@ -214,7 +203,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 视角预设 */}
               <div className="studio-section">
-                <span className="studio-section-title">观察视角</span>
+                <span className="studio-section-title">{t("观察视角")}</span>
                 <div className="studio-chip-grid studio-chip-grid--4">
                   {CAMERA_PRESETS.map((preset) => (
                     <button
@@ -223,7 +212,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                       className={`studio-chip ${cameraPreset === preset.id ? 'is-active' : ''}`}
                       onClick={() => setCameraPreset(preset.id)}
                     >
-                      {preset.label}
+                      {t(preset.label)}
                     </button>
                   ))}
                 </div>
@@ -231,7 +220,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 播放速度与逐帧步进 */}
               <div className="studio-section">
-                <span className="studio-section-title">播放与慢放检视</span>
+                <span className="studio-section-title">{t("播放与慢放检视")}</span>
                 <div className="studio-playback-row">
                   <div className="segment-group">
                     {SPEEDS.map((spd) => (
@@ -253,22 +242,20 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                     className={`studio-chip ${previewPaused ? 'is-active' : ''}`}
                     onClick={() => setPreviewPaused(!previewPaused)}
                   >
-                    {previewPaused ? '继续' : '暂停'}
+                    {previewPaused ? t("继续") : t("暂停")}
                   </button>
                   <button
                     type="button"
                     className="studio-chip"
                     onClick={triggerSingleStep}
-                    title="暂停并向前步进 0.05 秒"
-                  >
-                    +帧
-                  </button>
+                    title={t("暂停并向前步进 0.05 秒")}
+                  >{t("+帧")}</button>
                 </div>
               </div>
 
               {/* 全套动作状态切换 */}
               <div className="studio-section">
-                <span className="studio-section-title">动作状态机</span>
+                <span className="studio-section-title">{t("动作状态机")}</span>
                 <div className="studio-action-list">
                   {ACTION_LIST.map((item) => (
                     <button
@@ -280,8 +267,8 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                         setPreviewPaused(false);
                       }}
                     >
-                      <strong>{item.label}</strong>
-                      <small>{item.desc}</small>
+                      <strong>{t(item.label)}</strong>
+                      <small>{t(item.desc)}</small>
                     </button>
                   ))}
                 </div>
@@ -289,7 +276,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 右手挂点道具 */}
               <div className="studio-section">
-                <span className="studio-section-title">右手挂点测试</span>
+                <span className="studio-section-title">{t("右手挂点测试")}</span>
                 <div className="studio-chip-grid studio-chip-grid--4">
                   {HELD_ITEMS.map((item) => (
                     <button
@@ -298,7 +285,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                       className={`studio-chip ${previewHeldItemId === item.id ? 'is-active' : ''}`}
                       onClick={() => setPreviewHeldItemId(item.id)}
                     >
-                      {item.label}
+                      {t(item.label)}
                     </button>
                   ))}
                 </div>
@@ -307,7 +294,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
           ) : (
             <>
               <div className="studio-section">
-                <span className="studio-section-title">体态比例预设</span>
+                <span className="studio-section-title">{t("体态比例预设")}</span>
                 <div className="studio-chip-grid studio-chip-grid--2">
                   {(Object.keys(BODY_PRESETS) as BodyPresetId[]).map((presetId) => {
                     const preset = BODY_PRESETS[presetId];
@@ -329,7 +316,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                           }))
                         }
                       >
-                        {preset.label}
+                        {t(preset.label)}
                       </button>
                     );
                   })}
@@ -337,9 +324,9 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
               </div>
 
               <div className="studio-section">
-                <span className="studio-section-title">肩宽与身高微调</span>
+                <span className="studio-section-title">{t("肩宽与身高微调")}</span>
                 <label className="studio-slider-row">
-                  <span>肩宽比例 ({dna.proportions.shoulderWidth.toFixed(2)}x)</span>
+                  <span>{t("肩宽比例 (")}{dna.proportions.shoulderWidth.toFixed(2)}x)</span>
                   <input
                     type="range"
                     min={0.86}
@@ -355,7 +342,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                   />
                 </label>
                 <label className="studio-slider-row">
-                  <span>整体身高 ({dna.proportions.heightScale.toFixed(2)}x)</span>
+                  <span>{t("整体身高 (")}{dna.proportions.heightScale.toFixed(2)}x)</span>
                   <input
                     type="range"
                     min={0.9}
@@ -371,7 +358,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                   />
                 </label>
                 <label className="studio-slider-row">
-                  <span>头身比参考 ({dna.proportions.headScale.toFixed(2)}x)</span>
+                  <span>{t("头身比参考 (")}{dna.proportions.headScale.toFixed(2)}x)</span>
                   <input
                     type="range"
                     min={0.88}
@@ -389,15 +376,15 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
               </div>
 
               <div className="studio-section">
-                <span className="studio-section-title">基础肤色</span>
+                <span className="studio-section-title">{t("基础肤色")}</span>
                 <div className="studio-swatch-row">
-                  <span>肤色</span>
+                  <span>{t("肤色")}</span>
                   <div className="studio-swatches">
                     {SKIN_TONE_SWATCHES.map((swatch) => (
                       <button
                         key={swatch.hex}
                         type="button"
-                        title={swatch.label}
+                        title={t(swatch.label)}
                         className={`studio-swatch ${dna.face.skinTone === swatch.hex ? 'is-active' : ''}`}
                         style={{ backgroundColor: swatch.hex }}
                         onClick={() =>
@@ -419,9 +406,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                   resetDNA();
                   if (inRoom) sendUpdateAvatarDNA(useAvatarStore.getState().dna);
                 }}
-              >
-                恢复默认素体
-              </button>
+              >{t("恢复默认素体")}</button>
             </>
           )}
         </div>

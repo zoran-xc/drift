@@ -1,3 +1,4 @@
+import { t } from '../../i18n/language.js';
 import { GAME_CONFIG, formatKeyCode, getItemDef, HOTBAR_ACTIONS, type InventorySlot, type KeyBindings } from '@drift/shared';
 import { ItemBadge } from '../ItemBadge.js';
 import { VitalBar } from './VitalBar.js';
@@ -21,7 +22,7 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
       {heldDef && (
         // key 变化即重播淡入淡出动画
         <div key={`${selected}:${held?.itemId}`} className="hud-held">
-          {heldDef.name}
+          {t(heldDef.name)}
         </div>
       )}
 
@@ -31,7 +32,7 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
         <VitalBar kind="hunger" value={vitals.hunger} />
       </div>
 
-      <div className="hud-hotbar" role="toolbar" aria-label="快捷栏">
+      <div className="hud-hotbar" role="toolbar" aria-label={t("快捷栏")}>
         {HOTBAR_ACTIONS.slice(0, GAME_CONFIG.HOTBAR_SIZE).map((action, i) => {
           const slot = inventory[i] ?? null;
           const def = slot ? getItemDef(slot.itemId) : undefined;
@@ -44,9 +45,9 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
               className={`hud-slot${active ? ' is-active' : ''}${slot ? '' : ' is-empty'}`}
               onClick={() => onSelect(i)}
               aria-pressed={active}
-              aria-label={def ? `${def.name} ×${slot?.count ?? 0}` : `快捷栏 ${i + 1}`}
+              aria-label={def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("快捷栏 {0}", i + 1)}
             >
-              <span className="hud-slot-key">{formatKeyCode(keyBindings[action])}</span>
+              <span className="hud-slot-key">{t(formatKeyCode(keyBindings[action]))}</span>
               {slot && <ItemBadge itemId={slot.itemId} size={30} />}
               {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
             </button>

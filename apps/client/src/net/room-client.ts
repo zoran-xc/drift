@@ -1,3 +1,5 @@
+import { localizeServerText } from '../i18n/server-text.js';
+import { t } from '../i18n/language.js';
 import { Client, type Room } from 'colyseus.js';
 import {
   APP_VERSION,
@@ -118,7 +120,7 @@ let beforeUnloadBound = false;
 
 function toErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim().length > 0) {
-    return err.message;
+    return localizeServerText(err.message);
   }
   return fallback;
 }
@@ -142,7 +144,7 @@ function extractPlayersFromState(
     const sessionId =
       typeof raw.sessionId === 'string' && raw.sessionId.length > 0 ? raw.sessionId : key;
     const username =
-      typeof raw.username === 'string' && raw.username.length > 0 ? raw.username : '未知玩家';
+      typeof raw.username === 'string' && raw.username.length > 0 ? raw.username : t("未知玩家");
     const isHost =
       typeof raw.isHost === 'boolean'
         ? raw.isHost
@@ -326,20 +328,20 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     void persistSnapshot(payload.snapshot)
       .then(() => {
         if (payload.reason === 'manual') {
-          useAppStore.getState().setNotice('世界存档已保存到本地 IndexedDB');
+          useAppStore.getState().setNotice(t("世界存档已保存到本地 IndexedDB"));
         }
       })
       .catch((err: unknown) => {
         useAppStore
           .getState()
-          .setError(toErrorMessage(err, '自动保存世界快照失败'));
+          .setError(toErrorMessage(err, t("自动保存世界快照失败")));
       });
   });
 
   room.onError((code, message) => {
     useAppStore
       .getState()
-      .setError(`房间连接出现异常 (${code})${message ? `：${message}` : ''}`);
+      .setError(t("房间连接出现异常 ({0}){1}", code, message ? `：${message}` : ''));
   });
 
   room.onLeave((code) => {
@@ -354,9 +356,9 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
 
     if (!wasIntentional) {
       if (code === 1000) {
-        store.setNotice('已退出房间');
+        store.setNotice(t("已退出房间"));
       } else {
-        store.setError(`与房间的连接已断开（关闭码: ${code}）`);
+        store.setError(t("与房间的连接已断开（关闭码: {0}）", code));
       }
     }
   });
@@ -397,11 +399,11 @@ export async function createHostedRoom(
     const room = await colyseusClient.create<WorldRoomStateLike>(WORLD_ROOM_NAME, options);
     store.enterRoom(true, migratedSnapshot.updatedAt, migratedSnapshot);
     bindRoomEvents(room);
-    store.setNotice(`已启航进入世界「${migratedSnapshot.name}」`);
+    store.setNotice(t("已启航进入世界「{0}」", migratedSnapshot.name));
   } catch (err: unknown) {
     latestHostSnapshot = null;
     store.setConnecting(false);
-    store.setError(toErrorMessage(err, '创建联机房间失败'));
+    store.setError(toErrorMessage(err, t("创建联机房间失败")));
   }
 }
 
@@ -418,7 +420,7 @@ export async function joinRoomByCode(
 
   const normalizedCode = roomCode.trim().toUpperCase();
   if (!normalizedCode) {
-    store.setError('请输入 6 位房间码');
+    store.setError(t("请输入 6 位房间码"));
     return;
   }
 
@@ -436,7 +438,7 @@ export async function joinRoomByCode(
     ) {
       store.setConnecting(false);
       store.setError(
-        `版本不匹配（本地 ${APP_VERSION} / 房间 ${resolved.serverVersion}），请先刷新更新客户端后再加入`,
+        t("版本不匹配（本地 {0} / 房间 {1}），请先刷新更新客户端后再加入", APP_VERSION, resolved.serverVersion),
       );
       return;
     }
@@ -451,10 +453,10 @@ export async function joinRoomByCode(
     const room = await colyseusClient.joinById<WorldRoomStateLike>(resolved.roomId, options);
     store.enterRoom(false, null, null);
     bindRoomEvents(room);
-    store.setNotice(`已登上好友木筏「${resolved.worldName}」`);
+    store.setNotice(t("已登上好友木筏「{0}」", resolved.worldName));
   } catch (err: unknown) {
     store.setConnecting(false);
-    store.setError(toErrorMessage(err, '加入房间失败'));
+    store.setError(toErrorMessage(err, t("加入房间失败")));
   }
 }
 
@@ -464,7 +466,7 @@ export async function joinRoomByCode(
 export function requestManualSave(): void {
   const store = useAppStore.getState();
   if (!activeRoom) {
-    store.setError('当前未连接到任何房间');
+    store.setError(t("当前未连接到任何房间"));
     return;
   }
   activeRoom.send(ClientMessage.REQUEST_SNAPSHOT);

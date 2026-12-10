@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { getItemDef } from '@drift/shared';
 import { getItemPixelDataUrl } from '../assets/pixel-sprites.js';
 
@@ -16,7 +17,7 @@ export function ItemBadge({ itemId, size = 28 }: ItemBadgeProps) {
   return (
     <img
       src={src}
-      alt={def?.name ?? itemId}
+      alt={def ? t(def.name) : itemId}
       width={size}
       height={size}
       draggable={false}

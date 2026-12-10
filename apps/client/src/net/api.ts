@@ -1,3 +1,5 @@
+import { localizeServerText } from '../i18n/server-text.js';
+import { t } from '../i18n/language.js';
 import type {
   ApiErrorResponse,
   AuthMeResponse,
@@ -35,13 +37,13 @@ function extractErrorMessage(payload: unknown, status: number): string {
   if (payload && typeof payload === 'object') {
     const record = payload as Partial<ApiErrorResponse> & { message?: unknown };
     if (typeof record.error === 'string' && record.error.trim().length > 0) {
-      return record.error;
+      return localizeServerText(record.error);
     }
     if (typeof record.message === 'string' && record.message.trim().length > 0) {
-      return record.message;
+      return localizeServerText(record.message);
     }
   }
-  return `请求失败 (${status})`;
+  return t("请求失败 ({0})", status);
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -49,8 +51,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, init);
   } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : '网络异常';
-    throw new Error(`无法连接服务器：${detail}`);
+    const detail = err instanceof Error ? err.message : t("网络异常");
+    throw new Error(t("无法连接服务器：{0}", detail));
   }
 
   const rawText = await response.text();
@@ -68,7 +70,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (parsed === null) {
-    throw new Error('服务器返回了无效的响应数据');
+    throw new Error(t("服务器返回了无效的响应数据"));
   }
 
   return parsed as T;
@@ -119,7 +121,7 @@ export async function fetchMe(token: string): Promise<AuthMeResponse> {
 export async function resolveRoomCode(roomCode: string): Promise<RoomResolveResponse> {
   const normalized = roomCode.trim().toUpperCase();
   if (!normalized) {
-    throw new Error('请输入房间码');
+    throw new Error(t("请输入房间码"));
   }
   return requestJson<RoomResolveResponse>(
     `/api/rooms/${encodeURIComponent(normalized)}`,

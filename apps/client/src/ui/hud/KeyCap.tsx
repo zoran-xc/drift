@@ -1,3 +1,4 @@
+import { t } from '../../i18n/language.js';
 import { formatKeyCode } from '@drift/shared';
 
 /**
@@ -8,7 +9,7 @@ export function KeyCap({ code, size = 'md' }: { code: string; size?: 'sm' | 'md'
   if (code === 'Mouse0' || code === 'Mouse2' || code === 'Mouse1') {
     return <MouseCap button={code} size={size} />;
   }
-  const label = formatKeyCode(code);
+  const label = t(formatKeyCode(code));
   return (
     <kbd className={`keycap keycap--${size}${label.length > 2 ? ' is-wide' : ''}`}>
       <span>{label}</span>
@@ -19,7 +20,7 @@ export function KeyCap({ code, size = 'md' }: { code: string; size?: 'sm' | 'md'
 function MouseCap({ button, size }: { button: string; size: 'sm' | 'md' }) {
   const h = size === 'sm' ? 18 : 22;
   return (
-    <kbd className={`keycap-mouse keycap--${size}`} aria-label={formatKeyCode(button)}>
+    <kbd className={`keycap-mouse keycap--${size}`} aria-label={t(formatKeyCode(button))}>
       <svg width={h * 0.72} height={h} viewBox="0 0 16 22" aria-hidden="true">
         <rect x="1" y="1" width="14" height="20" rx="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
         <line x1="8" y1="1.5" x2="8" y2="9" stroke="currentColor" strokeWidth="1.2" />

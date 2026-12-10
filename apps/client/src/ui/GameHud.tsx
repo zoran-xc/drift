@@ -1,3 +1,4 @@
+import { t } from '../i18n/language.js';
 import { getItemDef } from '@drift/shared';
 import { sendSelectHotbar } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
@@ -52,8 +53,8 @@ export function GameHud() {
       {playing && focusedDrop && dropDef && (
         <div className="hud-prompt" role="status">
           <KeyCap code={keyBindings.interact} />
-          <span className="hud-prompt-verb">拾取</span>
-          <span className="hud-prompt-name">{dropDef.name}</span>
+          <span className="hud-prompt-verb">{t("拾取")}</span>
+          <span className="hud-prompt-name">{t(dropDef.name)}</span>
           {focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
         </div>
       )}
@@ -61,7 +62,7 @@ export function GameHud() {
       {playing && !chatOpen && !pointerLocked && (
         <div className="hud-resume-hint">
           <KeyCap code="Mouse0" />
-          <span>点击画面继续</span>
+          <span>{t("点击画面继续")}</span>
         </div>
       )}
 

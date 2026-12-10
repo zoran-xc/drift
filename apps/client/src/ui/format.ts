@@ -1,8 +1,9 @@
+import { getLanguage, t } from '../i18n/language.js';
 export function formatDateTime(timestamp: number | null): string {
   if (timestamp === null || !Number.isFinite(timestamp)) {
-    return '尚未保存';
+    return t("尚未保存");
   }
-  return new Date(timestamp).toLocaleString('zh-CN', {
+  return new Date(timestamp).toLocaleString(getLanguage(), {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -13,7 +14,7 @@ export function formatDateTime(timestamp: number | null): string {
 }
 
 export function formatShortTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString('zh-CN', {
+  return new Date(timestamp).toLocaleTimeString(getLanguage(), {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',

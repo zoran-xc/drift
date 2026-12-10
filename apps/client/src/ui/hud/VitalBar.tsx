@@ -1,5 +1,7 @@
 import { useId } from 'react';
 
+import { t } from '../../i18n/language.js';
+
 export type VitalKind = 'health' | 'thirst' | 'hunger';
 
 const W = 150;
@@ -30,7 +32,7 @@ export function VitalBar({ kind, value }: { kind: VitalKind; value: number }) {
     <div
       className={`vital vital--${kind}${low ? ' is-low' : ''}`}
       role="meter"
-      aria-label={LABELS[kind]}
+      aria-label={t(LABELS[kind])}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(v * 100)}

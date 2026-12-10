@@ -1,3 +1,5 @@
+import { localizeServerText } from '../../i18n/server-text.js';
+import { t } from '../../i18n/language.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ChatBroadcastPayload } from '@drift/shared';
 import { sendChatMessage } from '../../net/room-client.js';
@@ -51,8 +53,8 @@ export function ChatFeed({ messages, open, onClose }: ChatFeedProps) {
           const fading = !open && age > LINE_TTL_MS - 1500;
           return (
             <li key={m.id} className={`hud-chat-line${fading ? ' is-fading' : ''}${m.userId === 'system' ? ' is-system' : ''}`}>
-              {m.userId !== 'system' && <b>{m.username}</b>}
-              <span>{m.text}</span>
+              {m.userId !== 'system' && <b>{m.userId === 'drift-local-developer' ? t('本地海员') : m.username}</b>}
+              <span>{m.userId === 'system' ? localizeServerText(m.text) : m.text}</span>
             </li>
           );
         })}
@@ -63,7 +65,7 @@ export function ChatFeed({ messages, open, onClose }: ChatFeedProps) {
             ref={inputRef}
             value={input}
             maxLength={200}
-            placeholder="说点什么…"
+            placeholder={t("说点什么…")}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
