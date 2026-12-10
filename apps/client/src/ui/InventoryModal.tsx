@@ -154,7 +154,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
                 {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
               </div>
               <h3 className="dx-label inventory-hand-label">{t('快捷栏')}</h3>
-              <div className="inventory-grid" aria-label={t('快捷栏')}>
+              <div className="inventory-grid inventory-grid--hotbar" aria-label={t('快捷栏')}>
                 {HOTBAR_ACTIONS.map((action, i) => cell({ slot: i }, t(formatKeyCode(keys[action]))))}
               </div>
             </section>
