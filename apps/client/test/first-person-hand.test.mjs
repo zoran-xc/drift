@@ -85,12 +85,18 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   const queuedSupport = shape();
   settledItem(null);
   assert.notDeepEqual(shape(), queuedSupport);
+  const openGrip = shape();
+  hand.playAction('pickup');
+  for (let i = 0; i < 26; i++) hand.update(1 / 60, 0, false, false, false);
+  assert.notDeepEqual(shape(), openGrip, 'empty pickup blends the authored finger pinch');
+  for (let i = 0; i < 30; i++) hand.update(1 / 60, 0, false, false, false);
+  assert.deepEqual(shape(), openGrip);
   const before = shape();
   function render(view) {
     camera.fov = view;
     camera.updateProjectionMatrix();
     hand.syncProjection();
-    hand.update(0.05, 0, false, false, false);
+    hand.update(0, 0, false, false, false);
     camera.updateMatrixWorld(true);
     const ndc = wrist.getWorldPosition(new Vector3()).project(camera);
     assert.ok(ndc.x > 0.35 && ndc.x < 0.90);

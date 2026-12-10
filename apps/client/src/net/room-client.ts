@@ -707,6 +707,7 @@ export function sendPickupDrop(dropId: string): void {
   if (!activeRoom) return;
   const payload: PickupDropPayload = { dropId };
   activeRoom.send(ClientMessage.PICKUP_DROP, payload);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('drift:hand-pickup'));
 }
 
 export function sendDebugGiveItem(itemId: string, count: number): void {
@@ -778,7 +779,9 @@ export async function reopenRecoveredWorld(identity: RoomResumeIdentity): Promis
 }
 
 export function sendRaftBuild(target: RaftBuildTarget): void {
-  activeRoom?.send(ClientMessage.BUILD_RAFT_PART, target);
+  if (!activeRoom) return;
+  activeRoom.send(ClientMessage.BUILD_RAFT_PART, target);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('drift:hand-interact'));
 }
 
 export function sendBindCompass(raftId: string): void {

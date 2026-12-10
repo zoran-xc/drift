@@ -88,6 +88,7 @@ export function useHudHotkeys(): void {
           if (!event.repeat) sendBindCompass(target);
           return;
         }
+        if (event.repeat) return;
         if (s.focusedDrop) {
           event.preventDefault();
           sendPickupDrop(s.focusedDrop.id);

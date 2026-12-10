@@ -354,6 +354,17 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     [],
   );
 
+  useEffect(() => {
+    const pickup = () => managerRef.current?.playLocalHandAction('pickup');
+    const interact = () => managerRef.current?.playLocalHandAction('interact');
+    window.addEventListener('drift:hand-pickup', pickup);
+    window.addEventListener('drift:hand-interact', interact);
+    return () => {
+      window.removeEventListener('drift:hand-pickup', pickup);
+      window.removeEventListener('drift:hand-interact', interact);
+    };
+  }, []);
+
   // 同步当前快捷栏手持物品到第一人称（仅显示物品本身）
   useEffect(() => {
     managerRef.current?.setLocalHeldItem(heldItemId, compassTarget);
