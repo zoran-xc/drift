@@ -271,14 +271,14 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
 
   const maleMesh = new THREE.SkinnedMesh(maleGeom, bodyMaterials);
   maleMesh.name = 'male-skinned-body';
-  maleMesh.castShadow = !firstPerson;
+  maleMesh.castShadow = true;
   maleMesh.receiveShadow = true;
   maleMesh.frustumCulled = false;
   root.add(maleMesh);
 
   const femaleMesh = new THREE.SkinnedMesh(femaleGeom, bodyMaterials);
   femaleMesh.name = 'female-skinned-body';
-  femaleMesh.castShadow = !firstPerson;
+  femaleMesh.castShadow = true;
   femaleMesh.receiveShadow = true;
   femaleMesh.frustumCulled = false;
   root.add(femaleMesh);
