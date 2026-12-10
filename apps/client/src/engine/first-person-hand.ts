@@ -100,7 +100,7 @@ export class FirstPersonHand {
     }
 
     if (itemId) {
-      const visual = createHeldItemVisual(itemId, false);
+      const visual = createHeldItemVisual(itemId, false, true);
       this.activeVisual = visual;
       this.compassNeedle = visual.group.getObjectByName(COMPASS_NEEDLE_NAME);
       this.setCompassHeading(this.compassHeading);

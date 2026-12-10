@@ -184,3 +184,29 @@ test('floating salvage variants and parcel labels keep their stable true geometr
   parcel.dispose();
   assert.equal(textureDisposed, false, 'caller owns reusable icon texture');
 });
+
+test('approved broad leaf is hand-sized and pins at the existing stem grip', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { createHeldPlantFiberModel } = await vite.ssrLoadModule('/src/engine/held-plant-fiber-model.ts');
+  const { gripAnchorForItem } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const model = createHeldPlantFiberModel(false, true);
+  const worldModel = createHeldPlantFiberModel(true);
+  t.after(model.dispose);
+  t.after(worldModel.dispose);
+  const meshes = model.group.children.filter((part) => part.isMesh);
+  assert.equal(meshes.length, 3, 'leaf sheet plus two merged sets of colored veins');
+  assert.ok(meshes.every(mesh => mesh.geometry.index && !mesh.castShadow));
+  const grip = model.group.getObjectByName('held-leaf-grip').position;
+  assert.deepEqual(grip.toArray(), gripAnchorForItem('palm_leaf'));
+  assert.deepEqual(grip.toArray(), worldModel.group.getObjectByName('held-leaf-grip').position.toArray());
+  assert.notDeepEqual(meshes[0].geometry.attributes.position.array, worldModel.group.children[0].geometry.attributes.position.array);
+  const points = meshes[0].geometry.getAttribute('position');
+  const point = new THREE.Vector3();
+  let reach = 0;
+  for (let i = 0; i < points.count; i++) reach = Math.max(reach, point.fromBufferAttribute(points, i).distanceTo(grip));
+  assert.ok(reach > .36 && reach < .42, 'leaf stays hand-sized after centering its face');
+});

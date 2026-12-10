@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RAFT_LANTERN_ITEM, SHIP_COMPASS_ITEM } from '@drift/shared';
 import { createCompassModel } from './compass-model.js';
 import { createLanternVisual } from './lantern-model.js';
-import { createPlantFiberModel } from './flotsam-models.js';
+import { createHeldPlantFiberModel } from './held-plant-fiber-model.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
@@ -168,7 +168,7 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
 /**
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
-export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
+export function createHeldItemVisual(itemId: string, castShadow = true, firstPerson = false): HeldItemVisual {
   if (itemId === SHIP_COMPASS_ITEM) return createCompassModel(castShadow);
   if (itemId === RAFT_LANTERN_ITEM) {
     const model = createLanternVisual(false, castShadow);
@@ -191,13 +191,7 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
     return m;
   };
 
-  if (itemId === 'palm_leaf') {
-    const leaf = createPlantFiberModel();
-    leaf.group.scale.set(.385 / .75, .8, .385 / .75);
-    leaf.group.traverse(part => { part.castShadow = castShadow; });
-    group.add(leaf.group);
-    return { group, dispose: leaf.dispose };
-  }
+  if (itemId === 'palm_leaf') return createHeldPlantFiberModel(castShadow, firstPerson);
   if (itemId === 'crate_block') {
     const mat = makeMat({ map: pack.crate, roughness: 0.86, metalness: 0.04 });
     const mesh = trackMesh(res, new THREE.BoxGeometry(0.24, 0.24, 0.24), mat, castShadow);

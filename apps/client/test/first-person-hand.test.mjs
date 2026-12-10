@@ -21,6 +21,8 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   // The Node test exercises pivots, not texture painting; native Chrome covers real canvas/WebGL.
   const previousDocument = globalThis.document;
   globalThis.document = { createElement: () => ({ getContext: () => ({
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {}, quadraticCurveTo() {},
     fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }),
     beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
   }) }) };

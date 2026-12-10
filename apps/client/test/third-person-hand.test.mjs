@@ -27,6 +27,8 @@ test('full-body avatar uses two independent authored hands mounted on the forear
     }
   };
   globalThis.document = { createElement: () => ({ getContext: () => ({
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {}, quadraticCurveTo() {},
     fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }),
     beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
   }) }) };
