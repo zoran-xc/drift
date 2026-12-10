@@ -7,6 +7,10 @@ import type {
   RoomResolveResponse,
 } from '@drift/shared';
 
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 const AUTH_TOKEN_KEY = 'drift_auth_token';
 
 const rawApiUrl =
@@ -66,7 +70,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(extractErrorMessage(parsed, response.status));
+    throw new HttpError(extractErrorMessage(parsed, response.status), response.status);
   }
 
   if (parsed === null) {

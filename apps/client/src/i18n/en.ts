@@ -1,4 +1,8 @@
 export const english: Readonly<Record<string, string>> = {
+  "有可用更新": "An update is available",
+  "更新已就绪，返回主菜单后安装。": "Update ready. Install it from the main menu.",
+  "更新不会删除本地存档。": "Updates do not delete your saves.",
+  "立即更新": "Update Now",
   "在线玩家 ({0})": "Online Players ({0})",
   "多人游戏": "Multiplayer",
   "保存游戏": "Save Game",

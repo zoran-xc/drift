@@ -12,7 +12,7 @@ import {
   type KeyAction,
   type KeyBindingGroup,
 } from '@drift/shared';
-import { clearClientCachesAndReload, verifyClientVersion } from '../net/version.js';
+import { reloadClientForUpdate, verifyClientVersion } from '../net/version.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import { RefreshIcon } from './icons.js';
@@ -46,6 +46,8 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
   const resetKeyBindings = useSettingsStore((s) => s.resetKeyBindings);
   const resetAllSettings = useSettingsStore((s) => s.resetAllSettings);
 
+  const inRoom = useAppStore((s) => s.inRoom);
+  const connecting = useAppStore((s) => s.connecting);
   const versionReport = useAppStore((s) => s.versionReport);
   const setVersionReport = useAppStore((s) => s.setVersionReport);
   const setNotice = useAppStore((s) => s.setNotice);
@@ -108,7 +110,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
       const report = await verifyClientVersion();
       setVersionReport(report);
       if (report.check.needsUpdate && report.server) {
-        setNotice(t("发现新版本 v{0}，请点击「立即更新」拉取最新包体", report.server.appVersion));
+        setNotice(t("有可用更新"));
       } else if (report.offline) {
         setNotice(t("暂时无法连接版本服务器，稍后可重试"));
       } else {
@@ -516,7 +518,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 </div>
               </div>
 
-              <p className="version-hint">{t("发版升级时，客户端必须与服务端版本一致才可联机。重新加载本地存档时会自动执行结构迁移；清理包体缓存不会删除你在浏览器 IndexedDB 中保存的世界存档。")}</p>
+              <p className="version-hint">{t(inRoom && versionReport?.check.needsUpdate ? "更新已就绪，返回主菜单后安装。" : "更新不会删除本地存档。")}</p>
 
               <div className="version-actions">
                 <button
@@ -528,11 +530,12 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                   <RefreshIcon size={15} />
                   {checkingVersion ? t("检查中...") : t("检查服务器新版本")}
                 </button>
-                <button
-                  type="button"
-                  className="game-btn game-btn--ghost"
-                  onClick={() => void clearClientCachesAndReload()}
-                >{t("清理包体缓存并重新加载")}</button>
+                {versionReport?.check.needsUpdate && (
+                  <button type="button" className="game-btn game-btn--ghost" disabled={inRoom || connecting}
+                    onClick={() => { const state = useAppStore.getState(); if (!state.inRoom && !state.connecting) reloadClientForUpdate(); }}>
+                    {t("立即更新")}
+                  </button>
+                )}
               </div>
             </div>
           )}

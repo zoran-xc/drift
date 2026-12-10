@@ -1,6 +1,6 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { canUseLocalDevLogin, clearStoredToken, fetchMe, getStoredToken, loginLocalDev } from './net/api.js';
+import { canUseLocalDevLogin, clearStoredToken, fetchMe, HttpError, getStoredToken, loginLocalDev } from './net/api.js';
 import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
 import { ActionStudioDrawer, type DeveloperTab } from './ui/ActionStudioDrawer.js';
@@ -50,8 +50,8 @@ export function App() {
             const { user } = await fetchMe(savedToken);
             if (!cancelled) setAuth(savedToken, user);
             return;
-          } catch {
-            if (cancelled) return;
+          } catch (error) {
+            if (cancelled || !(error instanceof HttpError) || error.status !== 401) return;
             clearStoredToken();
           }
         }
@@ -70,8 +70,11 @@ export function App() {
       if (!cancelled) setWorlds(localWorlds);
     }).catch(() => {});
     void bootstrapSession();
+    const retrySession = () => { if (!useAppStore.getState().user) void bootstrapSession(); };
+    window.addEventListener('online', retrySession);
     return () => {
       cancelled = true;
+      window.removeEventListener('online', retrySession);
     };
   }, [setAuth, setAuthLoading, setWorlds]);
 

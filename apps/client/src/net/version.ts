@@ -1,3 +1,4 @@
+import { showLoadingScreen } from '../ui/loading-screen.js';
 import { t } from '../i18n/language.js';
 import {
   APP_VERSION,
@@ -31,6 +32,7 @@ export async function fetchServerVersion(): Promise<ServerVersionInfo> {
   const response = await fetch(`${API_BASE}/api/version?t=${Date.now()}`, {
     method: 'GET',
     cache: 'no-store',
+    signal: AbortSignal.timeout(3500),
   });
   if (!response.ok) {
     throw new Error(t("版本校验接口返回 {0}", response.status));
@@ -41,7 +43,10 @@ export async function fetchServerVersion(): Promise<ServerVersionInfo> {
 export async function verifyClientVersion(): Promise<BootVersionReport> {
   try {
     const server = await fetchServerVersion();
-    const check = checkVersionCompatibility(APP_VERSION, PROTOCOL_VERSION, server);
+    const compatibility = checkVersionCompatibility(APP_VERSION, PROTOCOL_VERSION, server);
+    const check = compatibility.compatible && server.assetVersion !== ASSET_VERSION
+      ? { compatible: true, needsUpdate: true }
+      : compatibility;
     return {
       clientAppVersion: APP_VERSION,
       clientProtocolVersion: PROTOCOL_VERSION,
@@ -64,23 +69,11 @@ export async function verifyClientVersion(): Promise<BootVersionReport> {
   }
 }
 
-/**
- * 清理浏览器 Cache Storage 与旧资源缓存，强制拉取最新前端包体
- */
-export async function clearClientCachesAndReload(): Promise<void> {
-  try {
-    if ('caches' in window) {
-      const names = await window.caches.keys();
-      await Promise.all(names.map((name) => window.caches.delete(name)));
-    }
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((reg) => reg.unregister()));
-    }
-  } catch {
-    // 忽略清理异常，继续强制刷新
-  }
+/** Load a fresh document without deleting saves, caches, or other apps' service workers. */
+export function reloadClientForUpdate(screen = showLoadingScreen(t('正在更新…'))): void {
+  screen.phase(t('正在更新…'));
   const url = new URL(window.location.href);
   url.searchParams.set('_v', String(Date.now()));
-  window.location.replace(url.toString());
+  // Give the existing page a frame to present the transition before navigation.
+  window.setTimeout(() => window.location.replace(url.toString()), 180);
 }

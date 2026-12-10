@@ -158,6 +158,9 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
           state.activeModal === 'none' &&
           !state.chatOpen,
       );
+      window.requestAnimationFrame(() => {
+        if (!disposed) window.dispatchEvent(new Event('drift:scene-ready'));
+      });
     });
 
     return () => {
