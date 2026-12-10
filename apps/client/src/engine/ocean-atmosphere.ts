@@ -54,6 +54,7 @@ export class OceanAtmosphere {
   public keyIntensity = 1.9;
   public fillIntensity = 0.4;
   public hemiIntensity = 1.15;
+  public airFogDensity = 0.0048;
   public fogDensity = 0.0048;
   public reflectionStrength = 1;
   public hour = MENU_HOUR;
@@ -123,8 +124,8 @@ export class OceanAtmosphere {
       wrapCloud(sx + sz - clock * .0072),
       wrapCloud(sz - sx + clock * .0036),
     );
-    const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
-    const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);
+    // Rain strength follows the evolving weather, not a synchronous oscillation across all drops.
+    const autoRain = smoothStep(.14, .84, (storm * .86 + cover * .14) * .88);
     const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
       ? autoRain
       : THREE.MathUtils.clamp(p.precipitation, 0, 1);
@@ -159,6 +160,7 @@ export class OceanAtmosphere {
     this.shadowRadius = 0.9 + overcast * 2.6;
     this.shadowStrength = horizonFade * (0.15 + this.daylight * 0.85)
       * smoothStep(0.02, 0.27, cover) * (1 - smoothStep(0.68, 0.99, cover)) * 0.48;
-    this.fogDensity = 0.0043 + 0.001 * (1 - this.daylight) + .060 * this.seaFog;
+    this.airFogDensity = 0.0043 + 0.001 * (1 - this.daylight);
+    this.fogDensity = this.airFogDensity + .060 * this.seaFog;
   }
 }

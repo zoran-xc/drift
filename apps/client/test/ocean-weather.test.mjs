@@ -36,6 +36,19 @@ test('rain and sea fog can be previewed independently and vary independently in 
   }
   assert.equal(states.size, 4);
 
+  const heldStorm = new OceanAtmosphere();
+  heldStorm.preview = { sea: 'rough', sky: 'overcast', hour: 15, playing: true };
+  const intensities = [];
+  for (let i = 0; i <= 100; i++) {
+    heldStorm.update(1, i, false);
+    intensities.push(heldStorm.precipitation);
+  }
+  assert.ok(intensities[0] > .5);
+  assert.ok(Math.max(...intensities) - Math.min(...intensities) < 1e-9);
+  heldStorm.preview.precipitation = .38;
+  heldStorm.update(2, 101, false);
+  assert.ok(Math.abs(heldStorm.precipitation - .38) < .01);
+
   const { RainImpacts } = await vite.ssrLoadModule('/src/engine/rain-impacts.ts');
   const impacts = new RainImpacts();
   t.after(() => impacts.dispose());
@@ -61,6 +74,42 @@ test('rain and sea fog can be previewed independently and vary independently in 
   impacts.update(.05, air, camera, 'low', () => 1.25, false);
   assert.ok(!impacts.mesh.visible);
   assert.ok([...falling, ...splashes].every((i) => drops.getW(i) >= .47));
+
+  const primary = new RainImpacts(), twin = new RainImpacts();
+  t.after(() => { primary.dispose(); twin.dispose(); });
+  const primaryDrops = primary.mesh.geometry.getAttribute('aDrop');
+  const cameraFixed = new PerspectiveCamera();
+  cameraFixed.position.copy(camera.position);
+  cameraFixed.lookAt(7, 0, 0);
+  const twinDrops = twin.mesh.geometry.getAttribute('aDrop');
+  const arrivals = [], intervals = [];
+  let peak = 0;
+  for (let frame = 0; frame < 600; frame++) {
+    const before = Array.from({ length: primaryDrops.count }, (_, i) => primaryDrops.getW(i));
+    for (const emitter of [primary, twin]) {
+      emitter.update(1 / 60, air, cameraFixed, 'high', () => 1.25, true);
+    }
+    let active = 0, arriving = 0;
+    for (let slot = 0; slot < primaryDrops.count; slot++) {
+      const age = primaryDrops.getW(slot);
+      assert.equal(age, twinDrops.getW(slot));
+      if (age >= .5) continue;
+      active++;
+      if (before[slot] >= .49) {
+        arriving++;
+        arrivals.push([frame, primaryDrops.getX(slot), primaryDrops.getZ(slot), age]);
+      } else if (before[slot] < .48) {
+        assert.ok(age > before[slot], 'a living drop must never be replaced early');
+      }
+    }
+    if (arriving) intervals.push(arriving);
+    peak = Math.max(peak, active);
+  }
+  assert.ok(peak > 60 && peak <= 96);
+  assert.ok(new Set(intervals).size >= 4, 'arrival rate varies from frame to frame');
+  assert.ok(arrivals.length > 800 && arrivals.length < 1300);
+  assert.ok(new Set(arrivals.slice(0, 100).map((a) => a[3])).size > 90);
+
 });
 
 test('clouds have the same first-frame layout in the save preview and room at the same world time', async (t) => {

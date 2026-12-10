@@ -929,7 +929,7 @@ export class DriftSceneManager {
       this.scene.fog.density = sky.fogDensity;
     }
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.skyBgColor);
-    this.oceanRenderer.setFog(this.skyFogColor, sky.fogDensity);
+    this.oceanRenderer.setFog(this.skyFogColor, sky.airFogDensity, sky.seaFog);
     this.skyDome.setAtmosphere({
       ...sky.sky,
       sunDirection: sky.sunDirection,
@@ -938,6 +938,9 @@ export class DriftSceneManager {
       horizonColor: sky.horizonColor,
       fogColor: sky.fogColor,
       seaFog: sky.seaFog,
+      lightDirection: sky.lightDirection,
+      lightColor: sky.sunColor,
+      lightStrength: sky.reflectionStrength,
       cloudDrift: sky.cloudDrift,
       highCloudDrift: sky.highCloudDrift,
     });

@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
-import { RainImpacts } from './rain-impacts.js';
+import { RainImpacts, rainRandom } from './rain-impacts.js';
 
 const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
 const RAIN_WIDTH = 27;
 const RAIN_HEIGHT = 19;
+// Each speed is n / 32; 4096 falls advance an exact multiple of the 128 recycled seeds.
+const RAIN_CLOCK_WRAP = 4096;
 const CLOUD_SCALE = 0.064;
 const CLOUD_PERIOD = 64;
 
 const rainVertex = /* glsl */ `
-  attribute vec4 aRain;
+  attribute vec3 aRain;
   uniform vec2 uCenter;
   uniform vec2 uTravel;
   uniform vec2 uLean;
@@ -18,24 +20,34 @@ const rainVertex = /* glsl */ `
   uniform float uWidth;
   uniform float uHeight;
   uniform float uSea;
-  uniform float uRain, uFogDensity;
+  uniform float uDensity, uQuality, uRain, uFogDensity;
   varying float vFade;
   void main() {
-    vec2 group = fract(aRain.xy + uTravel - uCenter / uWidth);
+    float clock = aRain.x + uFall * (25.0 + floor(aRain.y * 15.0)) / 32.0;
+    float cycle = mod(floor(clock), 128.0);
+    // Each drop is reborn at a new x/z only after becoming invisible at the bottom of its fall.
+    vec3 p = fract(vec3(aRain.yz, aRain.x) * vec3(.1031, .1030, .0973)
+      + cycle * vec3(.125, .3515625, .2890625));
+    p += dot(p, p.yzx + 33.33);
+    vec3 spawn = fract((p.xxy + p.yzz) * p.zyx);
+    vec2 group = fract(spawn.xy + uTravel - uCenter / uWidth);
     vec2 horizontal = uCenter + (group - 0.5) * uWidth;
-    float fall = fract(aRain.z - uFall * (0.90 + 0.10 * floor(aRain.x * 3.0)));
+    float fall = 1.0 - fract(clock);
+    float endpoint = float(gl_VertexID & 1);
     float dropY = max(uSea - 0.3, cameraPosition.y - 4.0) + fall * uHeight;
     vec3 head = vec3(horizontal.x, dropY, horizontal.y);
-    float lengthY = mix(0.19, 0.73, uRain) * (0.8 + 0.4 * aRain.y);
-    vec3 tail = head + vec3(-uLean.x * lengthY, lengthY, -uLean.y * lengthY);
-    vec4 mv = viewMatrix * vec4(mix(head, tail, aRain.w), 1.0);
+    float lengthY = mix(.14, .64, uRain) * mix(.48, 1.48, spawn.z);
+    vec2 lean = uLean * mix(.81, 1.18, spawn.z);
+    vec3 tail = head + vec3(-lean.x * lengthY, lengthY, -lean.y * lengthY);
+    vec4 mv = viewMatrix * vec4(mix(head, tail, endpoint), 1.0);
     float distanceToEye = length(head - cameraPosition);
     float edge = 1.0 - smoothstep(0.36, 0.49, max(abs(group.x - 0.5), abs(group.y - 0.5)));
     float fog = uFogDensity * max(0., -mv.z);
-    vFade = exp(-fog * fog) * smoothstep(0.55, 2.2, distanceToEye)
+    float activation = 1.0 - smoothstep(uDensity - .17, uDensity, aRain.z * uQuality);
+    vFade = mix(.38, 1.0, spawn.z) * activation * exp(-fog * fog) * smoothstep(0.55, 2.2, distanceToEye)
       * (1.0 - smoothstep(8.0, 16.0, distanceToEye))
       * smoothstep(0.0, 0.075, fall) * (1.0 - smoothstep(0.92, 1.0, fall))
-      * smoothstep(0.04, 1.5, -mv.z) * edge * mix(0.96, 0.16, aRain.w);
+      * smoothstep(0.04, 1.5, -mv.z) * edge * mix(0.96, 0.16, endpoint);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -95,16 +107,15 @@ export class WeatherEffects {
 
   public constructor() {
     const count = RAIN_LIMIT.high;
-    const seeds = new Float32Array(count * 8);
+    const seeds = new Float32Array(count * 6);
+    const random = rainRandom(0x571a203);
     for (let drop = 0; drop < count; drop++) {
-      const x = ((drop + 1) * 0.754877666) % 1;
-      const z = ((drop + 1) * 0.569840296) % 1;
-      const fall = ((drop + 1) * 0.43828901) % 1;
-      seeds.set([x, z, fall, 0, x, z, fall, 1], drop * 8);
+      const phase = random(), speed = random(), rank = drop / count;
+      seeds.set([phase, speed, rank, phase, speed, rank], drop * 6);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 6), 3));
-    geometry.setAttribute('aRain', new THREE.BufferAttribute(seeds, 4));
+    geometry.setAttribute('aRain', new THREE.BufferAttribute(seeds, 3));
     geometry.setDrawRange(0, 0);
     const material = new THREE.ShaderMaterial({
       uniforms: {
@@ -115,6 +126,8 @@ export class WeatherEffects {
         uWidth: { value: RAIN_WIDTH },
         uHeight: { value: RAIN_HEIGHT },
         uSea: { value: GAME_CONFIG.SEA_LEVEL },
+        uDensity: { value: 0 },
+        uQuality: { value: 1 },
         uRain: { value: 0 },
         uFogDensity: { value: 0 },
         uColor: { value: this.rainColor.clone() },
@@ -145,21 +158,23 @@ export class WeatherEffects {
     if (this.rain.visible) {
       const u = this.rain.material.uniforms;
       const fallSpeed = THREE.MathUtils.lerp(6.5, 15.5, rain);
-      const gust = (1.18 + 1.45 * rain) * (0.93 + 0.07 * Math.sin(atmosphere.weatherTime * 0.78));
+      const windScale = 1.18 + 1.45 * rain;
       // Keep offsets bounded on the CPU; epoch-scale floats jitter in a vertex shader.
       const travel = u.uTravel!.value as THREE.Vector2;
-      travel.x = (travel.x + atmosphere.cloudWind.x * gust * dt / RAIN_WIDTH) % 1;
-      travel.y = (travel.y + atmosphere.cloudWind.y * gust * dt / RAIN_WIDTH) % 1;
+      travel.x = (travel.x + atmosphere.cloudWind.x * windScale * dt / RAIN_WIDTH) % 1;
+      travel.y = (travel.y + atmosphere.cloudWind.y * windScale * dt / RAIN_WIDTH) % 1;
       (u.uCenter!.value as THREE.Vector2).set(camera.position.x, camera.position.z);
-      (u.uLean!.value as THREE.Vector2).copy(atmosphere.cloudWind).multiplyScalar(gust / fallSpeed);
+      (u.uLean!.value as THREE.Vector2).copy(atmosphere.cloudWind).multiplyScalar(windScale / fallSpeed);
       (u.uColor!.value as THREE.Color).copy(this.rainNightColor).lerp(this.rainColor, atmosphere.daylight);
-      // 0.9/1.1 fall speeds repeat seamlessly over ten normalized periods.
-      this.fall = (this.fall + fallSpeed * dt / RAIN_HEIGHT) % 10;
+      this.fall = (this.fall + fallSpeed * dt / RAIN_HEIGHT) % RAIN_CLOCK_WRAP;
       u.uFall!.value = this.fall;
       u.uRain!.value = rain;
       u.uFogDensity!.value = atmosphere.fogDensity;
       u.uOpacity!.value = 0.20 + 0.45 * rain;
-      this.rain.geometry.setDrawRange(0, Math.round(RAIN_LIMIT[quality] * Math.sqrt(rain)) * 2);
+      const count = RAIN_LIMIT[quality] * Math.sqrt(rain);
+      u.uDensity!.value = Math.sqrt(rain);
+      u.uQuality!.value = RAIN_LIMIT.high / RAIN_LIMIT[quality];
+      this.rain.geometry.setDrawRange(0, Math.ceil(count) * 2);
     }
 
     const shadow = this.cloudUniforms;

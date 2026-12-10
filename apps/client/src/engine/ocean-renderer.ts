@@ -108,6 +108,7 @@ export class OceanRenderer {
       uSkyReflectionColor: { value: new THREE.Color(0xa4d8e7) },
       uFogColor: { value: options.fogColor.clone() },
       uFogDensity: { value: options.fogDensity },
+      uSeaFog: { value: 0 },
       uShallowColor: { value: new THREE.Color(0x257f89) },
       uDeepColor: { value: new THREE.Color(0x082c40) },
     };
@@ -169,9 +170,10 @@ export class OceanRenderer {
     this.uniforms.uSunDirection.value.copy(direction).normalize();
   }
 
-  public setFog(color: THREE.Color, density: number): void {
+  public setFog(color: THREE.Color, density: number, seaFog = 0): void {
     this.uniforms.uFogColor.value.copy(color);
     this.uniforms.uFogDensity.value = density;
+    this.uniforms.uSeaFog.value = seaFog;
   }
 
   public dispose(): void {

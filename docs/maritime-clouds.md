@@ -38,3 +38,10 @@
 设置 → 开发者调试 → 海况，在原有云层滑杆上依次看 **晴空、晴间积云、多层云、风暴阴天**。低层能看到薄云盖与从低处长高的对流云，独立的中层云片会加厚为灰幕，高空能看到丝缕和薄幕之间的变化。高层和中层漂移不同，不会像一张贴图随整片天空一起移动。环境仍由世界种子和时钟驱动；房间中的实况降水沿用已有天气计算，开发者调试可以分别覆盖雨和海雾。
 
 这是对常见云景的**合成近似**，不是十套可独立选择的天气：这一版没有给卷积云单做鱼鳞形，没有做砧顶、雷暴云砧下的局地雷电或云街专项，也未按海图每个区域求真实云高。先保证从水面看得出云层、边缘、云底和天气变化，再为出现频率高的特殊形态加独立轮廓。
+
+## Photon 与 Bliss：借鉴原则，不复制着色器
+
+- [Photon 天气源码](https://github.com/sixthsurge/photon/blob/main/shaders/include/weather/core.glsl)用独立、慢变的湿度、温度、风驱动同一片天；[积云 / 卷云等实现](https://github.com/sixthsurge/photon/tree/main/shaders/include/sky/clouds)把每层的高度轮廓和覆盖分开。[解析大气雾](https://github.com/sixthsurge/photon/blob/main/shaders/include/fog/overworld/analytic.glsl)让透射和散射随着路径、光照方向变化。
+- [Bliss 的云](https://github.com/X0nk/Bliss-Shader/blob/Stable/shaders/lib/volumetricClouds.glsl)和[地表雾](https://github.com/X0nk/Bliss-Shader/blob/Stable/shaders/lib/overworld_fog.glsl)分别计算，但沿用相同的天气参数、光方向。风暴与晴空的差别不是只用一张云贴图变色。
+- Drift 自写的轻量实现：用实际路径长度和海雾随高度下降的密度计算透射，天空和两种水面共用同一公式、同一太阳 / 月亮方向与光色。朝光源方向会亮一些，雾沿海面视线变厚，仰视不会把整片天染成同一色。标准画质对近处云体只额外做一次朝光采样；不新增渲染通道或贴图。前景普通模型仍沿用原本的指数距离雾；没移植 Minecraft 阴影图、逐样本遮挡、体素灯或时间累积。
+- 不把源码或贴图作为 MIT 资产搬入：[Photon 当前授权](https://github.com/sixthsurge/photon/blob/main/LICENSE)是定制协议，部分分发受限制；[Bliss 稳定版仓库授权](https://github.com/X0nk/Bliss-Shader/blob/Stable/LICENSE.md)保留权利。保留设计出处，Drift 自己实现这几条数学与表现规则。

@@ -3,13 +3,23 @@ import type { GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
 
 const LIMIT: Record<GraphicsQuality, number> = { low: 28, medium: 60, high: 96 };
-const APPROACH = 0.13;
 const LIFETIME = 0.5;
 const RADIUS = 13;
-const STRIDE = 4;
+const STRIDE = 5;
+
+/** A fixed sequence per emitter; no frame-global RNG or repeating spatial lattice. */
+export function rainRandom(seed: number): () => number {
+  return () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  };
+}
 
 const vertex = /* glsl */ `
   attribute vec4 aDrop;
+  attribute float aVariation;
   attribute float aPart;
   uniform vec2 uWind;
   uniform float uRain, uChop, uFogDensity;
@@ -24,7 +34,7 @@ const vertex = /* glsl */ `
       gl_Position = vec4(2., 2., 2., 1.);
       return;
     }
-    float seed = fract(sin(float(gl_InstanceID) * 78.233 + 4.) * 43758.5453);
+    float seed = aVariation;
     vec3 p = aDrop.xyz;
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     float size = mix(.75, 1.24, seed) * mix(.85, 1.16, uRain);
@@ -32,18 +42,18 @@ const vertex = /* glsl */ `
     if (aPart < .5) {
       // The last segment of the falling drop terminates at the sampled water position.
       float remaining = max(0., -age);
-      float speed = mix(6., 12., uRain);
-      float streak = mix(.12, .44, uRain);
+      float speed = mix(6.5, 15.5, uRain) * mix(.79, 1.24, seed);
+      float streak = mix(.09, .39, uRain) * mix(.50, 1.5, seed);
       p.xz -= uWind * (remaining + position.y * streak / speed);
       p.y += remaining * speed + position.y * streak;
-      p += right * position.x * .012;
-      envelope = smoothstep(0., .3, 1. + age / .13);
+      p += right * position.x * mix(.007, .014, seed);
+      envelope = smoothstep(0., .045, age + mix(.095, .205, seed)) * mix(.52, 1., seed);
     } else if (aPart < 1.5) {
       // Calm water holds a narrow ripple; rough faces break it into short arcs.
       float radius = mix(.029, .235, clamp(age * 2.2, 0., 1.)) * size;
       p.xz += position.xy * radius;
       p.y += .014;
-      envelope = (1. - smoothstep(0., mix(.43, .19, uChop), age)) * (1. - .63 * uChop);
+      envelope = (1. - smoothstep(0., mix(.43, .19, uChop) * mix(.62, 1.10, seed), age)) * (1. - .63 * uChop);
     } else {
       float a = seed * 6.283 + aPart * 2.4;
       vec2 spray = vec2(cos(a), sin(a));
@@ -89,13 +99,16 @@ const fragment = /* glsl */ `
 export class RainImpacts {
   public readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly pool = new Float32Array(LIMIT.high * STRIDE);
-  private readonly positions = new THREE.InstancedBufferAttribute(this.pool, STRIDE).setUsage(THREE.DynamicDrawUsage);
+  private readonly buffer = new THREE.InstancedInterleavedBuffer(this.pool, STRIDE).setUsage(THREE.DynamicDrawUsage);
+  private readonly free = new Uint8Array(LIMIT.high);
+  private readonly random = rainRandom(0x18a41e3);
   private readonly forward = new THREE.Vector3();
   private readonly dayColor = new THREE.Color(0xe3f7ff);
   private readonly nightColor = new THREE.Color(0x7595b8);
-  private next = 0;
   private credit = 0;
-  private serial = 0;
+  private nextIn = 1;
+  private lastX = Infinity;
+  private lastZ = Infinity;
 
   public constructor() {
     const positions: number[] = [];
@@ -109,7 +122,8 @@ export class RainImpacts {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('aPart', new THREE.Float32BufferAttribute(parts, 1));
-    geometry.setAttribute('aDrop', this.positions);
+    geometry.setAttribute('aDrop', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0));
+    geometry.setAttribute('aVariation', new THREE.InterleavedBufferAttribute(this.buffer, 1, 4));
     this.reset();
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       uniforms: {
@@ -149,33 +163,60 @@ export class RainImpacts {
     u.uRain!.value = rain;
     u.uChop!.value = THREE.MathUtils.smoothstep(sky.sea.chop, .12, .95);
     u.uFogDensity!.value = sky.fogDensity;
-    this.credit += dt * count * 1.5 * Math.sqrt(rain);
-    camera.getWorldDirection(this.forward);
-    const heading = Math.atan2(this.forward.z, this.forward.x);
-    while (this.credit >= 1) {
-      this.credit--;
-      const n = ++this.serial;
-      const angle = heading + ((((n * .618033989) % 1) - .5) * 2.6);
-      // More samples in the foreground on all quality tiers; do not spend the pool behind the camera.
-      const r = 1.25 + RADIUS * Math.pow((n * .754877666) % 1, 1.2);
-      const i = (this.next++ % count) * STRIDE;
-      this.pool[i] = camera.position.x + Math.cos(angle) * r;
-      this.pool[i + 2] = camera.position.z + Math.sin(angle) * r;
-      this.pool[i + 3] = -APPROACH;
+    const origin = camera.position;
+    let free = 0;
+    for (let slot = 0; slot < count; slot++) {
+      const i = slot * STRIDE;
+      const age = this.pool[i + 3]! + dt;
+      if (age >= LIFETIME) {
+        this.pool[i + 3] = LIFETIME;
+        this.free[free++] = slot;
+      } else {
+        this.pool[i + 3] = age;
+        this.pool[i + 1] = water(this.pool[i]!, this.pool[i + 2]!);
+      }
     }
-    for (let i = 0; i < count * STRIDE; i += STRIDE) {
-      const age = this.pool[i + 3]!;
-      if (age >= LIFETIME) continue;
-      this.pool[i + 3] = age + dt;
-      this.pool[i + 1] = water(this.pool[i]!, this.pool[i + 2]!);
+    // Quality changes cannot resurrect old drops from hidden slots.
+    for (let i = count * STRIDE + 3; i < this.pool.length; i += STRIDE) this.pool[i] = LIFETIME;
+
+    const rate = count * 1.34 * Math.sqrt(rain);
+    this.credit += dt * rate;
+    if (this.credit >= this.nextIn && free > 0) {
+      camera.getWorldDirection(this.forward);
+      const heading = Math.atan2(this.forward.z, this.forward.x);
+      do {
+        this.credit -= this.nextIn;
+        this.nextIn = .14 - .86 * Math.log(1 - this.random());
+        const angle = heading + (this.random() - .5) * 2.6;
+        const r = 1.25 + RADIUS * Math.pow(this.random(), 1.2);
+        let x = origin.x + Math.cos(angle) * r;
+        let z = origin.z + Math.sin(angle) * r;
+        // Some closely spaced drops land in the same patch; the rest keep independent positions.
+        const dx = this.lastX - origin.x, dz = this.lastZ - origin.z;
+        if (this.credit < 1.7 && this.random() < .29 && dx * dx + dz * dz < 121) {
+          x = this.lastX + (this.random() - .5) * 2.4;
+          z = this.lastZ + (this.random() - .5) * 2.4;
+        }
+        this.lastX = x;
+        this.lastZ = z;
+        const seed = this.random();
+        const i = this.free[--free]! * STRIDE;
+        this.pool[i] = x;
+        this.pool[i + 1] = water(x, z);
+        this.pool[i + 2] = z;
+        this.pool[i + 3] = -(.095 + (.205 - .095) * seed) + Math.min(dt, this.credit / rate);
+        this.pool[i + 4] = seed;
+      } while (this.credit >= this.nextIn && free > 0);
     }
-    this.positions.needsUpdate = true;
+    if (free === 0) this.credit = Math.min(this.credit, this.nextIn);
+    this.buffer.needsUpdate = true;
   }
 
   private reset(): void {
     for (let i = 3; i < this.pool.length; i += STRIDE) this.pool[i] = LIFETIME;
     this.credit = 0;
-    this.next = 0;
+    this.nextIn = 1;
+    this.lastX = this.lastZ = Infinity;
   }
 
   public dispose(): void {

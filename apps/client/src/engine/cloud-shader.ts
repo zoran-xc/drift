@@ -99,6 +99,12 @@ export const CLOUD_GLSL = /* glsl */ `
       }
       #if DRIFT_CLOUD_QUALITY == 1
         const int STEPS = 5;
+        // One ray-level light probe on the default tier; no extra probe per march step.
+        float shadow = 0.;
+        if (nearWeight > .48) {
+          vec3 towardLight = vec3(enter + delta * .43 + key.xz * .085, .39 + abs(key.y) * .12);
+          shadow = cloudVolumeMass(towardLight, .54, threshold, tower) * smoothstep(.48, .81, nearWeight);
+        }
       #else
         const int STEPS = 10;
         float probeWeight = smoothstep(.45, .87, nearWeight);
@@ -117,7 +123,9 @@ export const CLOUD_GLSL = /* glsl */ `
         float density = cloudVolumeMass(samplePos, h, threshold, tower);
         if (density < .002) continue;
         float light = .72 - .34 * density;
-        #if DRIFT_CLOUD_QUALITY == 2
+        #if DRIFT_CLOUD_QUALITY == 1
+          light *= 1. - shadow * (.32 - .17 * h);
+        #else
           if (probeWeight > .001) {
             float shadow = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
             light = mix(light, exp(-(shadow * 1.4 + density * .54)), probeWeight);
