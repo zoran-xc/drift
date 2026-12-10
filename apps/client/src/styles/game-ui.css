@@ -972,19 +972,6 @@
   flex-wrap: wrap;
 }
 
-/* ---------- 水下色偏（HUD 其余样式见 hud.css） ---------- */
-.underwater-tint {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at 50% 45%,
-    rgba(16, 102, 138, 0.22) 0%,
-    rgba(8, 56, 84, 0.54) 100%
-  );
-}
-
-
 /* ---------- 随身背包面板 (Minecraft 凹槽风) ---------- */
 .inv-layout {
   display: grid;

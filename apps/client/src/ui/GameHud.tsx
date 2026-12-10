@@ -27,7 +27,6 @@ export function GameHud() {
   const inventory = useAppStore((s) => s.inventory);
   const selectedHotbar = useAppStore((s) => s.selectedHotbar);
   const focusedDrop = useAppStore((s) => s.focusedDrop);
-  const underwater = useAppStore((s) => s.telemetry.underwater);
   const setSelectedHotbar = useAppStore((s) => s.setSelectedHotbar);
   const setChatOpen = useAppStore((s) => s.setChatOpen);
   const setInventoryOpen = useAppStore((s) => s.setInventoryOpen);
@@ -45,7 +44,6 @@ export function GameHud() {
 
   return (
     <div className={`hud${playing ? '' : ' is-dimmed'}`}>
-      {underwater && <div className="underwater-tint" aria-hidden="true" />}
       <div className="hud-vignette" aria-hidden="true" />
 
       {playing && <div className={`hud-reticle${dropDef ? ' is-focus' : ''}`} aria-hidden="true" />}

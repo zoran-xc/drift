@@ -1,3 +1,5 @@
+import { UNDERWATER_SURFACE } from './underwater-surface.js';
+
 // These broad bands retain the same phase and base height as shared/world/ocean.ts.
 // Gerstner-style lateral compression, wind waves and whitewater remain render-only.
 export const OCEAN_VERTEX_SHADER = /* glsl */ `
@@ -71,6 +73,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   varying float vCompression, vCrest, vFront, vBody;
 
   uniform sampler2D uSurfaceNoise;
+  ${UNDERWATER_SURFACE}
 
   void main() {
     vec3 eye=cameraPosition-vWorldPos;
@@ -141,15 +144,15 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     color=mix(color,foamColor,foam);
 
     if (!gl_FrontFacing) {
-      float up=clamp(dot(N,-V),0.,1.);
-      color=mix(uDeepColor*.19,uShallowColor*.61,up*.74+relief*.15)
-        *mix(.25,1.,daylight);
-      color=mix(color,foamColor*.38,foam*.38);
+      // Calmer low-quality waves use the continuous ripple slope to soften mesh-facet edges.
+      vec3 waterNormal=normalize(mix(vec3(0.,1.,0.),geom,.60+.28*wind)+vec3(ripple.x,0.,ripple.y)*detail);
+      vec3 reflectedWater=glass*(.36+.42*relief+.13*riff);
+      color=undersideColor(-V,waterNormal,L,uFogColor,uSunColor,reflectedWater,daylight,foam);
     }
 
     float fogArg=uFogDensity*dist;
     float atmos=1.0-exp(-fogArg*fogArg);
-    color=mix(color,uFogColor,max(atmos,smoothstep(151.,205.,dist)));
+    if (gl_FrontFacing) color=mix(color,uFogColor,max(atmos,smoothstep(151.,205.,dist)));
     gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

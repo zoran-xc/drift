@@ -5,6 +5,7 @@ import {
   GAME_CONFIG,
   getRaftSpawnPoint,
   getRoomTimeMs,
+  getWaveHeight,
   RUNNING_ROOM_CLOCK,
   type AvatarDNA,
   type ConstructData,
@@ -41,6 +42,7 @@ import { RAFT_DECK_TOP_Y, RaftRenderer } from './raft-renderer.js';
 import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js';
 import { SkyDome } from './sky-dome.js';
 import { OceanContactEffects } from './ocean-contact-effects.js';
+import { UnderwaterPass } from './underwater-pass.js';
 import { WeatherEffects } from './weather-effects.js';
 import { createFftWater } from './spectral-water/index.js';
 
@@ -84,8 +86,6 @@ const PIXEL_RATIO_CAP: Record<GraphicsQuality, number> = {
 const SKY_FOG_COLOR_HEX = 0xbfe7f5;
 const SKY_FOG_DENSITY = 0.0048;
 const SKY_BG_COLOR_HEX = 0x9bd7f0;
-const UNDERWATER_FOG_COLOR_HEX = 0x0a4966;
-const UNDERWATER_FOG_DENSITY = 0.052;
 
 function clampFov(fov: number): number {
   return Math.max(45, Math.min(110, fov));
@@ -110,6 +110,7 @@ export class DriftSceneManager {
   private readonly weatherEffects = new WeatherEffects();
   private readonly skipInRefraction: readonly THREE.Object3D[];
   private underwater = false;
+  private underwaterPass: UnderwaterPass | null = null;
   private splashCloseup = false;
   private advancedQuality: GraphicsQuality = 'low';
   private contactDrops: readonly WorldDropData[] = [];
@@ -124,7 +125,6 @@ export class DriftSceneManager {
 
   private readonly skyFogColor = new THREE.Color(SKY_FOG_COLOR_HEX);
   private readonly skyBgColor = new THREE.Color(SKY_BG_COLOR_HEX);
-  private readonly underwaterFogColor = new THREE.Color(UNDERWATER_FOG_COLOR_HEX);
   private readonly studioFocusWorld = new THREE.Vector3();
 
   private readonly starterConstruct: ConstructData;
@@ -540,7 +540,7 @@ export class DriftSceneManager {
     if (this.mode === 'menu' || this.mode === 'studio') {
       this.controller.setInputEnabled(false);
       this.controller.exitPointerLock();
-      this.setUnderwaterFog(false);
+      this.underwater = false;
       if (this.mode === 'menu') {
         this.hasInitialLocalPose = false;
         this.raftRenderer.setConstruct(this.starterConstruct);
@@ -573,22 +573,6 @@ export class DriftSceneManager {
     }
     this.controller.setInputEnabled(this.desiredInputEnabled);
     this.remotePlayers.sync(this.roomPlayersData, this.localUserId, construct);
-  }
-
-  private setUnderwaterFog(underwater: boolean): void {
-    this.underwater = underwater;
-    const fog = this.scene.fog;
-    if (fog instanceof THREE.FogExp2) {
-      fog.color.copy(underwater ? this.underwaterFogColor : this.skyFogColor);
-      fog.density = underwater ? UNDERWATER_FOG_DENSITY : this.atmosphere.fogDensity;
-    }
-    if (this.scene.background instanceof THREE.Color) {
-      this.scene.background.copy(underwater ? this.underwaterFogColor : this.skyBgColor);
-    }
-    this.oceanRenderer.setFog(
-      underwater ? this.underwaterFogColor : this.skyFogColor,
-      underwater ? UNDERWATER_FOG_DENSITY : this.atmosphere.fogDensity,
-    );
   }
 
   private handleResize(): void {
@@ -640,7 +624,14 @@ export class DriftSceneManager {
           // Opaque capture already rendered the same scene's shadow map.
           shadow.autoUpdate = false;
         }
-        this.renderer.render(this.scene, this.camera);
+        const eye = this.camera.position;
+        const depth = this.underwater ? getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale) - eye.y : 0;
+        if (depth > .05) {
+          this.underwaterPass ??= new UnderwaterPass(this.renderer);
+          this.underwaterPass.render(this.scene, this.camera, depth, sky.daylight, sky.lightDirection);
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
       } finally {
         shadow.autoUpdate = previousAutoUpdate;
       }
@@ -655,6 +646,12 @@ export class DriftSceneManager {
     sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs);
     this.skyFogColor.copy(sky.horizonColor);
     this.skyBgColor.copy(sky.horizonColor);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(this.skyFogColor);
+      this.scene.fog.density = sky.fogDensity;
+    }
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.skyBgColor);
+    this.oceanRenderer.setFog(this.skyFogColor, sky.fogDensity);
     this.skyDome.setAtmosphere({
       ...sky.sky,
       sunDirection: sky.sunDirection,
@@ -740,7 +737,7 @@ export class DriftSceneManager {
         cfg.orbitDistance,
         dtSec,
       );
-      this.setUnderwaterFog(false);
+      this.underwater = false;
 
       if (this.onAnimDebugCb && nowMs - this.lastAnimDebugEmitMs >= 65) {
         this.lastAnimDebugEmitMs = nowMs;
@@ -771,7 +768,7 @@ export class DriftSceneManager {
       } else {
         this.cameraRig.updateMenu(this.camera, dtSec, this.elapsedSec);
       }
-      this.setUnderwaterFog(false);
+      this.underwater = false;
       this.syncFocusedDrop(
         this.dropsRenderer.update(
           this.elapsedSec,
@@ -794,7 +791,7 @@ export class DriftSceneManager {
         this.camera.position.copy(this.frozenCameraPosition);
         this.camera.quaternion.copy(this.frozenCameraRotation);
       }
-      this.setUnderwaterFog(!closeup && this.controller.getHudState().underwater);
+      this.underwater = !closeup && this.controller.getHudState().underwater;
       return;
     }
 
@@ -849,7 +846,7 @@ export class DriftSceneManager {
       this.firstPersonBody.group.visible = false;
       this.aimAtWaterline();
     }
-    this.setUnderwaterFog(!waterlineView && underwater);
+    this.underwater = !waterlineView && underwater;
     if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
       this.lastHudEmitMs = nowMs;
       this.onHudUpdateCb({ ...hud, underwater });
@@ -907,6 +904,7 @@ export class DriftSceneManager {
     this.raftRenderer.dispose();
     this.flotsamAmbience.dispose();
 
+    this.underwaterPass?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

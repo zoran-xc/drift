@@ -1,3 +1,5 @@
+import { UNDERWATER_SURFACE } from '../underwater-surface.js';
+
 // Drift surface using the spectral height, slope, and accumulated folding textures.
 // Matches the shared long waves under the raft; spectral detail takes over offshore.
 const RAFT_WATER = /* glsl */ `
@@ -92,6 +94,7 @@ uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
 ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample, vImpactSlope;
+${UNDERWATER_SURFACE}
 
 void main() {
   vec3 view = cameraPosition - vWorld;
@@ -147,12 +150,12 @@ void main() {
   vec3 pale = mix(vec3(0.18, 0.37, 0.43), vec3(0.86, 0.91, 0.88), sky);
   color = mix(color, pale * (0.64 + 0.36 * nl), foam);
   if (!gl_FrontFacing) {
-    color = mix(body * 0.55, jade * sky, clamp(dot(N, -V), 0.0, 1.0) * 0.6) + pale * foam * 0.08;
+    vec3 reflectedWater = body * (.20 + .36 * crestLight + .21 * textureMask * fine);
+    float focusing = 1. + .22 * clamp(fold, -.6, .9) * fine;
+    color = undersideColor(-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }
   float a = uFogDensity * depth;
-  vec3 farColor = gl_FrontFacing ? uHorizon : mix(vec3(.008,.035,.068), vec3(.016,.15,.21), uDaylight);
-  if (!gl_FrontFacing) a = max(a, .055 * depth);
-  color = mix(color, farColor, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
+  if (gl_FrontFacing) color = mix(color, uHorizon, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
