@@ -18,6 +18,7 @@ export * from './world/room-clock.js';
 export * from './world/buoyancy.js';
 export * from './world/construct-buoyancy.js';
 export * from './world/flotsam.js';
+export * from './world/flotsam-spawn.js';
 export * from './world/world-drop.js';
 export * from './world/raft-collision.js';
 export * from './world/player-physics.js';

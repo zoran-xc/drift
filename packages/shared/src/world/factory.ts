@@ -3,6 +3,7 @@ import { isParcelResource, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
 import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
+import { FLOTSAM_SPAWN_CONFIG } from './flotsam-spawn.js';
 import { FLOTSAM_SEEDS, isFlotsamKind, type FlotsamSaveData } from './flotsam.js';
 
 export const WORLD_SCHEMA_VERSION = 1 as const;
@@ -48,7 +49,7 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
 }
 
 function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
-  if (!Array.isArray(raw) || raw.length !== FLOTSAM_SEEDS.length && raw.length !== 6) return undefined;
+  if (!Array.isArray(raw) || ![6, FLOTSAM_SEEDS.length, FLOTSAM_SPAWN_CONFIG.roomCap].includes(raw.length)) return undefined;
   const bodies: FlotsamSaveData[] = [];
   for (const body of raw) {
     if (!body || typeof body !== 'object') return undefined;

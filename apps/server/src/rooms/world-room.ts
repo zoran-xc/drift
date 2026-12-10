@@ -6,6 +6,7 @@ import {
   ClientMessage,
   DEFAULT_AVATAR_DNA,
   FLOTSAM_SEEDS,
+  FLOTSAM_SPAWN_CONFIG,
   getFlotsamPhysicalShape,
   getFlotsamVisualIndex,
   GAME_CONFIG,
@@ -41,7 +42,7 @@ import {
   type WorldSnapshot,
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
-import { mergeTouchingLeaves, placeUpstreamFlotsam, recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
+import { mergeTouchingLeaves, refreshNaturalFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
 import { mergeTouchingParcels, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
@@ -194,19 +195,17 @@ export class WorldRoom extends Room<WorldRoomState> {
 
   private startSurfaceDrift(): void {
     const construct = this.snapshot.constructs[0];
-    const origin = construct?.origin ?? { x: 0, z: 0 };
     const seed = this.state.worldSeed;
-    for (const [index, slot] of FLOTSAM_SEEDS.entries()) {
+    for (let index = 0; index < FLOTSAM_SPAWN_CONFIG.roomCap; index++) {
       const body = new FlotsamRoomState();
-      body.kind = slot.kind;
+      body.kind = FLOTSAM_SEEDS[index % FLOTSAM_SEEDS.length]!.kind;
       const saved = this.snapshot.flotsam?.[index];
       if (saved) Object.assign(body, saved);
-      else if (!placeUpstreamFlotsam(body, index, origin, seed, construct)) {
-        body.x = origin.x + slot.x;
-        body.z = origin.z + slot.z;
-      }
+      else body.active = false;
       this.state.flotsam.push(body);
     }
+    const otherHulls = this.snapshot.constructs.slice(1).filter(item => item.kind === 'ship');
+    let nextSpawnAt = getRoomTimeMs(this.worldClock, Date.now()) + FLOTSAM_SPAWN_CONFIG.spawnIntervalMs;
 
     const canFloatAt = (x: number, z: number) => getTerrainHeight(seed, x, z) < GAME_CONFIG.SEA_LEVEL;
     let supportCheckSec = 0;
@@ -229,23 +228,10 @@ export class WorldRoom extends Room<WorldRoomState> {
       }
       const now = getRoomTimeMs(this.worldClock, Date.now());
       this.state.flotsam.forEach((body, index) => {
-        const seedKind = FLOTSAM_SEEDS[index]!.kind;
-        if (!body.active) {
-          if (body.respawnAt <= now && placeUpstreamFlotsam(body, index, origin, seed, construct)) {
-            body.kind = seedKind;
-            body.generation++;
-            body.active = true;
-            body.respawnAt = 0;
-          }
-          return;
-        }
+        if (!body.active) return;
         const { radius, waterBody: { massKg, volumeM3 } } = getFlotsamPhysicalShape(body.kind, getFlotsamVisualIndex(index, body.generation));
         stepFloatingBody(body, radius, swimmers, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
-          floatingResponse(volumeM3, massKg), canFloatAt);
-        if (recycleFlotsam(body, index, origin, seed, swimmers, construct)) {
-          body.kind = seedKind;
-          body.generation++;
-        }
+          floatingResponse(volumeM3, massKg), canFloatAt, otherHulls);
       });
       mergeTouchingLeaves(this.state.flotsam, now);
       const dropConstruct = this.snapshot.constructs[0];
@@ -263,6 +249,11 @@ export class WorldRoom extends Room<WorldRoomState> {
         }
       });
       mergeTouchingParcels(this.state.drops.values(), id => this.state.drops.delete(id));
+      const spawnAllowed = now >= nextSpawnAt;
+      const manualFloating = spawnAllowed ? [...this.state.drops.values()].filter(body => body.phase === 'floating') : [];
+      if (spawnAllowed) nextSpawnAt = now + FLOTSAM_SPAWN_CONFIG.spawnIntervalMs;
+      refreshNaturalFlotsam(this.state.flotsam, { ships: this.snapshot.constructs, observers: swimmers },
+        now, seed, manualFloating, spawnAllowed);
     }, this.patchRate);
   }
 
@@ -412,6 +403,9 @@ export class WorldRoom extends Room<WorldRoomState> {
     const raft = this.snapshot.constructs[0];
     const before = { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture };
     if (!applyValidatedMovement(playerState, payload, dtSec, raft)) return;
+    playerState.fov = payload.fov;
+    playerState.aspect = payload.aspect;
+    playerState.eyeHeight = payload.eyeHeight;
     if (raft && now - (this.lastRaftImpact.get(sender.userId) ?? 0) >= 300) {
       const impact = detectRaftImpact(raft, before, playerState, payload, Math.max(.05, Math.min(.15, dtSec)));
       if (impact) {

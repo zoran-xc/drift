@@ -64,6 +64,10 @@ export interface PlayerMovePayload {
   seq: number;
   /** Velocity rejected by the local swept hull collider; server verifies contact independently. */
   raftContact?: Vec3;
+  /** Camera geometry for spawn visibility only; never used as player position. */
+  fov?: number;
+  aspect?: number;
+  eyeHeight?: number;
 }
 
 export interface SelectHotbarPayload {

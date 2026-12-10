@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStarterShipConstruct, sampleOceanCurrent, isPositionOverRaft } from '@drift/shared';
-import { placeUpstreamFlotsam, recycleFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
+import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, getFlotsamCellKey,
+  getShipFlagAnchor, getShipFlagLocal, sampleOceanCurrent, isPositionOverRaft, type FlotsamObserver } from '@drift/shared';
+import { parsePlayerMovePayload } from '../src/systems/movement-system.js';
+import { refreshNaturalFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
 
 test('surface current moves debris, near-surface swimmers shove it aside, and the hull deflects it', () => {
   const current = { x: 0.42, z: 0.16 };
@@ -31,22 +33,103 @@ test('surface current moves debris, near-surface swimmers shove it aside, and th
 
 });
 
-test('natural flotsam enters up-current, outside the raft; swimmers can pursue escaped debris', () => {
-  const raft = createStarterShipConstruct();
-  const origin = raft.origin;
-  const seed = 42;
-  const current = sampleOceanCurrent(seed, origin.x, origin.z);
-  for (let index = 0; index < 6; index++) {
-    const body = { x: 50, z: 56, vx: 0, vz: 0 };
-    assert.ok(placeUpstreamFlotsam(body, index, origin, seed, raft));
-    assert.ok(body.x * current.x + body.z * current.z < 0);
-    assert.ok(Math.hypot(body.x, body.z) < 22);
-    assert.ok(!isPositionOverRaft(raft, body.x, body.z, 0.42));
+
+const observed = (x = 0, z = 0, y = 0, yaw = 0, pitch = 0): FlotsamObserver => ({ x, z, y, yaw, pitch });
+const makeSlot = (x = 0, z = 0, active = false) => ({
+  x, z, vx: 0, vz: 0, active, generation: active ? 7 : 0, kind: 'plank' as const, respawnAt: 0,
+});
+
+test('spawn union rejects proximity to any hull or player and factors eye height and aim', () => {
+  const ship = createStarterShipConstruct();
+  assert.deepEqual(getShipFlagLocal(ship), { x: .32, y: .11, z: .32 });
+  ship.yaw = Math.PI / 2;
+  ship.origin = { x: 10, y: 0, z: 20 };
+  assert.deepEqual(getShipFlagAnchor(ship), { x: 10.32, y: .11, z: 19.68 });
+  ship.blocks['30,0,0'] = ship.blocks['0,0,0']!;
+  const host = observed();
+  const guest = observed(330, 0);
+  const rules = createFlotsamSpawnRules({ ships: [ship], observers: [host, guest] });
+  assert.equal(rules.zone({ x: 11, z: -25 }), 'near', 'safety hugs the real hull edge, not the flag');
+  assert.equal(rules.zone({ x: 335, z: 0 }), 'near', 'any observer vetoes');
+  assert.equal(rules.zone({ x: 330, z: -38 }), 'visible', 'front visible range suppresses sudden spawns');
+  assert.equal(rules.zone({ x: 330, z: 38 }), 'candidate', 'guest gains spawn zone without the raft');
+  assert.equal(rules.zone({ x: 180, z: 95 }), 'outside');
+  const high = observed(330, 0, 50, 0, -Math.PI / 2);
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [high] }).zone({ x: 330, z: -33 }), 'candidate');
+  const down = observed(330, 0, 28, 0, -Math.PI / 2);
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [down] }).zone({ x: 330, z: -20 }), 'visible');
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [guest], radius: 65 }).zone({ x: 405, z: 0 }), 'outside');
+});
+
+test('spawn is gradual, fills independent sides, follows actual currents, and enforces cell/room/spacing caps', () => {
+  const bodies = Array.from({ length: 64 }, () => makeSlot());
+  const observers = [observed(-250), observed(250)];
+  const ctx = { ships: [], observers };
+  let prng = 17;
+  const random = () => (prng = (Math.imul(prng, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  for (let i = 1; i <= 54; i++) {
+    const prev = bodies.filter(b => b.active).length;
+    refreshNaturalFlotsam(bodies, ctx, i * 1000, 42, [], true, random);
+    assert.ok(bodies.filter(b => b.active).length <= prev + 1);
   }
-  const outflow = { x: 35, z: 44, vx: 0, vz: 0 };
-  const away = { ...outflow };
-  recycleFlotsam(outflow, 0, origin, seed, [{ x: 36, z: 43, y: -0.4, posture: 'swim' }], raft);
-  assert.deepEqual(outflow, away);
-  recycleFlotsam(outflow, 0, origin, seed, [], raft);
-  assert.ok(outflow.x * current.x + outflow.z * current.z < 0);
+  const active = bodies.filter(b => b.active);
+  assert.ok(active.filter(b => b.x < 0).length >= 15);
+  assert.ok(active.filter(b => b.x > 0).length >= 15);
+  assert.ok(active.some(b => b.z < -40) && active.some(b => b.z > 40), 'sampling is not constrained upstream or by heading');
+  const rules = createFlotsamSpawnRules(ctx);
+  const cells = new Map<string, number>();
+  for (const [i, body] of active.entries()) {
+    assert.equal(rules.zone(body), 'candidate');
+    assert.deepEqual({ x: body.vx, z: body.vz }, sampleOceanCurrent(42, body.x, body.z));
+    assert.equal(body.generation, 1);
+    const cell = getFlotsamCellKey(body);
+    cells.set(cell, (cells.get(cell) ?? 0) + 1);
+    assert.ok(cells.get(cell)! <= FLOTSAM_SPAWN_CONFIG.cellCap);
+    assert.ok(active.slice(0, i).every(b => Math.hypot(b.x - body.x, b.z - body.z) >= 5));
+  }
+  const untilCapped = Array.from({ length: 64 }, () => makeSlot());
+  const manual = Array.from({ length: 64 }, (_, i) => ({ x: 10_000 + 10*i, z: 100 }));
+  refreshNaturalFlotsam(untilCapped, ctx, 1000, 42, manual, true, random);
+  assert.ok(untilCapped.every(b => !b.active));
+  manual.pop();
+  refreshNaturalFlotsam(untilCapped, ctx, 2000, 42, manual, true, random);
+  assert.equal(untilCapped.filter(b => b.active).length, 1);
+  assert.equal(manual.length, 63);
+});
+
+test('recycle waits a full uninterrupted out-of-retention period, then retires without teleporting', () => {
+  const bodies = [makeSlot(250, 0, true)];
+  const near = { ships: [], observers: [observed(100)] };
+  const far = { ships: [], observers: [observed()] };
+  const neverSpawn = (ctx: typeof far, now: number) => refreshNaturalFlotsam(bodies, ctx, now, 42, [], false);
+  neverSpawn(far, 1_000);
+  neverSpawn(far, 12_999);
+  assert.equal(bodies[0]!.active, true);
+  neverSpawn(near, 13_000);
+  neverSpawn(far, 14_000);
+  neverSpawn(far, 25_999);
+  assert.equal(bodies[0]!.active, true);
+  neverSpawn(far, 26_000);
+  assert.equal(bodies[0]!.active, false);
+  assert.equal(bodies[0]!.generation, 7);
+  assert.equal(bodies[0]!.x, 250);
+  assert.ok(bodies[0]!.respawnAt > 26_000);
+  let rate = 0;
+  const random = () => rate++ % 2 === 0 ? 0 : .5;
+  refreshNaturalFlotsam(bodies, far, bodies[0]!.respawnAt, 42, [], true, random);
+  assert.equal(bodies[0]!.active, true);
+  assert.equal(bodies[0]!.generation, 8);
+  assert.notEqual(bodies[0]!.x, 250);
+});
+
+test('spawn frustum honors bounded camera hints without changing movement position', () => {
+  const base = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, posture: 'stand', moving: false, sprinting: false, seq: 1 };
+  const narrow = parsePlayerMovePayload({ ...base, fov: 55, aspect: 1.6, eyeHeight: .8 })!;
+  const wide = parsePlayerMovePayload({ ...base, fov: 900, aspect: 18, eyeHeight: -5 })!;
+  const point = { x: 24, z: -22 };
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [narrow] }).zone(point), 'candidate');
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [wide] }).zone(point), 'visible');
+  assert.deepEqual([wide.fov, wide.aspect, wide.eyeHeight], [110, 3, .35]);
+  assert.deepEqual([wide.x, wide.y, wide.z], [base.x, base.y, base.z]);
+  assert.equal(parsePlayerMovePayload({ ...base, fov: NaN })!.fov, undefined);
 });

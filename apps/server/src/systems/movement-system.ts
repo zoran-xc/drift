@@ -74,6 +74,9 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
     sprinting,
     seq,
     ...(raftContact ? { raftContact } : {}),
+    ...(isFiniteNumber(raw.fov) ? { fov: clamp(raw.fov, 45, 110) } : {}),
+    ...(isFiniteNumber(raw.aspect) ? { aspect: clamp(raw.aspect, .5, 3) } : {}),
+    ...(isFiniteNumber(raw.eyeHeight) ? { eyeHeight: clamp(raw.eyeHeight, .35, 2.2) } : {}),
   };
 }
 

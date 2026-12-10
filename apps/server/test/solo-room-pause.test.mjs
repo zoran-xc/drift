@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import {
-  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, sampleOceanCurrent, getRaftSpawnPoint, createInitialWorldSnapshot,
+  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, FLOTSAM_SEEDS, FLOTSAM_SPAWN_CONFIG, getFlotsamSpawnZone, createInitialPlayerSave, sampleOceanCurrent, getRaftSpawnPoint, createInitialWorldSnapshot,
 } from '@drift/shared';
 
 const { Client } = createRequire(new URL('../../client/package.json', import.meta.url))('colyseus.js');
@@ -49,6 +49,7 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
     action: 'create',
     snapshot: {
       ...snapshot,
+      flotsam: FLOTSAM_SEEDS.map(({ x, z }) => ({ x, z, vx: 0, vz: 0 })),
       drops: [{
         id: 'paused-stone', itemId: 'stone', count: 1, x: -12, y: 7, z: -12,
         phase: 'air', vx: 0, vy: -1, vz: 0, createdAt: 0, waterImpactAt: 0, waterImpactSpeed: 0,
@@ -135,4 +136,52 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   host.send(ClientMessage.SET_WORLD_PAUSED, true);
   await sleep(230);
   assert.equal(latestClock.pausedAtMs, null, 'a multiplayer room was paused');
+});
+
+test('two live clients receive gradual flotsam near both independent player anchors', { timeout: 12000 }, async t => {
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const secret = 'isolated-flotsam-regression-test-secret';
+  const server = spawn(process.execPath, ['dist/index.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'development', DRIFT_LOCAL_DEV_LOGIN: '1', JWT_SECRET: secret, DATABASE_URL: '' },
+    stdio: 'ignore',
+  });
+  t.after(() => server.kill());
+  await waitFor(async () => {
+    try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; }
+  }, 'local game server never started');
+  const client = new Client(`ws://127.0.0.1:${port}`);
+  const options = (name) => ({
+    token: jwt.sign({ userId: name, username: name }, secret),
+    protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION,
+  });
+  const snapshot = createInitialWorldSnapshot({ name: 'Distributed spawn integration', worldSeed: 42 });
+  const guestSave = createInitialPlayerSave('remote', 'remote');
+  guestSave.position = { x: 350, y: 5, z: 0 };
+  snapshot.players.remote = guestSave;
+  snapshot.drops = [{
+    id: 'manual-far-plank', itemId: 'plank', count: 1, x: -500, y: 0, z: -500,
+    phase: 'floating', vx: 0, vy: 0, vz: 0, createdAt: 0, waterImpactAt: 0, waterImpactSpeed: 0,
+  }];
+  const host = await client.create(WORLD_ROOM_NAME, { ...options('host'), action: 'create', snapshot });
+  t.after(() => { try { host.connection.close(); } catch {} });
+  await waitFor(() => host.state?.roomCode, 'host has no room code');
+  const guest = await client.joinById(host.roomId, { ...options('remote'), action: 'join', roomCode: host.state.roomCode });
+  t.after(() => { try { guest.connection.close(); } catch {} });
+  await waitFor(() => guest.state?.players?.get('remote')?.x === 350, 'guest did not restore at a distinct anchor');
+  const active = () => Array.from(guest.state.flotsam).filter(slot => slot.active);
+  await waitFor(() => active().length > 0, 'first budgeted spawn did not arrive');
+  assert.equal(active().length, 1, 'initial room did not burst all lifetime slots at once');
+  await waitFor(() => active().some(body => body.x < 150) && active().some(body => body.x > 200), 'distinct player anchors did not both generate');
+  const ctx = { ships: snapshot.constructs, observers: Array.from(guest.state.players.values()) };
+  assert.ok(active().every(body => getFlotsamSpawnZone(body, ctx) === 'candidate'));
+  assert.equal(guest.state.flotsam.length, FLOTSAM_SPAWN_CONFIG.roomCap);
+  assert.ok(host.state.drops.has('manual-far-plank'), 'natural recycle must not affect manual drops');
+  for (let i = 0; i < 2; i++) {
+    assert.equal(guest.state.flotsam[i].generation, 1);
+    await waitFor(() => host.state.flotsam[i]?.active, 'host did not get the synchronized natural body');
+  }
 });

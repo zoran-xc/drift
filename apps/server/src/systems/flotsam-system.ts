@@ -1,9 +1,12 @@
 import {
-  FLOTSAM_DRIFT_BOUND,
+  createFlotsamSpawnRules,
+  FLOTSAM_SPAWN_CONFIG,
   GAME_CONFIG,
   FLOTSAM_SEEDS,
   FLOTSAM_VARIANTS,
   getFlotsamPickupId,
+  getFlotsamCellKey,
+  type FlotsamSpawnContext,
   type FlotsamBody,
   getTerrainHeight,
   sampleOceanCurrent,
@@ -19,18 +22,19 @@ interface FloatingBody extends FlotsamPosition {
   vz: number;
 }
 
-type CollectableFlotsam = FloatingBody & FlotsamBody & { respawnAt: number };
+type CollectableFlotsam = FloatingBody & FlotsamBody & { respawnAt: number; outsideSince?: number };
 const RESPAWN_DELAY_MS = 18_000;
 
 export function retireFlotsam(body: CollectableFlotsam, now: number): void {
   body.active = false;
+  body.outsideSince = undefined;
   body.respawnAt = now + RESPAWN_DELAY_MS;
 }
 
 export function findFlotsamForPickup(
   bodies: ArrayLike<CollectableFlotsam | undefined>, pickupId: string, player: { x: number; y: number; z: number }, maxDistance: number,
 ): CollectableFlotsam | undefined {
-  const match = /^flotsam:(\d{1,2}):\d+$/.exec(pickupId);
+  const match = /^flotsam:(\d{1,3}):\d+$/.exec(pickupId);
   if (!match) return undefined;
   const index = Number(match[1]);
   const body = bodies[index];
@@ -70,6 +74,7 @@ export function stepFloatingBody(
   dt: number,
   response = 3,
   canFloatAt?: (x: number, z: number) => boolean,
+  otherHulls: readonly ConstructData[] = [],
 ): void {
   followCurrent(body, current, response, dt);
   let dx = body.vx * dt;
@@ -99,15 +104,17 @@ export function stepFloatingBody(
   }
 
   // Resolve the axes separately so the current and swimmers can slide debris along the hull.
-  const blockedX = canFloatAt?.(body.x + dx, body.z) === false || isPositionOverRaft(construct, body.x + dx, body.z, radius);
+  const blocked = (x: number, z: number) => canFloatAt?.(x, z) === false
+    || isPositionOverRaft(construct, x, z, radius) || otherHulls.some(hull => isPositionOverRaft(hull, x, z, radius));
+  const blockedX = blocked(body.x + dx, body.z);
   if (blockedX) body.vx = 0;
   else body.x += dx;
-  const blockedZ = canFloatAt?.(body.x, body.z + dz) === false || isPositionOverRaft(construct, body.x, body.z + dz, radius);
+  const blockedZ = blocked(body.x, body.z + dz);
   if (blockedZ) body.vz = 0;
   else body.z += dz;
 
   if (contact && (blockedX || blockedZ)) {
-    slidePinnedBody(body, contact, contactDistance, radius, construct, blockedX, canFloatAt);
+    slidePinnedBody(body, contact, contactDistance, blockedX, blocked);
   }
 }
 
@@ -115,10 +122,8 @@ function slidePinnedBody(
   body: FloatingBody,
   swimmer: Swimmer,
   contactDistance: number,
-  radius: number,
-  construct: ConstructData | undefined,
   slideAlongZ: boolean,
-  canFloatAt?: (x: number, z: number) => boolean,
+  blocked: (x: number, z: number) => boolean,
 ): void {
   const x = body.x - swimmer.x;
   const z = body.z - swimmer.z;
@@ -131,39 +136,81 @@ function slidePinnedBody(
   for (const side of [preferred, -preferred]) {
     const nextX = slideAlongZ ? body.x : swimmer.x + side * tangent;
     const nextZ = slideAlongZ ? swimmer.z + side * tangent : body.z;
-    if (canFloatAt?.(nextX, nextZ) === false || isPositionOverRaft(construct, nextX, nextZ, radius)) continue;
+    if (blocked(nextX, nextZ)) continue;
     body.x = nextX;
     body.z = nextZ;
     return;
   }
 }
 
-export function placeUpstreamFlotsam(
-  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number, construct?: ConstructData, radius = FLOTSAM_VARIANTS[FLOTSAM_SEEDS[index]!.kind].radius,
-): boolean {
-  const slot = FLOTSAM_SEEDS[index]!;
-  const current = sampleOceanCurrent(seed, origin.x, origin.z);
-  const speed = Math.hypot(current.x, current.z);
-  const fx = current.x / speed;
-  const fz = current.z / speed;
-  const distance = 5 + Math.abs(slot.x);
-  // Stagger entry distances and lanes; rotate alternate lanes to avoid shore and large rafts.
-  for (const lane of [slot.z, -slot.z, slot.z * 1.5, -slot.z * 1.5, 0]) {
-    const x = origin.x - fx * distance - fz * lane;
-    const z = origin.z - fz * distance + fx * lane;
-    if (getTerrainHeight(seed, x, z) >= GAME_CONFIG.SEA_LEVEL || isPositionOverRaft(construct, x, z, radius)) continue;
-    Object.assign(body, { x, z, vx: fx * speed, vz: fz * speed });
-    return true;
+/** Slot identity persists; leaving the retention zone starts a timer, never moves a live body. */
+export function refreshNaturalFlotsam(
+  bodies: ArrayLike<CollectableFlotsam | undefined>, context: FlotsamSpawnContext, now: number, seed: number,
+  manualFloating: readonly FlotsamPosition[] = [], spawnAllowed = true, random = Math.random,
+): void {
+  const cfg = FLOTSAM_SPAWN_CONFIG;
+  const rules = createFlotsamSpawnRules(context);
+  const active: CollectableFlotsam[] = [];
+  const density = new Map<string, number>();
+  let slot: CollectableFlotsam | undefined;
+  let slotIndex = -1;
+  for (let index = 0; index < bodies.length; index++) {
+    const body = bodies[index];
+    if (!body) continue;
+    if (body.active) {
+      if (rules.canRetain(body)) body.outsideSince = undefined;
+      else {
+        body.outsideSince ??= now;
+        if (now - body.outsideSince >= cfg.unseenMs) retireFlotsam(body, now);
+      }
+    }
+    if (!body.active) {
+      if (spawnAllowed && !slot && body.respawnAt <= now) {
+        slot = body;
+        slotIndex = index;
+      }
+      continue;
+    }
+    if (spawnAllowed) active.push(body);
   }
-  return false;
-}
+  if (!slot || active.length + manualFloating.length >= cfg.roomCap) return;
+  const occupied = [...active, ...manualFloating];
+  for (const body of occupied) {
+    const key = getFlotsamCellKey(body);
+    density.set(key, (density.get(key) ?? 0) + 1);
+  }
 
-export function recycleFlotsam(
-  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number,
-  swimmers: readonly Swimmer[], construct?: ConstructData,
-): boolean {
-  if (Math.hypot(body.x - origin.x, body.z - origin.z) <= FLOTSAM_DRIFT_BOUND
-      || swimmers.some((swimmer) => swimmer.posture === 'swim'
-        && Math.hypot(body.x - swimmer.x, body.z - swimmer.z) < 5)) return false;
-  return placeUpstreamFlotsam(body, index, origin, seed, construct);
+  const radius = context.radius ?? cfg.spawnRadius;
+  // Give disconnected groups independent opportunities, but don't multiply a raft's density
+  // merely because several players are standing together on the same deck. Most depleted first.
+  const anchors: FlotsamPosition[] = [];
+  const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
+  for (const anchor of rules.anchors) {
+    if (!anchors.some(a => distance(a, anchor) < radius / 3)) anchors.push(anchor);
+  }
+  const candidates = anchors.map(anchor => ({
+    anchor, count: active.filter(body => distance(body, anchor) <= radius).length,
+  })).filter(a => a.count < cfg.nearbyTarget).sort((a, b) => a.count - b.count);
+
+  for (const { anchor } of candidates) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const angle = random() * Math.PI * 2;
+      const reach = radius * (attempt < 6 ? .62 : 1);
+      if (reach <= cfg.playerSafeRadius) continue;
+      const range = Math.sqrt(cfg.playerSafeRadius ** 2 + random() * (reach ** 2 - cfg.playerSafeRadius ** 2));
+      const point = { x: anchor.x + Math.cos(angle) * range, z: anchor.z + Math.sin(angle) * range };
+      if (rules.zone(point) !== 'candidate' || (density.get(getFlotsamCellKey(point)) ?? 0) >= cfg.cellCap
+          || occupied.some(body => distance(body, point) < cfg.minSpawnSpacing)
+          || getTerrainHeight(seed, point.x, point.z) >= GAME_CONFIG.SEA_LEVEL) continue;
+
+      const nextGeneration = slot.generation + 1;
+      const kind = FLOTSAM_SEEDS[(slotIndex + nextGeneration - 1) % FLOTSAM_SEEDS.length]!.kind;
+      const current = sampleOceanCurrent(seed, point.x, point.z);
+      Object.assign(slot, {
+        ...point, vx: current.x, vz: current.z, active: true, respawnAt: 0, outsideSince: undefined,
+        kind, generation: nextGeneration,
+      });
+      return;
+    }
+  }
 }

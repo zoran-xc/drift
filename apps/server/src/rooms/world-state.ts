@@ -16,6 +16,9 @@ export class PlayerRoomState extends Schema {
   sprinting = false;
   selectedHotbar = 0;
   avatarDnaJson = '';
+  fov?: number;
+  aspect?: number;
+  eyeHeight?: number;
 }
 
 defineTypes(PlayerRoomState, {
@@ -44,6 +47,7 @@ export class FlotsamRoomState extends Schema {
   active = true;
   generation = 0;
   respawnAt = 0;
+  outsideSince?: number;
 }
 
 defineTypes(FlotsamRoomState, {

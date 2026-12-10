@@ -15,6 +15,7 @@ import {
 } from '@drift/shared';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { RaftBuildPreview, type RaftBuildPreviewModel } from './raft-build-preview.js';
+import { RaftFlag } from './raft-flag.js';
 import { RaftPontoons } from './raft-pontoons.js';
 import { BEAM_Y, BEAM_Z_OFFSETS, hashDeckGrid, makeDeckBeam, makeDeckPlank, makeDeckRope,
   MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
@@ -86,6 +87,7 @@ export class RaftRenderer {
 
   private readonly buildPreview = new RaftBuildPreview();
   private readonly pontoons = new RaftPontoons(this.group);
+  private readonly flag: RaftFlag;
   private gridSize: number = MODEL_TILE;
   private riderCount = 0;
   private waterline: WaterlineProbe[] = [];
@@ -120,6 +122,7 @@ export class RaftRenderer {
     this.extrasGroup.name = 'drift-raft-extras';
 
     const pack = getPixelTexturePack();
+    this.flag = new RaftFlag(pack.raftDeckWood);
 
     this.plankMesh = createWoodInstancedMesh(
       this.plankGeometry,
@@ -158,6 +161,7 @@ export class RaftRenderer {
       this.beamMesh,
       this.plankMesh,
       this.ropeMesh,
+      this.flag.group,
       this.extrasGroup,
       this.playerMountGroup,
     );
@@ -168,6 +172,7 @@ export class RaftRenderer {
     this.targetDraftY = getConstructBuoyancy(construct, this.riderCount).visualY;
     if (!this.currentConstruct || this.currentConstruct.id !== construct.id) this.visualDraftY = this.targetDraftY;
     this.currentConstruct = construct;
+    this.flag.sync(construct);
     this.pontoons.sync(construct);
     this.originX = construct.origin.x;
     this.originZ = construct.origin.z;
@@ -429,10 +434,12 @@ export class RaftRenderer {
     this.currentWaveTransform.roll = wave.roll + (this.motion?.roll ?? 0);
     this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
     this.group.rotation.set(this.currentWaveTransform.pitch, this.constructYaw, this.currentWaveTransform.roll, 'YXZ');
+    if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2);
   }
 
   public dispose(): void {
     this.buildPreview.dispose();
+    this.flag.dispose();
     this.pontoons.dispose();
     this.clearExtras();
     this.plankGeometry.dispose();

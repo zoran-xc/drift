@@ -16,11 +16,12 @@ interface FlotsamItem {
   hasSurface: boolean;
   lod: PropLod;
   look: number;
+  generation: number;
 }
 
 export class FlotsamAmbience {
   public readonly group = new THREE.Group();
-  private readonly items: FlotsamItem[] = [];
+  private readonly items: (FlotsamItem | undefined)[] = [];
   private readonly models = new Map<string, ReturnType<typeof createFlotsamModel>>();
   private readonly eye = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
@@ -30,17 +31,26 @@ export class FlotsamAmbience {
 
   public constructor() {
     this.group.name = 'drift-flotsam-ambience';
-    for (const [i, seed] of FLOTSAM_SEEDS.entries()) {
-      const look = getFlotsamVisualIndex(i);
-      const mesh = this.getModel(seed.kind, look).group.clone();
-      mesh.position.set(seed.x, 0, seed.z);
-      this.group.add(mesh);
-      this.items.push({ mesh, kind: seed.kind, yaw: seed.yaw, hasRoomPosition: false, hasSurface: false, lod: 'near', look });
-    }
+    for (const [i, seed] of FLOTSAM_SEEDS.entries()) this.createItem(i, seed.kind, seed.x, seed.z, -1);
+  }
+
+  private createItem(index: number, kind: FlotsamKind, x: number, z: number, generation: number): FlotsamItem {
+    const look = getFlotsamVisualIndex(index, Math.max(0, generation));
+    const mesh = this.getModel(kind, look).group.clone();
+    mesh.position.set(x, 0, z);
+    this.group.add(mesh);
+    const item: FlotsamItem = {
+      mesh, kind, look, generation, yaw: FLOTSAM_SEEDS[index]?.yaw ?? (index * 2.39996) % (2 * Math.PI),
+      hasSurface: false, hasRoomPosition: false, lod: 'near',
+    };
+    this.items[index] = item;
+    return item;
   }
 
   private getModel(kind: FlotsamKind, look: number) {
-    const key = kind + ':' + look;
+    const cycle = kind === 'plastic-bottle' ? 8 : kind === 'plastic-jug' || kind === 'plastic-can' ? 3
+      : kind === 'plank-pair' || kind === 'plank-bundle' ? 6 : 1;
+    const key = kind + ':' + look % cycle;
     let model = this.models.get(key);
     if (!model) {
       model = createFlotsamModel(kind, getPixelTexturePack().raftDeckWood, look);
@@ -51,7 +61,7 @@ export class FlotsamAmbience {
 
   public setRoomPositions(positions: readonly FlotsamBody[]): void {
     this.roomPositions = positions;
-    if (!positions.length) for (const item of this.items) item.hasRoomPosition = false;
+    if (!positions.length) for (const item of this.items) if (item) item.hasRoomPosition = false;
   }
 
   public getFocused(camera: THREE.PerspectiveCamera): WorldDropData | null {
@@ -62,7 +72,7 @@ export class FlotsamAmbience {
     let focus: WorldDropData | null = null;
     for (const [i, item] of this.items.entries()) {
       const body = this.roomPositions[i];
-      if (!body?.active || !item.mesh.visible) continue;
+      if (!body?.active || !item?.mesh.visible) continue;
       const distance = this.toItem.copy(item.mesh.position).sub(this.eye).length();
       if (distance > 4.2 || distance < 1e-4) continue;
       const dot = this.toItem.dot(this.forward) / distance;
@@ -83,43 +93,48 @@ export class FlotsamAmbience {
     const blend = 1 - Math.exp(-16 * dtSec);
     camera?.getWorldPosition(this.eye);
     const water = (x: number, z: number) => sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
-    for (const [i, item] of this.items.entries()) {
-      const seed = FLOTSAM_SEEDS[i]!;
-      const target = inRoom ? this.roomPositions[i] : undefined;
-      if (inRoom && !target?.active) {
-        item.mesh.visible = false;
-        item.hasSurface = item.hasRoomPosition = false;
+    const count = Math.max(this.items.length, inRoom ? this.roomPositions.length : FLOTSAM_SEEDS.length);
+    for (let i = 0; i < count; i++) {
+      const seed = inRoom ? undefined : FLOTSAM_SEEDS[i];
+      const room = inRoom ? this.roomPositions[i] : undefined;
+      const target = room?.active ? room : seed;
+      let item = this.items[i];
+      if (!target) {
+        if (item) {
+          item.mesh.visible = false;
+          item.hasSurface = item.hasRoomPosition = false;
+        }
         continue;
       }
-      const kind = target?.kind ?? seed.kind;
-      const look = getFlotsamVisualIndex(i, target?.generation);
-      const model = this.getModel(kind, look);
-      if (kind !== item.kind || look !== item.look) {
-        const next = model.group.clone();
-        next.position.copy(item.mesh.position);
-        next.rotation.copy(item.mesh.rotation);
-        item.mesh.removeFromParent();
-        this.group.add(next);
-        item.mesh = next;
-        item.kind = kind;
-        item.look = look;
-        item.lod = 'near';
+      const kind = target.kind;
+      const generation = room?.generation ?? -1;
+      const look = getFlotsamVisualIndex(i, Math.max(0, generation));
+      if (!item || kind !== item.kind || look !== item.look) {
+        const previous = item;
+        if (previous) previous.mesh.removeFromParent();
+        item = this.createItem(i, kind, target.x, target.z, generation);
+        if (previous && previous.generation === generation) item.yaw = previous.yaw;
+      }
+      if (item.generation !== generation) {
+        item.hasRoomPosition = item.hasSurface = false;
+        item.generation = generation;
       }
       item.mesh.visible = true;
+      const model = this.getModel(kind, look);
       const { radius, waterBody } = getFlotsamPhysicalShape(kind, look);
       let continuous = item.hasSurface;
       let x: number, z: number;
-      if (target) {
+      if (room) {
         const pos = item.mesh.position;
-        continuous = item.hasRoomPosition && Math.abs(target.x - pos.x) < 4 && Math.abs(target.z - pos.z) < 4;
-        x = continuous ? pos.x + (target.x - pos.x) * blend : target.x;
-        z = continuous ? pos.z + (target.z - pos.z) * blend : target.z;
+        continuous = item.hasRoomPosition && Math.abs(room.x - pos.x) < 4 && Math.abs(room.z - pos.z) < 4;
+        x = continuous ? pos.x + (room.x - pos.x) * blend : room.x;
+        z = continuous ? pos.z + (room.z - pos.z) * blend : room.z;
         item.hasRoomPosition = true;
       } else {
-        const current = sampleOceanCurrent(0, seed.x, seed.z);
+        const current = sampleOceanCurrent(0, target.x, target.z);
         const drift = Math.sin(elapsedSec * .12 + i) / .12;
-        x = seed.x + current.x * drift;
-        z = seed.z + current.z * drift;
+        x = target.x + current.x * drift;
+        z = target.z + current.z * drift;
       }
       item.yaw += (i % 2 === 0 ? .08 : -.08) * dtSec;
       const targetY = water(x, z) + getFloatingCenterOffset(waterBody, model.halfHeight);
