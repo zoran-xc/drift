@@ -1,3 +1,4 @@
+import { CROSSING_SEAS } from '../crossing-seas.js';
 import { UNDERWATER_SURFACE } from '../underwater-surface.js';
 
 // Drift surface using the spectral height, slope, and accumulated folding textures.
@@ -42,9 +43,12 @@ uniform sampler2D uDisp0, uDisp1, uDisp2;
 uniform vec4 uLength;
 uniform float uSeaLevel;
 uniform vec4 uImpacts[4];
+uniform float uChop;
+${CROSSING_SEAS}
 ${RAFT_WATER}
 varying vec3 vWorld;
-varying vec2 vSample, vImpactSlope;
+varying vec2 vSample;
+varying vec3 vDisturbance;
 
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -62,7 +66,10 @@ void main() {
   float sharedHeight = dot(vec4(sin(q.x), cos(q.y), sin(q.z), cos(q.w)), vec4(.22,.18,.09,.04)) * uWaveScale;
   displacement.y = mix(displacement.y, sharedHeight * .76 + displacement.y * .24, nearRaft);
   displacement.xz *= mix(1.0, .15, nearRaft);
-  vImpactSlope = vec2(0.0);
+  vec4 crossing = crossingCrest(vSample, uSurfaceClock, uChop)
+    * (1.0 - smoothstep(53.0, 96.0, distanceToEye)) * mix(1.0, .38, nearRaft);
+  displacement.y += crossing.x;
+  vDisturbance = crossing.yzw;
   // Short circular pulses deform only the visible water; collisions still use the shared sea plane.
   if (distanceToEye < 34.0) {
     for (int i = 0; i < 4; ++i) {
@@ -76,7 +83,7 @@ void main() {
         * smoothstep(0.02, 0.15, r) * (1.0 - smoothstep(24.0, 34.0, distanceToEye));
       float phase = q * 6.6;
       displacement.y += envelope * sin(phase);
-      vImpactSlope += envelope * (6.6*cos(phase) - 9.0*q*sin(phase)) * d / max(r, .10);
+      vDisturbance.xy += envelope * (6.6*cos(phase) - 9.0*q*sin(phase)) * d / max(r, .10);
     }
   }
   w.xyz += displacement;
@@ -93,7 +100,8 @@ uniform vec3 uHorizon, uSunColor, uLightDirection;
 uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
 ${RAFT_WATER}
 varying vec3 vWorld;
-varying vec2 vSample, vImpactSlope;
+varying vec2 vSample;
+varying vec3 vDisturbance;
 ${UNDERWATER_SURFACE}
 
 void main() {
@@ -112,7 +120,7 @@ void main() {
   vec4 g = vec4(cos(q.x), -sin(q.y), cos(q.z), -sin(q.w)) * vec4(.22,.18,.09,.04) * uWaveScale;
   vec2 nearSlope = vec2(dot(g,vec4(.14,0.,.08,.21)), dot(g,vec4(0.,.11,.09,-.17)));
   slope = mix(slope, nearSlope * .76 + slope * .42, raftBlend(vSample));
-  slope += vImpactSlope;
+  slope += vDisturbance.xy;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   float unresolved = max(0.0, s1.z + s1.w - dot(s1.xy, s1.xy))
     + max(0.0, s2.z + s2.w - dot(s2.xy, s2.xy)) * 0.36;
@@ -146,7 +154,8 @@ void main() {
   float textureMask = 0.5 + 0.5 * sin(vSample.x * 3.23 + cos(vSample.y * 4.21)) *
     sin(vSample.y * 2.88 - sin(vSample.x * 4.05));
   float lace = mix(1.0, mix(0.55, 1.0, smoothstep(0.09, 0.75, textureMask + cover * 0.31)), fine);
-  float foam = clamp(cover * lace * (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
+  float tornLip = vDisturbance.z * uFoam * mix(.28, .60, smoothstep(.25, .73, textureMask));
+  float foam = clamp(max(cover * lace, tornLip) * (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
   vec3 pale = mix(vec3(0.18, 0.37, 0.43), vec3(0.86, 0.91, 0.88), sky);
   color = mix(color, pale * (0.64 + 0.36 * nl), foam);
   if (!gl_FrontFacing) {

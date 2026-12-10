@@ -1,3 +1,4 @@
+import { CROSSING_SEAS } from './crossing-seas.js';
 import { UNDERWATER_SURFACE } from './underwater-surface.js';
 
 // These broad bands retain the same phase and base height as shared/world/ocean.ts.
@@ -6,7 +7,9 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
   uniform float uTime, uSeaLevel, uWaveScale, uChop;
   varying vec3 vWorldPos;
   varying vec2 vSeaUV;
-  varying float vCompression, vCrest, vFront, vBody;
+  varying float vCompression, vCrest, vFront, vBody, vCrossing;
+
+  ${CROSSING_SEAS}
 
   void addWave(vec2 k, float phase, float amplitude, float lean, float sharp,
                inout vec2 offset, inout float height, inout float compress,
@@ -50,6 +53,10 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
     float near = 1.0-smoothstep(28.0,107.0,travel);
     h += near * (.014 + .062*seaPower) *
       (sin(dot(uv,vec2(1.29,.61))+3.57*t+warped)+.51*sin(dot(uv,vec2(-1.06,1.85))+4.42*t));
+    vec4 crossing = crossingCrest(uv, t, chop);
+    float crossDetail = 1.0 - smoothstep(53.0, 96.0, travel);
+    h += crossing.x * crossDetail;
+    vCrossing = crossing.w * crossDetail;
     world.xz += offset;
     world.y = uSeaLevel + h;
     vWorldPos = world.xyz;
@@ -70,7 +77,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vWorldPos;
   varying vec2 vSeaUV;
-  varying float vCompression, vCrest, vFront, vBody;
+  varying float vCompression, vCrest, vFront, vBody, vCrossing;
 
   uniform sampler2D uSurfaceNoise;
   ${UNDERWATER_SURFACE}
@@ -137,7 +144,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     float trailing=smoothstep(.16,.61,vFront+pinch*.30)*(1.-tip*.64)
       *smoothstep(.25,.70,seaPatches+.15*grain);
     float scattered=wind*.22*smoothstep(.34,.68,seaPatches)*smoothstep(.29,.74,riff);
-    float foam=clamp(uFoam*(cap*.62+(trailing*.49+scattered)*filament),0.,.87);
+    float foam=clamp(uFoam*(cap*.62+(trailing*.49+scattered)*filament+vCrossing*.38*mix(.65,1.,breakup)),0.,.87);
     foam*=1.0-smoothstep(83.,176.,dist);
     vec3 foamColor=mix(vec3(.39,.52,.55),vec3(.88,.97,.96),tip*mix(.46,1.,breakup))
       *mix(.22,1.,daylight)*mix(.80,1.0,nl)*mix(1.0,.48,uStorm);

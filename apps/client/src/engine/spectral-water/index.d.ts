@@ -5,6 +5,7 @@ import type { OceanAtmosphere } from '../ocean-atmosphere.js';
 export function createFftWater(renderer: WebGLRenderer, withOptics?: boolean, quality?: GraphicsQuality): {
   mesh: Mesh;
   renderOpaque?: (scene: Scene, camera: Camera, omit?: readonly Object3D[]) => void;
+  setCurrent(x: number, z: number): void;
   setImpacts(sources: readonly Vector4[]): void;
   update(dt: number, waveTime: number, sea: SeaState, environment: OceanAtmosphere, camera: Camera, raft: Vector3): void;
   dispose(): void;

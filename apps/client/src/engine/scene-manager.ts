@@ -82,6 +82,7 @@ interface OceanExperiment {
   mesh?: THREE.Object3D;
   update?(dt: number, time: number, sea: SeaState, environment: OceanAtmosphere, camera: THREE.Camera, raft: THREE.Vector3): void;
   renderOpaque?(scene: THREE.Scene, camera: THREE.Camera, omit: readonly THREE.Object3D[]): void;
+  setCurrent?(x: number, z: number): void;
   setImpacts?(sources: readonly THREE.Vector4[]): void;
   dispose(): void;
 }
@@ -803,7 +804,9 @@ export class DriftSceneManager {
       // The procedural mesh retains the shared waves and adds wind crests.
       waveAllowance = .05 + .40 * sky.sea.waveScale * sky.sea.chop;
     }
-    const nearWaterline = roomView && Math.abs(renderDepth) < NEAR_WATERLINE + waveAllowance;
+    // Short crossing crests are render-only; the actual lens mask still classifies the displaced mesh.
+    const crossingAllowance = 1.06 * THREE.MathUtils.smoothstep(sky.sea.chop, .30, .94);
+    const nearWaterline = roomView && Math.abs(renderDepth) < NEAR_WATERLINE + waveAllowance + crossingAllowance;
 
     if (depth > .12) {
       this.hasDived = true;

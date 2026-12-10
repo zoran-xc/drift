@@ -56,6 +56,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uSlope3: { value: sim.slope[3] },
     uLength: { value: new THREE.Vector4(...CASCADE_LENGTHS) },
     uSurfaceClock: { value: 0 },
+    uCrossCurrent: { value: new THREE.Vector2() },
     uWaveScale: { value: 0 },
     uRaft: { value: new THREE.Vector2() },
     uImpacts: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, -1, 0)) },
@@ -89,6 +90,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   return {
     mesh,
     renderOpaque: optics?.renderOpaque,
+    setCurrent(x, z) { u.uCrossCurrent.value.set(x, z); },
     setImpacts(sources) { u.uImpacts.value = sources; },
     update(dt, waveTime, sea, environment, camera, raft) {
       if (disposed) return;
@@ -125,6 +127,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         params.fetchKm = mix(70, 230, severity);
         params.windSwell = mix(0.38, 0.18, severity);
         params.swellScale = mix(0.45, 0.80, severity);
+        params.swellDirection = mix(-15, -84, THREE.MathUtils.smoothstep(scale, 1.27, 6.1));
         params.swellWindSpeed = mix(6.0, 8.0, severity);
         params.swellFetchKm = mix(450, 760, severity);
         sim.dirty = true;
