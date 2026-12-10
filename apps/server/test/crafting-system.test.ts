@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createInitialPlayerSave, type CraftingRecipe } from '@drift/shared';
+import { createInitialPlayerSave, GAME_CONFIG, type CraftingRecipe } from '@drift/shared';
 import { craftInventoryRecipe, tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
 
 const fixture: readonly CraftingRecipe[] = [{
@@ -71,4 +71,27 @@ test('crafting never puts new output into a retired legacy cell', () => {
   assert.equal(tryCraftInventoryRecipe(legacy, 'tool_hammer'), null);
   assert.deepEqual(legacy[10], { itemId: 'tool_hammer', count: 1 });
   assert.deepEqual(legacy.slice(27), before.slice(27));
+});
+
+test('crafted output fills the first open hotbar slot, then the backpack', () => {
+  const { inventory } = createInitialPlayerSave('fresh', 'fresh');
+  assert.equal(tryCraftInventoryRecipe(inventory, 'tool_hammer'), null);
+  assert.equal(inventory[3]?.itemId, 'tool_hammer');
+  assert.equal(inventory[GAME_CONFIG.HOTBAR_SIZE], null);
+  for (let i = 0; i < GAME_CONFIG.HOTBAR_SIZE; i++) inventory[i] ??= { itemId: 'plastic', count: 1 };
+  inventory[0] = { itemId: 'plank', count: 5 };
+  assert.equal(tryCraftInventoryRecipe(inventory, 'tool_hammer'), null);
+  assert.equal(inventory[GAME_CONFIG.HOTBAR_SIZE]?.itemId, 'tool_hammer');
+});
+
+test('a new hotbar stack takes priority over merging with a stack in the backpack', () => {
+  const { inventory } = createInitialPlayerSave('fresh', 'fresh');
+  const recipe: readonly CraftingRecipe[] = [{ id: '[TEST] yield', category: 'tool',
+    ingredients: [{ itemId: 'plank', count: 1 }], output: { itemId: 'plastic', count: 3 } }];
+  inventory[1] = { itemId: 'plastic', count: 19 };
+  inventory[GAME_CONFIG.HOTBAR_SIZE] = { itemId: 'plastic', count: 10 };
+  assert.equal(tryCraftInventoryRecipe(inventory, '[TEST] yield', recipe), null);
+  assert.equal(inventory[1]?.count, 20);
+  assert.deepEqual(inventory[3], { itemId: 'plastic', count: 2 });
+  assert.equal(inventory[GAME_CONFIG.HOTBAR_SIZE]?.count, 10);
 });
