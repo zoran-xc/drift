@@ -95,6 +95,8 @@ const PIXEL_RATIO_CAP: Record<GraphicsQuality, number> = {
 const SKY_FOG_COLOR_HEX = 0xbfe7f5;
 const SKY_FOG_DENSITY = 0.0048;
 const SKY_BG_COLOR_HEX = 0x9bd7f0;
+const NEAR_WATERLINE = .15;
+const WET_LENS_DURATION = .60;
 
 function clampFov(fov: number): number {
   return Math.max(45, Math.min(110, fov));
@@ -120,6 +122,9 @@ export class DriftSceneManager {
   private readonly skipInRefraction: readonly THREE.Object3D[];
   private underwater = false;
   private underwaterPass: UnderwaterPass | null = null;
+  private readonly localWaterNormal = new THREE.Vector3(0, 1, 0);
+  private hasDived = false;
+  private wetLensRemaining = 0;
   private splashCloseup = false;
   private advancedQuality: GraphicsQuality = 'low';
   private contactDrops: readonly WorldDropData[] = [];
@@ -311,6 +316,12 @@ export class DriftSceneManager {
     this.applyModeVisuals();
     this.syncOceanQuality();
     this.startLoop();
+    // Leave the first visible frame alone; shader/target setup should not wait for the first dive.
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      if (this.disposed || this.underwaterPass) return;
+      this.underwaterPass = new UnderwaterPass(this.renderer);
+      this.underwaterPass.warm(this.scene, this.camera, this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh);
+    }));
   }
 
   public setEnvironmentSeed(seed: number): void {
@@ -403,6 +414,8 @@ export class DriftSceneManager {
   public setMode(mode: SceneMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
+    this.hasDived = false;
+    this.wetLensRemaining = 0;
     this.applyModeVisuals();
   }
 
@@ -711,19 +724,45 @@ export class DriftSceneManager {
           // Opaque capture already rendered the same scene's shadow map.
           shadow.autoUpdate = false;
         }
-        const eye = this.camera.position;
-        const depth = this.underwater ? getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale) - eye.y : 0;
-        if (depth > .05) {
-          this.underwaterPass ??= new UnderwaterPass(this.renderer);
-          this.underwaterPass.render(this.scene, this.camera, depth, sky.daylight, sky.lightDirection);
-        } else {
-          this.renderer.render(this.scene, this.camera);
-        }
+        this.renderView(running ? dtSec : 0);
       } finally {
         shadow.autoUpdate = previousAutoUpdate;
       }
     };
     this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  private renderView(dtSec: number): void {
+    const sky = this.atmosphere;
+    const roomView = this.mode === 'room' && !(sky.preview && this.splashCloseup);
+    const eye = this.camera.position;
+    const depth = roomView ? getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale) - eye.y : -.5;
+    const nearWaterline = Math.abs(depth) < NEAR_WATERLINE;
+
+    if (depth > .12) {
+      this.hasDived = true;
+      this.wetLensRemaining = 0;
+    } else if (depth < -.04 && this.hasDived) {
+      this.hasDived = false;
+      this.wetLensRemaining = WET_LENS_DURATION;
+    }
+    this.wetLensRemaining = depth < -.40 ? 0 : Math.max(0, this.wetLensRemaining - dtSec);
+    const wetLens = this.wetLensRemaining / WET_LENS_DURATION;
+
+    if (depth >= 0 || nearWaterline || wetLens > 0) {
+      if (nearWaterline) {
+        // Use the same wave as the player's immersion and estimate its local tangent.
+        const d = .35;
+        const sample = (x: number, z: number) => getWaveHeight(x, z, sky.waveTime, sky.sea.waveScale);
+        this.localWaterNormal.set(sample(eye.x - d, eye.z) - sample(eye.x + d, eye.z), 2 * d,
+          sample(eye.x, eye.z - d) - sample(eye.x, eye.z + d)).normalize();
+      }
+      this.underwaterPass ??= new UnderwaterPass(this.renderer);
+      this.underwaterPass.render(this.scene, this.camera, depth, sky.daylight, sky.lightDirection,
+        nearWaterline, this.localWaterNormal, wetLens, this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private update(dtSec: number, nowMs: number, worldTimeMs: number, worldFrozen: boolean): void {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WaterlineMask } from './waterline-mask.js';
 
 /** Single depth-aware composite; above water the scene renders directly as before. */
 export class UnderwaterPass {
@@ -8,6 +9,7 @@ export class UnderwaterPass {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly size = new THREE.Vector2();
+  private readonly waterline = new WaterlineMask();
 
   public constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
@@ -24,6 +26,12 @@ export class UnderwaterPass {
         uViewToWorld: { value: new THREE.Matrix3() },
         uCameraRange: { value: new THREE.Vector2() },
         uDepthBelowSurface: { value: 0 },
+        uSurfaceNormal: { value: new THREE.Vector3(0, 1, 0) },
+        uWaterline: { value: false },
+        uWaterlineMask: { value: this.waterline.target.texture },
+        uHasMask: { value: false },
+        uWetLens: { value: 0 },
+        uTexel: { value: new THREE.Vector2() },
         uDaylight: { value: 0 },
         uLightDirection: { value: new THREE.Vector3() },
       },
@@ -46,30 +54,62 @@ export class UnderwaterPass {
         uniform mat3 uViewToWorld;
         uniform vec2 uCameraRange;
         uniform float uDepthBelowSurface;
+        uniform vec3 uSurfaceNormal;
+        uniform bool uWaterline;
+        uniform sampler2D uWaterlineMask;
+        uniform bool uHasMask;
+        uniform float uWetLens;
+        uniform vec2 uTexel;
         uniform float uDaylight;
         uniform vec3 uLightDirection;
         varying vec2 vUv;
         varying vec3 vRay;
         void main() {
           vec3 sceneColor = texture2D(uColor, vUv).rgb;
+          vec3 direction = uViewToWorld * normalize(vRay);
+          float wetSide = step(0., uDepthBelowSurface);
+          float meniscus = 0.;
+          if (uWaterline) {
+            // Displaced water determines coverage; the tangent fills rays with no surface hit.
+            float lensDepth = uDepthBelowSurface - dot(uSurfaceNormal, uViewToWorld * vRay) * uCameraRange.x;
+            float edge = max(.0002, fwidth(lensDepth) * 1.5);
+            wetSide = smoothstep(-edge, edge, lensDepth);
+            if (uHasMask) {
+              vec2 coverage = texture2D(uWaterlineMask, vUv).rg;
+              wetSide = coverage.r + wetSide * (1. - coverage.g);
+            }
+            meniscus = min(1., fwidth(wetSide) * 1.8);
+          }
+          if (uWetLens > 0.) {
+            // A few uneven soft patches cling near the edges; the reticle remains clear.
+            vec2 a = (vUv - vec2(.17, .62 - .045 * (1. - uWetLens))) * vec2(8., 5.6);
+            vec2 b = (vUv - vec2(.83, .44 - .035 * (1. - uWetLens))) * vec2(10., 6.4);
+            float drop = (1. - smoothstep(.10, 1., dot(a, a))) + (1. - smoothstep(.08, 1., dot(b, b)));
+            if (drop > 0.) {
+              vec2 blur = vec2(3.5, 1.5) * uTexel;
+              vec2 bend = (a * step(dot(a, a), 1.) + b * step(dot(b, b), 1.)) * (3. * uWetLens) * uTexel;
+              vec3 soft = (texture2D(uColor, vUv + bend + blur).rgb + texture2D(uColor, vUv + bend - blur).rgb) * .5;
+              sceneColor = mix(sceneColor, soft * (1. + .04 * drop), drop * uWetLens * .65 * (1. - wetSide));
+            }
+          }
+
           float depth = texture2D(uDepth, vUv).r;
           float nearClip = uCameraRange.x;
           float farClip = uCameraRange.y;
           float viewZ = nearClip * farClip / mix(farClip, nearClip, depth);
           float distanceInWater = min(100., viewZ * length(vRay));
-          vec3 direction = uViewToWorld * normalize(vRay);
 
           // Longer underwater paths lose warm wavelengths first; backscatter fills in lost contrast.
           vec3 transmittance = exp(-vec3(.26, .107, .071) * distanceInWater);
           float sunFacing = max(0., dot(direction, uLightDirection));
           float facingUp = smoothstep(-.38, .83, direction.y);
           float light = (.53 + .40 * facingUp + .21 * pow(sunFacing, 5.))
-            * exp(-.11 * uDepthBelowSurface);
+            * exp(-.11 * max(0., uDepthBelowSurface));
           vec3 scatter = mix(vec3(.002, .015, .028), vec3(.014, .105, .145), uDaylight) * light;
           vec3 color = sceneColor * transmittance + scatter * (1. - transmittance);
-          // Fade in just below the wave so the camera hysteresis cannot flash the whole screen.
-          float submerged = smoothstep(.05, .23, uDepthBelowSurface);
-          gl_FragColor = vec4(mix(sceneColor, color, submerged), 1.);
+          float maskFade = 1. - smoothstep(.075, .135, abs(uDepthBelowSurface));
+          vec3 composite = mix(sceneColor, color, wetSide);
+          gl_FragColor = vec4(composite * (1. - meniscus * maskFade * .12), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -80,14 +120,38 @@ export class UnderwaterPass {
     this.scene.add(triangle);
   }
 
-  public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, depth: number, daylight: number,
-    lightDirection: THREE.Vector3): void {
-    const renderer = this.renderer;
-    renderer.getDrawingBufferSize(this.size);
-    const { x: width, y: height } = this.size;
-    if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height);
-    const previous = renderer.getRenderTarget();
+  public warm(scene: THREE.Scene, camera: THREE.Camera, water: THREE.Object3D): void {
+    this.resize();
+    this.renderer.initRenderTarget(this.target);
+    this.renderer.compile(this.scene, this.camera);
+    const previous = this.renderer.getRenderTarget();
     try {
+      this.renderer.setRenderTarget(this.target);
+      this.renderer.compile(scene, camera);
+    } finally {
+      this.renderer.setRenderTarget(previous);
+    }
+    this.waterline.warm(this.renderer, water, this.target.width, this.target.height);
+  }
+
+  private resize(): void {
+    this.renderer.getDrawingBufferSize(this.size);
+    const width = Math.max(1, this.size.x);
+    const height = Math.max(1, this.size.y);
+    if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height);
+  }
+
+  public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, depth: number, daylight: number,
+    lightDirection: THREE.Vector3, nearWaterline: boolean, surfaceNormal: THREE.Vector3,
+    wetLens: number, water: THREE.Object3D): void {
+    const renderer = this.renderer;
+    this.resize();
+    const previous = renderer.getRenderTarget();
+    let hasMask = false;
+    try {
+      if (nearWaterline) {
+        hasMask = this.waterline.render(renderer, camera, water, this.target.width, this.target.height);
+      }
       renderer.setRenderTarget(this.target);
       renderer.render(scene, camera);
     } finally {
@@ -97,7 +161,12 @@ export class UnderwaterPass {
     this.material.uniforms.uInvProjection!.value.copy(camera.projectionMatrixInverse);
     this.material.uniforms.uViewToWorld!.value.setFromMatrix4(camera.matrixWorld);
     this.material.uniforms.uCameraRange!.value.set(camera.near, camera.far);
-    this.material.uniforms.uDepthBelowSurface!.value = Math.max(0, depth);
+    this.material.uniforms.uDepthBelowSurface!.value = depth;
+    this.material.uniforms.uWaterline!.value = nearWaterline;
+    this.material.uniforms.uHasMask!.value = hasMask;
+    this.material.uniforms.uSurfaceNormal!.value.copy(surfaceNormal);
+    this.material.uniforms.uWetLens!.value = wetLens;
+    this.material.uniforms.uTexel!.value.set(1 / this.target.width, 1 / this.target.height);
     this.material.uniforms.uDaylight!.value = daylight;
     this.material.uniforms.uLightDirection!.value.copy(lightDirection);
     renderer.render(this.scene, this.camera);
@@ -105,6 +174,7 @@ export class UnderwaterPass {
 
   public dispose(): void {
     this.target.dispose();
+    this.waterline.dispose();
     this.quad.dispose();
     this.material.dispose();
   }
