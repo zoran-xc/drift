@@ -24,7 +24,7 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
     uOpticsViewport: { value: size },
     uOpticsProjection: { value: new THREE.Matrix4() },
     uOpticsInvProjection: { value: new THREE.Matrix4() },
-    uOpticsCameraWorld: { value: new THREE.Matrix4() },
+    uOpticsCaptureSize: { value: new THREE.Vector2() },
   };
   Object.assign(material.uniforms, uniforms);
   material.fragmentShader = original.replace('void main() {', OPTICS_FUNCTIONS + '\nvoid main() {').replace(colorStage, opticalColor);
@@ -39,6 +39,7 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
       const width = Math.max(1, Math.round(size.x * scale));
       const height = Math.max(1, Math.round(size.y * scale));
       if (target.width !== width || target.height !== height) target.setSize(width, height);
+      uniforms.uOpticsCaptureSize.value.set(width, height);
 
       const previous = renderer.getRenderTarget();
       const face = renderer.getActiveCubeFace();
@@ -58,7 +59,6 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
       }
       uniforms.uOpticsProjection.value.copy(camera.projectionMatrix);
       uniforms.uOpticsInvProjection.value.copy(camera.projectionMatrixInverse);
-      uniforms.uOpticsCameraWorld.value.copy(camera.matrixWorld);
     },
     dispose() {
       if (disposed) return;

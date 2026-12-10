@@ -16,19 +16,20 @@ float raftBlend(vec2 p) {
 export const COLOR_STAGE = 'vec3 color = mix(body, reflection, min(fresnel, 0.91));';
 export const OPTICAL_COLOR = /* glsl */ `
   ${COLOR_STAGE}
+  vec3 surface = (viewMatrix * vec4(vWorld, 1.)).xyz;
+  vec3 surfaceNormal = normalize(cross(dFdx(surface), dFdy(surface)));
   if (gl_FrontFacing && depth < 42.0) {
     vec2 uv = gl_FragCoord.xy / uOpticsViewport;
-    vec3 surface = (viewMatrix * vec4(vWorld, 1.)).xyz;
     vec3 viewNormal = normalize(mat3(viewMatrix) * N);
     vec3 viewEye = normalize(-surface);
-    vec3 transmitted = opticsRefraction(uv, surface, viewEye, viewNormal, body);
+    vec3 transmitted = opticsRefraction(uv, surface, viewEye, viewNormal, surfaceNormal, body);
     vec3 reflected = reflection;
     float trust = smoothstep(.075,.16,fresnel) * (1.0 - smoothstep(18.0,36.0,depth));
     #ifdef DRIFT_DEFAULT_WATER
       trust *= 1.0 - smoothstep(12.0, 24.0, depth);
     #endif
     if (trust > 0.0) {
-      reflected = mix(reflection, opticsReflection(surface, viewEye, viewNormal, vWorld, reflection), trust);
+      reflected = mix(reflection, opticsReflection(surface, viewEye, viewNormal, surfaceNormal, reflection), trust);
     }
     color = mix(color, mix(transmitted, reflected, min(fresnel, 0.91)), 1.0 - smoothstep(26.0, 42.0, depth));
   }
