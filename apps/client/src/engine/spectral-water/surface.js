@@ -53,6 +53,7 @@ varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
 varying vec4 vDisturbance;
+varying float vStormLip;
 
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -85,7 +86,8 @@ void main() {
   vec4 hurricane = hurricaneSwell(vSample, cameraPosition.xz, uRaft, stormBlend);
   // Preserve local contact waves, but don't stack two full sea states offshore.
   displacement.y = displacement.y * (1. - .72 * stormBlend) + hurricane.x;
-  vDisturbance = vec4(crossing.yz + hurricane.yz, max(crossing.w, hurricane.w), stormBlend);
+  vDisturbance = vec4(crossing.yz + hurricane.yz, crossing.w, stormBlend);
+  vStormLip = hurricane.w;
   // Short circular pulses deform only the visible water; collisions still use the shared sea plane.
   if (distanceToEye < 34.0) {
     for (int i = 0; i < 4; ++i) {
@@ -114,6 +116,7 @@ uniform sampler2D uDisp0, uDisp1, uDisp2, uSlope0, uSlope1, uSlope2, uSlope3;
 uniform vec4 uLength;
 uniform vec3 uHorizon, uSunColor, uLightDirection;
 uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
+uniform vec4 uStormSwell;
 uniform vec3 uFogColor;
 uniform float uSeaFog;
 ${RAFT_WATER}
@@ -121,6 +124,7 @@ varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
 varying vec4 vDisturbance;
+varying float vStormLip;
 ${UNDERWATER_SURFACE}
 ${MARINE_MIST}
 
@@ -173,13 +177,26 @@ void main() {
   float j2 = texture2D(uDisp2, p2).a;
   float fold = 1.0 - min(min(j0, mix(1.0, j1, mid)), mix(1.0, j2, fine));
   float onset = mix(0.78, 0.34, uFoam);
-  float cover = smoothstep(onset, onset + 0.39, fold) * uFoam;
+  // Packed folding repeats with the short FFT tile. It no longer describes
+  // the tall offshore surface where the spectral displacement has receded.
+  float cover = smoothstep(onset, onset + 0.39, fold) * uFoam * (1.0 - .94 * vDisturbance.w);
   float textureMask = 0.5 + 0.5 * sin(vSample.x * 3.23 + cos(vSample.y * 4.21)) *
     sin(vSample.y * 2.88 - sin(vSample.x * 4.05));
   float lace = mix(1.0, mix(0.55, 1.0, smoothstep(0.09, 0.75, textureMask + cover * 0.31)), fine);
   float streaks = smoothstep(.34, .78, textureMask + .33 * vDisturbance.z);
   float tornLip = vDisturbance.z * uFoam * streaks * .70;
-  float foam = clamp(max(cover * lace, tornLip) * (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
+  float stormLip = 0.0;
+  if (vStormLip > .001) {
+    // Tear the foam ribbon along the actual long crest, not the FFT axes.
+    vec2 heading = uStormSwell.xy;
+    float along = dot(vSample, vec2(-heading.y, heading.x));
+    float across = dot(vSample, heading);
+    float holes = .50 + .25 * sin(along * .37 + .66 * sin(across * .29))
+      + .15 * sin(along * 1.07 - across * .51) + .10 * sin(along * 2.41 + across * .83);
+    stormLip = vStormLip * uFoam * .84 * smoothstep(.25, .67, holes);
+  }
+  float foam = clamp(max(max(cover * lace, tornLip), stormLip) *
+    (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
   vec3 pale = mix(vec3(0.18, 0.37, 0.43), vec3(0.86, 0.91, 0.88), sky);
   color = mix(color, pale * (0.64 + 0.36 * nl), foam);
   if (!gl_FrontFacing) {
