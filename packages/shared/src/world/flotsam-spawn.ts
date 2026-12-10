@@ -127,6 +127,7 @@ export function createFlotsamSpawnRules(context: FlotsamSpawnContext) {
   return {
     anchors,
     inRange,
+    canSee,
     zone(point: FlotsamPosition): FlotsamSpawnZone {
       if (observers.some(o => distanceSquared(o, point) < config.playerSafeRadius ** 2)
           || ships.some(ship => ship.near(point))) return 'near';

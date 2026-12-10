@@ -58,6 +58,7 @@ export class FlotsamRoomState extends Schema {
   emerging = false;
   respawnAt = 0;
   outsideSince?: number;
+  passingShipId?: string;
 }
 
 defineTypes(FlotsamRoomState, {

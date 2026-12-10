@@ -88,6 +88,6 @@ export interface SurfaceDriftVelocity {
   vz: number;
 }
 
-export type FlotsamSaveData = FlotsamPosition & SurfaceDriftVelocity & Partial<FlotsamBody> & { respawnAt?: number };
+export type FlotsamSaveData = FlotsamPosition & SurfaceDriftVelocity & Partial<FlotsamBody> & { respawnAt?: number; passingShipId?: string };
 
 export const STARTER_FLOTSAM_PENDING = 'starterFlotsamPending';

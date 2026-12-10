@@ -58,7 +58,7 @@ function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
   const bodies: FlotsamSaveData[] = [];
   for (const body of raw) {
     if (!body || typeof body !== 'object') return undefined;
-    const { x, z, vx, vz, kind, active, generation, respawnAt, surfaceOffset, emerging } = body as Partial<FlotsamSaveData>;
+    const { x, z, vx, vz, kind, active, generation, respawnAt, surfaceOffset, emerging, passingShipId } = body as Partial<FlotsamSaveData>;
     if (typeof x !== 'number' || typeof z !== 'number' || typeof vx !== 'number' || typeof vz !== 'number'
         || ![x, z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
         || ![vx, vz].every((n) => Number.isFinite(n) && Math.abs(n) <= 10)) return undefined;
@@ -68,6 +68,7 @@ function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
       ...(typeof active === 'boolean' ? { active } : {}),
       ...(typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : {}),
       ...(typeof respawnAt === 'number' && Number.isFinite(respawnAt) && respawnAt >= 0 ? { respawnAt } : {}),
+      ...(typeof passingShipId === 'string' && passingShipId.length > 0 && passingShipId.length <= 120 ? { passingShipId } : {}),
       ...(emerging === true && typeof surfaceOffset === 'number' && Number.isFinite(surfaceOffset)
         && surfaceOffset < 0 ? { emerging: true, surfaceOffset: Math.max(-18, surfaceOffset) } : {}),
     });

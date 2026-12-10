@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, getFlotsamCellKey,
-  getShipFlagAnchor, getShipFlagLocal, sampleOceanCurrent, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver } from '@drift/shared';
+  createInitialWorldSnapshot, getShipFlagAnchor, getShipFlagLocal, migrateWorldSnapshot, sampleOceanCurrent, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver, type FlotsamSaveData } from '@drift/shared';
 import { parsePlayerMovePayload } from '../src/systems/movement-system.js';
-import { createFlotsamSpawnMemory, findFlotsamForPickup, refreshNaturalFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
+import { createFlotsamSpawnMemory, findFlotsamForPickup, refreshNaturalFlotsam, retireFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
 
 test('surface current moves debris, near-surface swimmers shove it aside, and the hull deflects it', () => {
   const current = { x: 0.42, z: 0.16 };
@@ -33,6 +33,8 @@ test('surface current moves debris, near-surface swimmers shove it aside, and th
 
 });
 
+
+import { createFlotsamPassage, passageLongitudinal } from '../src/systems/flotsam-passage.js';
 
 const observed = (x = 0, z = 0, y = 0, yaw = 0, pitch = 0): FlotsamObserver => ({ x, z, y, yaw, pitch });
 const makeSlot = (x = 0, z = 0, active = false) => ({
@@ -149,7 +151,7 @@ test('starter debris is nearby and immediately collectable, ordinary births rese
   const ship = createStarterShipConstruct();
   const count = seedStarterFlotsam(pool, ship, 42);
   assert.ok(count >= 4 && count <= 6);
-  assert.ok(pool.slice(0, count).every(item => item.active && Math.hypot(item.x, item.z) < 22 && !isPositionOverRaft(ship, item.x, item.z)));
+  assert.ok(pool.slice(0, count).every(item => item.active && Math.hypot(item.x, item.z) < 60 && !isPositionOverRaft(ship, item.x, item.z)));
   const first = pool[0]!;
   assert.ok(findFlotsamForPickup(pool, getFlotsamPickupId(0, 1), { x: first.x, y: 0, z: first.z }, 3));
   const dormant = [makeSlot()];
@@ -197,4 +199,82 @@ test('rare rise can start directly below yellow hull only after its cooldown, th
   assert.equal(rising.emerging, false);
   assert.ok(!isPositionOverRaft(ship, rising.x, rising.z, .4));
   assert.ok(findFlotsamForPickup(pool, getFlotsamPickupId(0, 1), { x: rising.x, y: 0, z: rising.z }, 5));
+});
+
+test('seeded salvage passes the moving raft promptly and keeps arriving over five minutes', (t) => {
+  for (const seed of [1, 42, 128, 501, 2026, 32891]) {
+    const ship = createStarterShipConstruct();
+    const pool = Array.from({ length: 64 }, () => makeSlot() as ReturnType<typeof makeSlot> & { passingShipId?: string });
+    const memory = createFlotsamSpawnMemory(seed, 0);
+    assert.equal(seedStarterFlotsam(pool, ship, seed), 6);
+    const crossed = new Set<string>();
+    const passages: number[] = [];
+    const step = .2;
+    const initial = createFlotsamPassage(ship, seed)!;
+    const lanes = pool.slice(0, 6).map(body => passageLongitudinal(initial, body));
+    const spacing = lanes.slice(1).map((along, i) => lanes[i]! - along);
+    assert.ok(spacing.every(gap => gap >= 5.5 && gap <= 10.5));
+    assert.ok(spacing.some(gap => Math.abs(gap - spacing[0]!) > 1));
+    for (let frame = 1; frame <= 5 * 60 / step; frame++) {
+      const current = sampleOceanCurrent(seed, ship.origin.x, ship.origin.z);
+      const hull = { x: .55 * current.x, z: .55 * current.z };
+      ship.origin.x += hull.x * step;
+      ship.origin.z += hull.z * step;
+      const lane = createFlotsamPassage(ship, seed, hull)!;
+      const at = frame * step;
+      const observer = observed(ship.origin.x, ship.origin.z, 0, (at / 13) % (2 * Math.PI));
+      pool.forEach((body, slot) => {
+        if (!body.active || body.passingShipId !== ship.id) return;
+        const id = getFlotsamPickupId(slot, body.generation);
+        stepFloatingBody(body, .3, [], ship, lane.velocity, step);
+        if (crossed.has(id) || passageLongitudinal(lane, body) < 0) return;
+        const relative = Math.hypot(body.vx - hull.x, body.vz - hull.z);
+        assert.ok(relative >= .5 && relative <= .8);
+        assert.ok(Math.hypot(lane.center.x - body.x, lane.center.z - body.z, 1.6) < 4.2, JSON.stringify({ seed, at, body, lane }));
+        assert.ok(findFlotsamForPickup(pool, id, observer, 4.8));
+        crossed.add(id);
+        passages.push(at);
+      });
+      if (frame % 5 === 0) refreshNaturalFlotsam(pool, { ships: [ship], observers: [observer] }, at * 1000,
+        seed, memory, [], true, () => .9, () => 1, [lane]);
+    }
+    t.diagnostic(`seed ${seed}: visits ${passages.length}, first ${passages[0]} s, last ${passages.at(-1)} s`);
+    assert.ok(passages[0]! < 4);
+    const gaps = passages.slice(1).map((at, i) => at - passages[i]!);
+    assert.ok(passages.length >= 23 && passages.at(-1)! > 275);
+    assert.ok(Math.max(...gaps) < 36);
+    const averageMeters = .65 * gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    t.diagnostic(`seed ${seed}: mean gap ${averageMeters.toFixed(1)} m`);
+    assert.ok(averageMeters >= 7 && averageMeters <= 9);
+  }
+});
+
+test('passing lane retains save identity and clears a picked-up generation', () => {
+  const ship = createStarterShipConstruct();
+  const pool = Array.from({ length: 64 }, () => makeSlot()) as (ReturnType<typeof makeSlot> & FlotsamSaveData)[];
+  seedStarterFlotsam(pool, ship, 42);
+  const snap = createInitialWorldSnapshot({ name: 'flow', worldSeed: 42 });
+  const reopened = migrateWorldSnapshot({ ...snap, constructs: [ship], flotsam: pool });
+  const first = reopened.flotsam![0]!;
+  assert.equal(first.passingShipId, ship.id);
+  assert.equal(first.generation, 1);
+  const oldId = getFlotsamPickupId(0, pool[0]!.generation);
+  retireFlotsam(pool[0]!, 2500);
+  assert.equal(pool[0]!.passingShipId, undefined);
+  assert.equal(findFlotsamForPickup(pool, oldId, { x: pool[0]!.x, y: 0, z: pool[0]!.z }, 4.8), undefined);
+});
+
+test('co-op passage uses the shared room cap and gives separate ships upstream slots', () => {
+  const a = createStarterShipConstruct();
+  const b = { ...createStarterShipConstruct(), id: 'boat-b', origin: { x: 400, y: 0, z: 0 } };
+  const pool = Array.from({ length: 64 }, () => makeSlot() as ReturnType<typeof makeSlot> & { passingShipId?: string });
+  const manual = Array.from({ length: 60 }, (_, i) => ({ x: 1000 + i * 10, z: 0 }));
+  const memory = createFlotsamSpawnMemory(42, 0);
+  const ctx = { ships: [a, b], observers: [observed(), observed(400), observed(180, 20)] };
+  const lanes = [createFlotsamPassage(a, 42)!, createFlotsamPassage(b, 42)!];
+  for (let seconds = 1; seconds <= 30; seconds++) {
+    refreshNaturalFlotsam(pool, ctx, seconds * 1000, 42, memory, manual, true, () => .5, () => 1, lanes);
+    assert.ok(pool.filter(body => body.active).length + manual.length <= FLOTSAM_SPAWN_CONFIG.roomCap);
+  }
+  for (const ship of [a,b]) assert.ok(pool.some(body => body.active && body.passingShipId === ship.id));
 });

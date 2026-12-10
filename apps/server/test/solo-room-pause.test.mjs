@@ -216,7 +216,7 @@ test('new room synchronizes nearby starter debris once, and reopening a checkpoi
   const entries = await waitFor(() => host.state?.players?.has(identity) && host.state.flotsam?.length &&
     Array.from(host.state.flotsam).filter(body => body.active), 'starting state not replicated');
   assert.ok(entries.length > 0 && entries.length <= FLOTSAM_SPAWN_CONFIG.starterCount);
-  assert.ok(entries.every(body => !body.emerging && Math.hypot(body.x - flag.x, body.z - flag.z) < 22));
+  assert.ok(entries.every(body => !body.emerging && Math.hypot(body.x - flag.x, body.z - flag.z) < 60));
   const slot = host.state.flotsam[0];
   assert.ok(Math.hypot(slot.x - flag.x, slot.z - flag.z) < 4.8);
   host.send(ClientMessage.PICKUP_DROP, { dropId: getFlotsamPickupId(0, slot.generation) });
@@ -227,6 +227,8 @@ test('new room synchronizes nearby starter debris once, and reopening a checkpoi
   await waitFor(() => saved?.flotsam?.length, 'starter checkpoint not captured');
   assert.equal(saved.worldFlags[STARTER_FLOTSAM_PENDING], false);
   assert.equal(saved.flotsam[0].active, false);
+  assert.equal(saved.flotsam[0].passingShipId, undefined);
+  assert.equal(saved.flotsam[1].passingShipId, snapshot.constructs[0].id);
   assert.ok(saved.nextFlotsamEmergenceAt > saved.worldTimeMs);
   await host.leave(true);
   const reopened = await connection.create(WORLD_ROOM_NAME, { ...options, snapshot: saved });

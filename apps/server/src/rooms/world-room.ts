@@ -48,6 +48,7 @@ import {
   type WorldSnapshot,
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
+import { createFlotsamPassage } from '../systems/flotsam-passage.js';
 import { createFlotsamSpawnMemory, mergeTouchingLeaves, refreshNaturalFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
 import { mergeTouchingParcels, sampleDropDeckWave, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
@@ -252,13 +253,20 @@ export class WorldRoom extends Room<WorldRoomState> {
         if (motion) this.broadcast(ServerMessage.RAFT_MOTION, motion);
       }
       const now = getRoomTimeMs(this.worldClock, Date.now());
+      const lanes = ships.flatMap(ship => {
+        const lane = createFlotsamPassage(ship, seed, ship === construct ? { x: hullVx, z: hullVz } : undefined);
+        return lane ? [lane] : [];
+      });
       this.state.flotsam.forEach((body, index) => {
         if (!body.active) return;
         const { radius, waterBody: { massKg, volumeM3 } } = getFlotsamPhysicalShape(body.kind, getFlotsamVisualIndex(index, body.generation));
         const response = floatingResponse(volumeM3, massKg);
         if (body.emerging) stepEmergingFlotsam(body, radius, ships, seed, dt, response);
-        else stepFloatingBody(body, radius, living, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
-          response, canFloatAt, otherHulls);
+        else {
+          const lane = body.passingShipId ? lanes.find(item => item.shipId === body.passingShipId) : undefined;
+          stepFloatingBody(body, radius, living, construct, lane?.velocity ?? sampleOceanCurrent(seed, body.x, body.z), dt,
+            response, canFloatAt, otherHulls);
+        }
       });
       mergeTouchingLeaves(this.state.flotsam, now);
       const dropConstruct = this.snapshot.constructs[0];
@@ -285,7 +293,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       const manualFloating = spawnAllowed ? [...this.state.drops.values()].filter(body => body.phase === 'floating') : [];
       if (spawnAllowed) nextSpawnAt = now + FLOTSAM_SPAWN_CONFIG.spawnIntervalMs;
       refreshNaturalFlotsam(this.state.flotsam, { ships: this.snapshot.constructs, observers: swimmers },
-        now, seed, spawnMemory, manualFloating, spawnAllowed);
+        now, seed, spawnMemory, manualFloating, spawnAllowed, undefined, undefined, lanes);
       this.snapshot.nextFlotsamEmergenceAt = spawnMemory.nextEmergenceAt;
       const connected = new Set(this.userToClient.keys());
       advancePlayerLife(swimmers, connected, player => savePlayerLife(player, this.snapshot.players[player.userId]));
@@ -797,8 +805,9 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.snapshot.updatedAt = Date.now();
     this.snapshot.drops = [...this.state.drops.values()].map(saveWorldDrop);
     const flotsam: NonNullable<WorldSnapshot['flotsam']> = [];
-    this.state.flotsam.forEach(({ x, z, vx, vz, kind, active, generation, respawnAt, emerging, surfaceOffset }) =>
-      flotsam.push({ x, z, vx, vz, kind, active, generation, respawnAt, ...(emerging ? { emerging, surfaceOffset } : {}) }));
+    this.state.flotsam.forEach(({ x, z, vx, vz, kind, active, generation, respawnAt, emerging, surfaceOffset, passingShipId }) =>
+      flotsam.push({ x, z, vx, vz, kind, active, generation, respawnAt, ...(emerging ? { emerging, surfaceOffset } : {}),
+        ...(passingShipId ? { passingShipId } : {}) }));
     this.snapshot.flotsam = flotsam;
     this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
     this.snapshot.dayOffsetSec = this.worldClock.dayOffsetSec ?? 0;
