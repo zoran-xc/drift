@@ -14,7 +14,9 @@ export class UnderwaterPass {
   public constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+      stencilBuffer: true,
+      depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type, undefined,
+        undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat),
     });
     this.target.texture.name = 'drift-underwater-color';
     this.quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 
-test('pickup outlines the nominated mesh in white, brightens nearby, and detaches with focus', async (t) => {
+test('pickup feathers only the selected silhouette, keeps depth, and releases its derived geometry', async (t) => {
   const vite = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
     optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
@@ -26,19 +26,36 @@ test('pickup outlines the nominated mesh in white, brightens nearby, and detache
   camera.position.set(-2, 0, 5);
   outline.update(model, camera);
   assert.equal(outline.mesh.parent, model);
-  assert.equal(outline.mesh.children.length, 1, 'the label is not a second outline');
-  const line = outline.mesh.children[0];
-  assert.equal(line.material.color.getHex(), 0xffffff);
-  assert.ok(Math.abs(line.matrix.elements[12] - .15) < 1e-8);
-  assert.ok(line.geometry.getAttribute('position').count > 0);
-  const faint = line.material.opacity;
+  assert.equal(outline.mesh.children.length, 2, 'one stencil mask and one feather mesh; the label is not outlined');
+  const [mask, rim] = outline.mesh.children;
+  assert.equal(mask.geometry, body.geometry, 'the mask follows the real selected surface');
+  assert.equal(mask.material.colorWrite, false);
+  assert.equal(mask.material.stencilZPass, THREE.ReplaceStencilOp);
+  assert.equal(rim.material.stencilFunc, THREE.NotEqualStencilFunc);
+  assert.equal(rim.material.depthTest, true);
+  assert.equal(rim.material.depthWrite, false);
+  assert.ok(mask.renderOrder < rim.renderOrder);
+  assert.ok(Math.abs(rim.matrix.elements[12] - .15) < 1e-8);
+  assert.equal(rim.isLine, undefined, 'not a hard white line');
+  assert.equal(rim.geometry.getAttribute('edgeEnd').count, 18 * 4, 'duplicated box face vertices weld for silhouette adjacency');
+  const faint = rim.material.uniforms.uOpacity.value;
   camera.position.z = 1.6;
   outline.update(model, camera);
-  assert.ok(line.material.opacity > faint);
+  assert.ok(rim.material.uniforms.uOpacity.value > faint);
+  assert.ok(rim.material.uniforms.uOpacity.value <= .17);
+  body.visible = false;
+  outline.update(model, camera);
+  assert.equal(rim.visible, false);
+  assert.equal(mask.visible, false);
+  let released = false, sourceReleased = false;
+  rim.geometry.addEventListener('dispose', () => { released = true; });
+  geo.addEventListener('dispose', () => { sourceReleased = true; });
   outline.update(null, camera);
   assert.equal(outline.mesh.parent, null);
   assert.equal(outline.mesh.children.length, 0);
   assert.equal(model.children.length, 2);
+  assert.ok(released);
+  assert.ok(!sourceReleased);
   outline.dispose();
   mat.dispose();
   geo.dispose();

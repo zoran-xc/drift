@@ -247,6 +247,7 @@ export class DriftSceneManager {
     this.scene.add(this.firstPersonBody.group);
 
     this.renderer = new THREE.WebGLRenderer({
+      stencil: true,
       antialias: this.quality !== 'low',
       powerPreference: 'high-performance',
     });
