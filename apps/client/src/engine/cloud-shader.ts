@@ -2,7 +2,7 @@ import { CONVECTIVE_GLSL } from './convective-volume.js';
 
 export const CLOUD_PARAMS_GLSL = /* glsl */ `
   uniform vec3 uSunDirection, uMoonDirection;
-  uniform float uDaylight, uCloudCover, uCloudLayers, uStorm, uCloudLight, uStormCeiling;
+  uniform float uDaylight, uCloudCover, uCloudLayers, uStorm, uCloudLight, uStormCeiling, uCloudIndirect;
   uniform vec4 uCloudDrift, uCloudAltitudes;
   uniform vec2 uHighCloudDrift, uCloudStructure;
   uniform vec3 uCloudBands;

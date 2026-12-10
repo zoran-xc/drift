@@ -202,6 +202,7 @@ export class SkyDome {
     uCloudAltitudes: { value: new THREE.Vector4(1, 1, 1, 1) },
     uCloudStructure: { value: new THREE.Vector2() },
     uCloudLight: { value: 1 },
+    uCloudIndirect: { value: 0 },
     uStormCeiling: { value: 0 },
     uCloudDrift: { value: new THREE.Vector4() },
     uHighCloudDrift: { value: new THREE.Vector2() },
@@ -227,6 +228,10 @@ export class SkyDome {
     this.domeMesh.renderOrder = -10;
     this.domeMesh.frustumCulled = false;
     this.group.add(this.domeMesh);
+  }
+
+  public setIndirectLighting(enabled: boolean): void {
+    this.uniforms.uCloudIndirect.value = enabled ? 1 : 0;
   }
 
   public setQuality(quality: GraphicsQuality): void {

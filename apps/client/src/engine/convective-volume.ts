@@ -88,7 +88,18 @@ export const CONVECTIVE_GLSL = /* glsl */ `
         #endif
         float lit = .17 + .70*exp(-2.22*sunward-.40*segmentMass);
         float absorbed = 1. - exp(-cloudExtinction(segmentMass)*stepTau);
-        scatter += transmittance*absorbed*cloudLighting(palette,lit,h);
+        vec3 illumination = cloudLighting(palette,lit,h);
+        if (uCloudIndirect > .5) {
+          // Directional sky entry through the same column, plus a bounded
+          // scattered contribution from nearby directly lit droplets.
+          float above = bankDensity(pos + vec3(0.,0.,.25),lod+.42,edge,tower,0.);
+          float skyEntry = exp(-1.62*above);
+          float transmittedSun = exp(-1.28*sunward);
+          float reScatter = (1.-exp(-.86*segmentMass)) * transmittedSun;
+          illumination += palette.ambient * (.26*skyEntry-.23*(1.-skyEntry));
+          illumination += palette.direct * (.14*reScatter);
+        }
+        scatter += transmittance*absorbed*illumination;
         transmittance *= 1.-absorbed;
         if (transmittance < .012) break;
       }

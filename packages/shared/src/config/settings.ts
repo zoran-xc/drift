@@ -33,8 +33,8 @@ export function resolveLighting(quality: GraphicsQuality, overrides: LightingOve
     indirect: !fast && (overrides.indirect ?? quality === 'high'),
     solarGlare: overrides.solarGlare ?? !fast,
     cloudShadows: overrides.cloudShadows ?? !fast,
-    raftShadows: overrides.raftShadows ?? !fast,
-    entityShadows: overrides.entityShadows ?? !fast,
+    raftShadows: !fast && (overrides.raftShadows ?? true),
+    entityShadows: !fast && (overrides.entityShadows ?? true),
     placedLights: overrides.placedLights ?? true,
   };
 }

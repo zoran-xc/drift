@@ -29,7 +29,7 @@ export function LightingSettings({ graphics, updateGraphics }: {
         const id = `graphics-lighting-${key}`;
         const [label, description] = LABELS[key];
         const override = graphics.lighting[key];
-        const locked = key === 'indirect' && graphics.quality === 'low';
+        const locked = graphics.quality === 'low' && (key === 'indirect' || key === 'raftShadows' || key === 'entityShadows');
         return (
           <div className="setting-row" key={key}>
             <div className="setting-label">
