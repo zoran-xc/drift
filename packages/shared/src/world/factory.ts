@@ -2,8 +2,9 @@ import { normalizeVital, normalizeWorldDifficulty, type WorldDifficulty } from '
 import { OLD_WOOD_DECK } from '../registries/blocks.js';
 import { GAME_CONFIG } from '../config/game-config.js';
 import { isParcelResource, isWearableItem, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
-import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
+import type { ConstructData, Vec3, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
+import { getInitialRaftSpawnPoint } from './raft-stand.js';
 import { normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
 import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
 import { FLOTSAM_SPAWN_CONFIG } from './flotsam-spawn.js';
@@ -106,7 +107,7 @@ export function createStarterShipConstruct(): ConstructData {
   };
 }
 
-export function createInitialPlayerSave(userId: string, username: string): PlayerSaveData {
+export function createInitialPlayerSave(userId: string, username: string, ship = createStarterShipConstruct(), occupants: readonly Vec3[] = []): PlayerSaveData {
   const inventory: (PlayerSaveData['inventory'][number])[] = Array.from(
     { length: GAME_CONFIG.INVENTORY_SIZE },
     () => null,
@@ -118,7 +119,7 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
   return {
     userId,
     username,
-    position: { x: 0.5, y: 0.11, z: 0.5 },
+    position: getInitialRaftSpawnPoint(ship, occupants),
     yaw: 0,
     pitch: 0,
     mode: 'survival',

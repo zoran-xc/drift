@@ -6,6 +6,8 @@ import {
   DEFAULT_AVATAR_DNA,
   GAME_CONFIG,
   getRaftSpawnPoint,
+  findClearRaftStand,
+  getInitialRaftSpawnPoint,
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
   getSnapshotDayOffsetSec,
@@ -33,7 +35,6 @@ import {
   type WorldDropData,
   type WorldSnapshot,
 } from '@drift/shared';
-import { findRaftPreviewStand } from './raft-preview-stand.js';
 import { CameraRig } from './camera-rig.js';
 import { DebugCamera, type DebugDragMode } from './debug-camera.js';
 import { getSceneExposure } from './scene-exposure.js';
@@ -353,7 +354,7 @@ export class DriftSceneManager {
       username: 'navigator',
       heldItemId: null,
     });
-    this.menuPlayer.position.copy(findRaftPreviewStand(this.starterConstruct) ?? { x: 0, y: RAFT_DECK_TOP_Y, z: 0 });
+    this.menuPlayer.position.copy(findClearRaftStand(this.starterConstruct) ?? { x: 0, y: RAFT_DECK_TOP_Y, z: 0 });
     this.menuPlayer.rotation.y = 0.52;
     this.raftRenderer.playerMountGroup.add(this.menuPlayer);
 
@@ -594,7 +595,7 @@ export class DriftSceneManager {
     this.atmosphere.resetTransition();
     const player = this.getMenuSavePlayer();
     applyAvatarDNA(this.menuPlayer, player?.avatarDna ?? this.menuAvatarDna);
-    const stand = findRaftPreviewStand(construct, player?.position);
+    const stand = findClearRaftStand(construct, player?.position);
     this.menuPlayer.visible = stand !== null;
     if (stand) this.menuPlayer.position.copy(stand);
     // Saved gameplay facing stays untouched; the menu has its own portrait pose.
@@ -865,7 +866,7 @@ export class DriftSceneManager {
     const construct = this.roomConstruct ?? this.starterConstruct;
     this.raftRenderer.setConstruct(construct);
     if (!this.hasInitialLocalPose) {
-      const spawn = getRaftSpawnPoint(construct);
+      const spawn = getInitialRaftSpawnPoint(construct);
       this.controller.setPose({ x: spawn.x, y: spawn.y, z: spawn.z, yaw: 0, pitch: 0 });
     }
     this.controller.setInputEnabled(this.desiredInputEnabled);

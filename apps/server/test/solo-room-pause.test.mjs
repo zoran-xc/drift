@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import {
-  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, FLOTSAM_SEEDS, FLOTSAM_SPAWN_CONFIG, getFlotsamSpawnZone, createInitialPlayerSave, STARTER_FLOTSAM_PENDING, getFlotsamPickupId, getShipFlagAnchor, sampleOceanCurrent, getRaftSpawnPoint, createInitialWorldSnapshot, getOceanDay, getOceanTimeSec, getRoomTimeMs,
+  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, FLOTSAM_SEEDS, FLOTSAM_SPAWN_CONFIG, getFlotsamSpawnZone, createInitialPlayerSave, STARTER_FLOTSAM_PENDING, getFlotsamPickupId, getShipFlagAnchor, sampleOceanCurrent, getRaftSpawnPoint, getInitialRaftSpawnPoint, createInitialWorldSnapshot, getOceanDay, getOceanTimeSec, getRoomTimeMs,
 } from '@drift/shared';
 
 const { Client } = createRequire(new URL('../../client/package.json', import.meta.url))('colyseus.js');
@@ -93,8 +93,9 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   assert.ok(Math.abs(onDeck.x - frozenRaft.x - deckSpawn.x) < 0.001);
   assert.ok(Math.abs(onDeck.z - frozenRaft.z - deckSpawn.z) < 0.001);
   const rider = host.state.players.get('pause-test-host');
-  assert.ok(Math.abs(rider.x - frozenRaft.x - deckSpawn.x) < 0.001);
-  assert.ok(Math.abs(rider.z - frozenRaft.z - deckSpawn.z) < 0.001);
+  const actualStart = getInitialRaftSpawnPoint(snapshot.constructs[0]);
+  assert.ok(Math.abs(rider.x - frozenRaft.x - actualStart.x) < 0.001);
+  assert.ok(Math.abs(rider.z - frozenRaft.z - actualStart.z) < 0.001);
   const dropY = () => host.state.drops.get('paused-hammer')?.y;
   const frozenDropY = dropY();
   assert.ok(frozenDropY < 7 && frozenDropY > 5);

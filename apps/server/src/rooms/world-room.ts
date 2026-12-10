@@ -30,7 +30,6 @@ import {
   getSnapshotSeasonEpochSec,
   setRoomClockPaused,
   createInitialPlayerSave,
-  getRaftSpawnPoint,
   isPositionOverRaft,
   isCrouching,
   RAFT_DECK_TOP_Y,
@@ -587,16 +586,8 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     let playerSave = this.snapshot.players[auth.userId];
     if (!playerSave) {
-      playerSave = createInitialPlayerSave(auth.userId, auth.username);
-      const spawn = getRaftSpawnPoint(this.snapshot.constructs[0]);
-      const playerIndex = this.state.players.size;
-      const offsetAngle = playerIndex * 1.57;
-      const offsetRadius = playerIndex === 0 ? 0 : 0.45;
-      playerSave.position = {
-        x: spawn.x + Math.cos(offsetAngle) * offsetRadius,
-        y: spawn.y,
-        z: spawn.z + Math.sin(offsetAngle) * offsetRadius,
-      };
+      const occupants = [...this.state.players.values()].filter(player => player.life !== 'dead');
+      playerSave = createInitialPlayerSave(auth.userId, auth.username, this.snapshot.constructs[0], occupants);
       this.snapshot.players[auth.userId] = playerSave;
       this.snapshot.updatedAt = Date.now();
     }
