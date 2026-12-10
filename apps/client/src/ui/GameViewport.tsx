@@ -1,5 +1,5 @@
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
-import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
 import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
@@ -29,11 +29,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
-  const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
-    active: false,
-    lastX: 0,
-    lastY: 0,
-  });
+  const dragRef = useRef<{ id: number; button: number; x: number; y: number } | null>(null);
   const [fps, setFps] = useState<number>(60);
 
   const inRoom = useAppStore((s) => s.inRoom);
@@ -66,6 +62,45 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
 
   const settings = useSettingsStore((s) => s.settings);
   const studioActive = avatarDebug;
+  const debugActive = studioActive || oceanDebug !== null;
+  useEffect(() => {
+    const view = containerRef.current;
+    if (!debugActive || !view) return;
+    const release = () => {
+      managerRef.current?.releaseDebugCameraKeys();
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (drag && view.hasPointerCapture(drag.id)) view.releasePointerCapture(drag.id);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
+          (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+            e.target.closest('input, textarea, select, [role="textbox"], [role="combobox"]')))) return;
+      if (e.code === 'KeyR') {
+        if (!e.repeat) managerRef.current?.resetDebugCamera();
+        e.preventDefault();
+      } else if (managerRef.current?.setDebugCameraKey(e.code, true)) e.preventDefault();
+    };
+    const up = (e: KeyboardEvent) => { managerRef.current?.setDebugCameraKey(e.code, false); };
+    const wheel = (e: globalThis.WheelEvent) => {
+      if (e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      managerRef.current?.zoomDebugCamera(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1));
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    view.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      release();
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+      view.removeEventListener('wheel', wheel);
+    };
+  }, [debugActive, studioActive]);
   useEffect(() => {
     debugRef.current = { avatarDebug, oceanDebug };
     const manager = managerRef.current;
@@ -396,46 +431,47 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
-    if (!studioActive) return;
-    dragRef.current = { active: true, lastX: event.clientX, lastY: event.clientY };
+    if (!debugActive || dragRef.current ||
+        !(event.button === 2 || (studioActive && event.button === 0))) return;
+    event.preventDefault();
+    if (document.activeElement instanceof HTMLElement &&
+        document.activeElement.closest('input, textarea, select, [contenteditable]')) document.activeElement.blur();
+    dragRef.current = { id: event.pointerId, button: event.button, x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>): void {
-    if (!studioActive || !dragRef.current.active) return;
-    const dx = event.clientX - dragRef.current.lastX;
-    const dy = event.clientY - dragRef.current.lastY;
-    dragRef.current.lastX = event.clientX;
-    dragRef.current.lastY = event.clientY;
-    const s = useAvatarStore.getState();
-    s.setOrbitAngles(s.orbitYaw - dx * 0.011, s.orbitPitch + dy * 0.008);
-  }
-
-  function handlePointerUp(event: PointerEvent<HTMLDivElement>): void {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    const drag = dragRef.current;
+    if (!debugActive || !drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.button === 2) {
+      managerRef.current?.rotateDebugCamera(dx, dy);
+    } else {
+      const s = useAvatarStore.getState();
+      s.setOrbitAngles(s.orbitYaw - dx * .011, s.orbitPitch + dy * .008);
     }
   }
 
-  function handleWheel(event: WheelEvent<HTMLDivElement>): void {
-    if (!studioActive) return;
-    const s = useAvatarStore.getState();
-    s.setOrbitAngles(s.orbitYaw, s.orbitPitch, s.orbitDistance + Math.sign(event.deltaY) * 0.22);
+  function handlePointerEnd(event: PointerEvent<HTMLDivElement>): void {
+    if (dragRef.current?.id !== event.pointerId) return;
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
   return (
     <>
       <div
         ref={containerRef}
-        className={`game-viewport ${inRoom || studioActive ? 'is-interactive' : ''} ${studioActive ? 'is-orbit' : ''}`}
+        className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${studioActive ? 'is-orbit' : ''}`}
         onClick={handleCanvasClick}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
+        onContextMenu={(event) => { if (debugActive) event.preventDefault(); }}
       />
       <div className="viewport-vignette" aria-hidden="true" />
       {settings.graphics.showFps && <div className="fps-badge">{fps} FPS</div>}

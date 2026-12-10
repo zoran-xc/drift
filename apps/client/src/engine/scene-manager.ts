@@ -28,6 +28,7 @@ import {
   type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
+import { DebugCamera, isDebugMoveKey } from './debug-camera.js';
 import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
@@ -392,8 +393,22 @@ export class DriftSceneManager {
   }
 
   public setSplashCloseup(enabled: boolean): void {
+    if (enabled !== this.splashCloseup) this.resetDebugCamera();
     this.splashCloseup = enabled;
   }
+
+  private readonly debugCamera = new DebugCamera();
+
+  public setDebugCameraKey(code: string, down: boolean): boolean {
+    if (!isDebugMoveKey(code)) return false;
+    this.debugCamera.key(code, down);
+    return true;
+  }
+
+  public releaseDebugCameraKeys(): void { this.debugCamera.releaseKeys(); }
+  public resetDebugCamera(): void { this.debugCamera.reset(this.camera); }
+  public rotateDebugCamera(dx: number, dy: number): void { this.debugCamera.rotate(this.camera, dx, dy); }
+  public zoomDebugCamera(pixels: number): void { this.debugCamera.scroll(this.camera, pixels); }
 
   public setWorldClock(clock: RoomClockState | null): void {
     if (this.worldClock.pausedAtMs === null && clock?.pausedAtMs != null) {
@@ -407,6 +422,7 @@ export class DriftSceneManager {
 
   public setOceanPreview(controls: OceanPreviewControls | null): void {
     if (!controls && this.atmosphere.preview) {
+      this.resetDebugCamera();
       this.contactEffects.clearDemoDrop();
       this.restoreRoomViewAfterDebug = true;
       this.atmosphere.resetTransition();
@@ -422,6 +438,7 @@ export class DriftSceneManager {
 
   public setMode(mode: SceneMode): void {
     if (this.mode === mode) return;
+    this.resetDebugCamera();
     this.mode = mode;
     this.hasDived = false;
     this.wetLensRemaining = 0;
@@ -478,6 +495,9 @@ export class DriftSceneManager {
   }
 
   public setStudioConfig(config: StudioPreviewConfig): void {
+    const old = this.studioConfig;
+    if (old.orbitYaw !== config.orbitYaw || old.orbitPitch !== config.orbitPitch ||
+        old.orbitDistance !== config.orbitDistance) this.resetDebugCamera();
     this.studioConfig = config;
     if (this.mode === 'studio') {
       setPlayerHeldItem(this.menuPlayer, config.heldItemId);
@@ -753,6 +773,12 @@ export class DriftSceneManager {
         const worldTimeMs = getRoomTimeMs(this.worldClock, Date.now());
         const step = running ? dtSec : 0;
         this.update(step, nowMs, worldTimeMs, worldFrozen);
+        if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, dtSec)) {
+          this.firstPersonBody.group.visible = false;
+          this.firstPersonHand.group.visible = false;
+          const eye = this.camera.position;
+          this.underwater = !!sky.preview && eye.y < getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale);
+        }
         const visualDt = sky.preview?.playing === false ? 0 : step;
         if (this.oceanProbe?.visible) {
           this.oceanProbe.position.x = this.raftRenderer.group.position.x;
@@ -799,7 +825,8 @@ export class DriftSceneManager {
 
   private renderView(dtSec: number): void {
     const sky = this.atmosphere;
-    const roomView = this.mode === 'room' && !(sky.preview && this.splashCloseup);
+    const roomView = (this.mode === 'room' && !(sky.preview && this.splashCloseup)) ||
+      !!(sky.preview && this.debugCamera.active);
     const eye = this.camera.position;
     const depth = roomView ? getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale) - eye.y : -.5;
     // Match the FFT shader's shared-height bias for the broad phase; the actual

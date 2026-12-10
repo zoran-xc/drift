@@ -46,6 +46,11 @@ export const developerEnglish: Readonly<Record<string, string>> = {
   "SWIM_IDLE · 踩水": "SWIM_IDLE · Treading water",
   "SWIM_MOVE · 自由泳": "SWIM_MOVE · Freestyle swimming",
   "开发者调试": "Developer tools",
+  "移动": "Move",
+
+  "滚轮缩放": "Scroll to zoom",
+  "按住右键转视角": "Right-drag to look",
+  "复位镜头": "Reset camera",
   "海浪、天气与水线": "Waves, weather, and waterline",
   "拖拽环绕角色，滚轮缩放": "Drag to orbit the character; scroll to zoom",
   "返回设置": "Back to settings",
