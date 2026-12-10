@@ -90,11 +90,24 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     return ndc;
   }
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
+  const wristMount = grip.getObjectByName('first-person-licensed-right-hand').parent;
+  const palmFacingCamera = () => {
+    camera.updateMatrixWorld(true);
+    const palm = new Vector3(0, 0, 1).transformDirection(wristMount.matrixWorld);
+    const towardCamera = camera.getWorldPosition(new Vector3())
+      .sub(wristMount.localToWorld(new Vector3(-.055, 0, 0))).normalize();
+    return palm.dot(towardCamera);
+  };
+  for (const fov of [45, 75, 110]) {
+    render(fov);
+    assert.ok(palmFacingCamera() > .65, 'the empty right palm faces the first-person camera');
+  }
   hand.applyDNA({ ...DEFAULT_AVATAR_DNA, face: { ...DEFAULT_AVATAR_DNA.face, skinTone: '#ac7444' } });
   assert.equal(skin.material.color.getHexString(), 'ac7444');
   hand.setHeldItem('plank');
   assert.notDeepEqual(shape(), before);
   assert.deepEqual(shape(), queuedSupport);
+  assert.ok(palmFacingCamera() < 0, 'item grip keeps its original roll');
   for (let i = 0; i < 4; i++) hand.update(0.05, 0, false, false, false);
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
 

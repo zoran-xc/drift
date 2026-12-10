@@ -31,7 +31,8 @@ export function gripPoseForItem(itemId: string | null): FirstPersonGripPose {
 
 export const VIEW_WRIST_OFFSET = [.091, 0, .029] as const;
 const WRIST = new THREE.Vector3(...VIEW_WRIST_OFFSET);
-const OVERLAY_ROLL = { relaxed: Math.PI - .20, power: Math.PI, pinch: Math.PI - .10, support: Math.PI + .08 } as const;
+// Empty hand shows the palm; holding poses keep their item-facing orientation.
+const OVERLAY_ROLL = { relaxed: -.20, power: Math.PI, pinch: Math.PI - .10, support: Math.PI + .08 } as const;
 
 const FINGERS = ['index', 'middle', 'ring', 'pinky'] as const;
 const THUMB = 'thumb';
