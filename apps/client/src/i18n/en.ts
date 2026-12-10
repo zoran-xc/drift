@@ -1,4 +1,5 @@
 export const english: Readonly<Record<string, string>> = {
+  "房主": "Host",
   "整体画质": "Quality Preset",
   "影响海面细节、阴影和画面精度。": "Affects ocean detail, shadows, and rendering quality.",
   "渲染比例": "Render Scale",

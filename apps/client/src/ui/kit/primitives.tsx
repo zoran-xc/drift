@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { KeyCap as KeyCapInner } from '../hud/KeyCap.js';
 
@@ -13,20 +14,11 @@ export function DxRule() {
   );
 }
 
-export function DxPanel({
-  title,
-  eyebrow,
-  children,
-}: {
-  title?: string;
-  eyebrow?: string;
-  children: ReactNode;
-}) {
+export function DxPanel({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId();
   return (
-    <section className="dx-panel">
-      {eyebrow && <div className="dx-label">{eyebrow}</div>}
-      {title && <h2 className="dx-title">{title}</h2>}
-      {(title || eyebrow) && <DxRule />}
+    <section className="dx-panel" aria-labelledby={headingId}>
+      <h2 className="dx-panel-title" id={headingId}>{title}</h2>
       {children}
     </section>
   );

@@ -127,7 +127,7 @@ export function PauseMenu() {
         </section>
 
         <aside className="dx-crew-aside">
-          <DxPanel eyebrow={t("多人游戏")} title={t("在线船员 ({0})", players.length)}>
+          <DxPanel title={t("在线玩家 ({0})", players.length)}>
             <div className="dx-code-block">
               <div>
                 <span className="dx-code-label">{t("房间码")}</span>
@@ -136,6 +136,7 @@ export function PauseMenu() {
               <button
                 type="button"
                 className="dx-ghost-btn"
+                disabled={!roomMeta?.roomCode}
                 onClick={() => void handleCopyCode()}
               >
                 <CopyIcon size={13} />{t("复制")}</button>
@@ -148,7 +149,7 @@ export function PauseMenu() {
                     {p.userId === 'drift-local-developer' ? t('本地海员') : p.username}
                     {user && p.userId === user.id && <span className="dx-crew-self">{t("(我)")}</span>}
                   </span>
-                  {p.isHost && <span className="dx-crew-host">{t("船长 ◆")}</span>}
+                  {p.isHost && <span className="dx-crew-host">{t("房主")}</span>}
                 </li>
               ))}
             </ul>

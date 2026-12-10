@@ -257,10 +257,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 15px;
-  margin-bottom: 18px;
-  background: rgb(0 0 0 / 0.34);
-  border: 1px solid var(--hud-hair);
+  padding: 5px 0 12px;
+  border-bottom: 1px solid rgb(248 245 236 / 0.12);
 }
 .dx-code-label {
   display: block;
@@ -271,31 +269,26 @@
 }
 .dx-code-value {
   font: 700 22px/1 var(--hud-num);
-  letter-spacing: 0.2em;
-  color: var(--hud-accent-hot);
+  letter-spacing: 0.14em;
+  color: var(--hud-bone);
 }
 
 .dx-ghost-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 13px;
+  padding: 8px 10px;
   font: 600 13px/1 var(--hud-sans);
-  letter-spacing: 0.06em;
-  color: #ffffff;
-  background: rgb(255 255 255 / 0.1);
-  border: 1px solid var(--hud-hair);
+  color: var(--hud-bone);
+  background: rgb(255 255 255 / 0.08);
+  border: 0;
   border-radius: 4px;
   cursor: pointer;
-  transition: border-color 0.16s, background-color 0.16s, color 0.16s;
+  transition: background-color 0.16s ease;
 }
-.dx-ghost-btn:hover,
-.dx-ghost-btn:focus-visible {
-  border-color: var(--hud-accent-hot);
-  background: rgb(224 184 101 / 0.2);
-  color: var(--hud-accent-hot);
-  outline: none;
-}
+.dx-ghost-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.15); }
+.dx-ghost-btn:focus-visible { outline: 1px solid #b8dff3; outline-offset: 2px; }
+.dx-ghost-btn:disabled { opacity: 0.55; cursor: default; }
 
 .dx-crew-list {
   list-style: none;
@@ -306,12 +299,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 11px 2px;
-  font: 600 15px/1.2 var(--hud-sans);
+  gap: 12px;
+  padding: 10px 0;
+  font: 600 14px/1.2 var(--hud-sans);
   color: #ffffff;
   border-bottom: 1px solid rgb(248 245 236 / 0.14);
 }
-.dx-crew-row:last-child { border-bottom: 0; }
+.dx-crew-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.dx-crew-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .dx-crew-self {
   margin-left: 6px;
   font: 500 12px/1 var(--hud-sans);
@@ -319,8 +314,8 @@
 }
 .dx-crew-host {
   font: 700 12px/1 var(--hud-sans);
-  letter-spacing: 0.12em;
-  color: var(--hud-accent-hot);
+  flex: none;
+  color: #b8dff3;
 }
 
 /* ---------- 底部栏 ---------- */
@@ -716,7 +711,7 @@
 .dx-world-toolbar { display: flex; align-items: center; gap: 8px; }
 .dx-world-toolbar .dx-world-import { width: 32px; height: 32px; padding: 0; }
 .dx-world-card { border: 1px solid transparent; border-radius: 6px; }
-.dx-world-card.is-expanded { border-color: var(--hud-hair); background: rgb(10 23 29 / 0.64); }
+.dx-world-card.is-expanded { border-color: transparent; background: var(--hud-panel-glass); }
 .dx-world-card.is-expanded .dx-world-row { background: rgb(255 255 255 / 0.07); border-radius: 5px 5px 0 0; }
 .dx-world-drawer {
   display: grid;
