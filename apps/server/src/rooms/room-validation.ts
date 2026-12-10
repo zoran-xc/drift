@@ -13,7 +13,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function assertCompatibleClient(options: unknown): void {
   if (
     !isRecord(options) ||
-    options.clientVersion !== APP_VERSION ||
     options.protocolVersion !== PROTOCOL_VERSION
   ) {
     throw new ServerError(

@@ -26,6 +26,7 @@ export interface BootVersionReport {
   server: ServerVersionInfo | null;
   check: VersionCheckResult;
   offline: boolean;
+  availableBuildId?: string;
 }
 
 export async function fetchServerVersion(): Promise<ServerVersionInfo> {
@@ -40,33 +41,39 @@ export async function fetchServerVersion(): Promise<ServerVersionInfo> {
   return (await response.json()) as ServerVersionInfo;
 }
 
-export async function verifyClientVersion(): Promise<BootVersionReport> {
+async function checkStaticBuild(): Promise<string | undefined> {
+  const current = document.querySelector<HTMLMetaElement>('meta[name="drift-build"]')?.content;
+  if (!current || !/^[a-f0-9]{64}$/.test(current)) return undefined;
   try {
-    const server = await fetchServerVersion();
-    const compatibility = checkVersionCompatibility(APP_VERSION, PROTOCOL_VERSION, server);
-    const check = compatibility.compatible && server.assetVersion !== ASSET_VERSION
-      ? { compatible: true, needsUpdate: true }
-      : compatibility;
-    return {
-      clientAppVersion: APP_VERSION,
-      clientProtocolVersion: PROTOCOL_VERSION,
-      clientWorldSchemaVersion: WORLD_SCHEMA_VERSION,
-      clientAssetVersion: ASSET_VERSION,
-      server,
-      check,
-      offline: false,
-    };
+    const response = await fetch('/build-version.json', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return undefined;
+    const report: unknown = await response.json();
+    if (!report || typeof report !== 'object' || !('buildId' in report)) return undefined;
+    const id = report.buildId;
+    return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) && id !== current ? id : undefined;
   } catch {
-    return {
-      clientAppVersion: APP_VERSION,
-      clientProtocolVersion: PROTOCOL_VERSION,
-      clientWorldSchemaVersion: WORLD_SCHEMA_VERSION,
-      clientAssetVersion: ASSET_VERSION,
-      server: null,
-      check: { compatible: true, needsUpdate: false },
-      offline: true,
-    };
+    return undefined;
   }
+}
+
+export async function verifyClientVersion(): Promise<BootVersionReport> {
+  const [server, availableBuildId] = await Promise.all([
+    fetchServerVersion().catch(() => null),
+    checkStaticBuild(),
+  ]);
+  const compatibility = server ? checkVersionCompatibility(APP_VERSION, PROTOCOL_VERSION, server)
+    : { compatible: true, needsUpdate: false };
+  const needsAssets = Boolean(availableBuildId || (server && server.assetVersion !== ASSET_VERSION));
+  return {
+    clientAppVersion: APP_VERSION,
+    clientProtocolVersion: PROTOCOL_VERSION,
+    clientWorldSchemaVersion: WORLD_SCHEMA_VERSION,
+    clientAssetVersion: ASSET_VERSION,
+    server,
+    check: { ...compatibility, needsUpdate: compatibility.needsUpdate || needsAssets },
+    offline: server === null,
+    availableBuildId,
+  };
 }
 
 /** Load a fresh document without deleting saves, caches, or other apps' service workers. */

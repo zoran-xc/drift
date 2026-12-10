@@ -1,6 +1,7 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { canUseLocalDevLogin, clearStoredToken, fetchMe, HttpError, getStoredToken, loginLocalDev } from './net/api.js';
+import { verifyClientVersion } from './net/version.js';
 import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
 import { ActionStudioDrawer, type DeveloperTab } from './ui/ActionStudioDrawer.js';
@@ -28,6 +29,7 @@ export function App() {
 
   const setAuth = useAppStore((s) => s.setAuth);
   const setAuthLoading = useAppStore((s) => s.setAuthLoading);
+  const setVersionReport = useAppStore((s) => s.setVersionReport);
   const setWorlds = useAppStore((s) => s.setWorlds);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
   const setPaused = useAppStore((s) => s.setPaused);
@@ -106,6 +108,39 @@ export function App() {
   useEffect(() => {
     if (activeModal !== 'worlds') setWorldPreviewId(null);
   }, [activeModal]);
+
+  useEffect(() => {
+    let disposed = false;
+    let last = '';
+    let reported = '';
+    let checking = false;
+    const check = async () => {
+      if (checking || document.visibilityState !== 'visible') return;
+      checking = true;
+      try {
+        const report = await verifyClientVersion();
+        if (disposed) return;
+        const candidate = report.check.needsUpdate
+          ? report.availableBuildId ?? [report.server?.appVersion, report.server?.protocolVersion, report.server?.assetVersion].join('/')
+          : '';
+        // Static index and manifest are published together, but may briefly straddle a request.
+        if (candidate && candidate === last && candidate !== reported) {
+          reported = candidate;
+          setVersionReport(report);
+          setNotice(useAppStore.getState().inRoom
+            ? t('更新已就绪，返回主菜单后安装。')
+            : t('有可用更新'));
+        } else if (!candidate && !report.offline) {
+          setVersionReport(report);
+        }
+        last = candidate;
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void check(), 45_000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [setNotice, setVersionReport]);
 
   // Notice 自动消失
   useEffect(() => {

@@ -109,7 +109,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
     try {
       const report = await verifyClientVersion();
       setVersionReport(report);
-      if (report.check.needsUpdate && report.server) {
+      if (report.check.needsUpdate) {
         setNotice(t("有可用更新"));
       } else if (report.offline) {
         setNotice(t("暂时无法连接版本服务器，稍后可重试"));
