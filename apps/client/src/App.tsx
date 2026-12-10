@@ -21,6 +21,8 @@ export function App() {
   const activeModal = useAppStore((s) => s.activeModal);
   const worlds = useAppStore((s) => s.worlds);
   const selectedWorld = worlds.find((world) => world.worldId === worldPreviewId) ?? worlds[0] ?? null;
+  const previewWorld = inRoom ? null : activeModal === 'worlds' ? selectedWorld
+    : activeModal === 'none' ? worlds[0] ?? null : null;
   const error = useAppStore((s) => s.error);
   const notice = useAppStore((s) => s.notice);
 
@@ -112,7 +114,7 @@ export function App() {
   return (
     <div className="game-shell">
       {/* 底层全屏 3D 动态海面与随浪起伏木筏 */}
-      <GameViewport avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
+      <GameViewport previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
         oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
       {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
