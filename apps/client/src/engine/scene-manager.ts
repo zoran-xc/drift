@@ -438,7 +438,8 @@ export class DriftSceneManager {
     const cos = Math.cos(construct.yaw);
     const sin = Math.sin(construct.yaw);
     this.menuPlayer.position.set(cos * x - sin * z, position.y - construct.origin.y, sin * x + cos * z);
-    this.menuPlayer.rotation.y = player && Number.isFinite(player.yaw) ? player.yaw - construct.yaw : 0.52;
+    // Saved gameplay facing stays untouched; the menu has its own portrait pose.
+    this.menuPlayer.rotation.y = 0.52;
   }
 
   public setMenuAvatarDNA(dna: AvatarDNA): void {
@@ -845,12 +846,11 @@ export class DriftSceneManager {
           this.camera.position.set(7.9, 3.9, 9.3);
           this.camera.lookAt(0.2, 0.48, -0.8);
         }
-      } else if (this.menuWorld) {
+      } else {
         this.raftRenderer.getLocalBoundsCenter(this.menuFocusWorld);
         this.raftRenderer.group.localToWorld(this.menuFocusWorld);
         this.cameraRig.updateSavedWorld(this.camera, this.menuFocusWorld, this.raftRenderer.getBoundingRadius(), dtSec, this.elapsedSec);
-      } else {
-        this.cameraRig.updateMenu(this.camera, dtSec, this.elapsedSec);
+        this.cameraRig.faceMenuPortrait(this.camera, this.menuPlayer, dtSec);
       }
       this.underwater = false;
       this.syncFocusedDrop(

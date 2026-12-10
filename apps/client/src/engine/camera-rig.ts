@@ -6,29 +6,10 @@ export class CameraRig {
   private readonly targetPos = new THREE.Vector3();
   private readonly targetLookAt = new THREE.Vector3();
   private readonly rightVec = new THREE.Vector3();
+  private readonly menuEye = new THREE.Vector3();
   private readonly upVec = new THREE.Vector3(0, 1, 0);
 
   public syncInitial(camera: THREE.PerspectiveCamera): void {
-    camera.position.copy(this.currentPos);
-    camera.lookAt(this.currentLookAt);
-  }
-
-  public updateMenu(
-    camera: THREE.PerspectiveCamera,
-    dtSec: number,
-    elapsedSec: number,
-  ): void {
-    const swayX = Math.sin(elapsedSec * 0.34) * 0.22;
-    const swayY = Math.cos(elapsedSec * 0.46) * 0.09;
-    const swayZ = Math.sin(elapsedSec * 0.27) * 0.18;
-
-    this.targetPos.set(4.55 + swayX, 1.82 + swayY, 5.25 + swayZ);
-    this.targetLookAt.set(-0.92 + swayX * 0.3, 1.05 + swayY * 0.25, 1.9);
-
-    const alpha = 1 - Math.exp(-3.5 * dtSec);
-    this.currentPos.lerp(this.targetPos, alpha);
-    this.currentLookAt.lerp(this.targetLookAt, alpha);
-
     camera.position.copy(this.currentPos);
     camera.lookAt(this.currentLookAt);
   }
@@ -103,6 +84,19 @@ export class CameraRig {
     this.currentLookAt.lerp(this.targetLookAt, alpha);
     camera.position.copy(this.currentPos);
     camera.lookAt(this.currentLookAt);
+  }
+
+  public faceMenuPortrait(camera: THREE.PerspectiveCamera, avatar: THREE.Object3D, dtSec: number): void {
+    const parent = avatar.parent;
+    if (!parent) return;
+    this.menuEye.copy(camera.position);
+    parent.worldToLocal(this.menuEye);
+    this.menuEye.sub(avatar.position);
+    if (Math.hypot(this.menuEye.x, this.menuEye.z) < 0.01) return;
+    // The mesh faces +Z. Offset a little to show both the face and the raft.
+    const desired = Math.atan2(this.menuEye.x, this.menuEye.z) - Math.PI / 9;
+    const delta = Math.atan2(Math.sin(desired - avatar.rotation.y), Math.cos(desired - avatar.rotation.y));
+    avatar.rotation.y += delta * (1 - Math.exp(-8 * dtSec));
   }
 
   public updateRoom(

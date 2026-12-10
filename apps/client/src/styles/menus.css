@@ -567,3 +567,33 @@
 .dx-page-pane :is(.studio-action-btn strong, .keybind-label span, .settings-group-title) { color: var(--hud-bone); }
 .dx-page-pane :is(.keybind-label small, .keybind-tip, .studio-ocean output) { color: var(--hud-bone-dim); }
 .dx-page-pane .studio-ocean input[type="range"] { accent-color: var(--hud-accent-hot); }
+
+.dx-world-toolbar { display: flex; align-items: center; gap: 8px; }
+.dx-world-toolbar .dx-world-import { width: 32px; height: 32px; padding: 0; }
+.dx-world-card { border: 1px solid transparent; border-radius: 6px; }
+.dx-world-card.is-expanded { border-color: var(--hud-hair); background: rgb(10 23 29 / 0.64); }
+.dx-world-card.is-expanded .dx-world-row { background: rgb(255 255 255 / 0.07); border-radius: 5px 5px 0 0; }
+.dx-world-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transition: grid-template-rows 230ms var(--hud-ease), opacity 160ms ease, visibility 0s 230ms;
+}
+.dx-world-card.is-expanded .dx-world-drawer {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+.dx-world-details { min-height: 0; overflow: hidden; }
+.dx-world-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 13px 12px 9px;
+}
+.dx-world-details dt { font-size: 11px; color: var(--hud-bone-dim); }
+.dx-world-details dd { font-size: 13px; margin: 4px 0 0; color: var(--hud-bone); }
+.dx-world-details .dx-world-actions { padding: 0 12px 12px; flex-wrap: wrap; }

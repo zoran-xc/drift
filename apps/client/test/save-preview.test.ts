@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInitialWorldSnapshot, getSnapshotWorldTimeMs } from '@drift/shared';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { CameraRig } from '../src/engine/camera-rig.js';
 import { OceanAtmosphere } from '../src/engine/ocean-atmosphere.js';
 
@@ -30,4 +30,19 @@ test('wide saved menu preview frames the raft to the right of the screen center'
   camera.updateMatrixWorld();
   const projected = point.clone().project(camera);
   assert.ok(projected.x > 0.2 && projected.x < 0.95, `raft center: ${projected.x}`);
+});
+
+test('menu portrait turns toward the same camera even on a rotated raft', () => {
+  const raft = new Group();
+  raft.position.set(4, 0, -3);
+  raft.rotation.y = 1.8;
+  const avatar = new Group();
+  raft.add(avatar);
+  const camera = new PerspectiveCamera();
+  camera.position.set(9, 4, 5);
+  const view = raft.worldToLocal(camera.position.clone());
+  avatar.rotation.y = Math.atan2(view.x, view.z) + Math.PI;
+  new CameraRig().faceMenuPortrait(camera, avatar, 2);
+  const actual = new Vector3(Math.sin(avatar.rotation.y), 0, Math.cos(avatar.rotation.y));
+  assert.ok(actual.dot(view.setY(0).normalize()) > 0.9);
 });

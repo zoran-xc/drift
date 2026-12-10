@@ -1,4 +1,7 @@
 export const english: Readonly<Record<string, string>> = {
+  "开始游戏": "Play",
+  "最近保存": "Last Saved",
+  "创建于": "Created",
   "有可用更新": "An update is available",
   "更新已就绪，返回主菜单后安装。": "Update ready. Install it from the main menu.",
   "更新不会删除本地存档。": "Updates do not delete your saves.",

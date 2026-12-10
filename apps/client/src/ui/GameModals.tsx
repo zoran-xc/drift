@@ -19,6 +19,7 @@ import { formatError, formatTimestamp } from './format.js';
 import { MenuPage } from './MenuPage.js';
 import {
   CloseIcon,
+  PlayIcon,
   DownloadIcon,
   PlusIcon,
   TrashIcon,
@@ -296,13 +297,26 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
         </form>
       ) : (
         <>
-          <button type="button" className="game-btn game-btn--primary" disabled={connecting} onClick={() => setCreatingMode(true)}>
-            <PlusIcon size={15} /> {t('创建世界')}
-          </button>
+          <div className="dx-world-toolbar">
+            <button type="button" className="game-btn game-btn--primary game-btn--sm" disabled={connecting}
+              onClick={() => setCreatingMode(true)}>
+              <PlusIcon size={14} /> {t('创建世界')}
+            </button>
+            <input ref={fileInputRef} type="file" accept=".json,.drift.json,application/json"
+              hidden onChange={(event) => void handleImport(event)} />
+            <button type="button" className="game-btn dx-world-import" disabled={connecting}
+              aria-label={t('导入存档')} title={t('导入存档')} onClick={() => fileInputRef.current?.click()}>
+              <UploadIcon size={16} />
+            </button>
+          </div>
           {worlds.length === 0 ? <p className="dx-page-muted">{t('暂无存档')}</p> : (
             <ul className="dx-world-list">
-              {worlds.map((world) => (
-                <li key={world.worldId} onPointerEnter={() => onPreview(world.worldId)}
+              {worlds.map((world) => {
+                const expanded = managedWorldId === world.worldId;
+                const detailsId = `world-details-${world.worldId}`;
+                return (
+                <li key={world.worldId} className={`dx-world-card${expanded ? ' is-expanded' : ''}`}
+                  onPointerEnter={() => onPreview(world.worldId)}
                   onFocus={() => onPreview(world.worldId)}>
                   <div className={`dx-world-row${previewWorldId === world.worldId ? ' is-previewed' : ''}`}>
                     <button type="button" className="dx-world-open" disabled={connecting} onClick={() => void handleHost(world)}>
@@ -310,32 +324,33 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
                       <small>{formatTimestamp(world.updatedAt)}</small>
                     </button>
                     <button type="button" className="game-btn game-btn--ghost game-btn--sm"
-                      aria-label={t('管理 {0}', world.name)} aria-expanded={managedWorldId === world.worldId}
+                      aria-label={t('管理 {0}', world.name)} aria-controls={detailsId} aria-expanded={expanded}
                       disabled={connecting} onClick={() => {
                         onPreview(world.worldId);
                         setManagedWorldId(managedWorldId === world.worldId ? null : world.worldId);
                       }}>{t('管理')}</button>
                   </div>
-                  {managedWorldId === world.worldId && (
-                    <div className="dx-world-actions">
-                      <button type="button" className="game-btn game-btn--ghost game-btn--sm" onClick={() => handleExport(world)}>
-                        <DownloadIcon size={14} /> {t('导出')}
-                      </button>
-                      <button type="button" className="game-btn game-btn--ghost game-btn--sm dx-world-delete" onClick={() => void handleDelete(world)}>
-                        <TrashIcon size={14} /> {t('删除')}
-                      </button>
+                  <div className="dx-world-drawer" id={detailsId} inert={!expanded} aria-hidden={!expanded}>
+                    <div className="dx-world-details">
+                      <dl>
+                        <div><dt>{t('创建于')}</dt><dd>{formatTimestamp(world.createdAt)}</dd></div>
+                        <div><dt>{t('最近保存')}</dt><dd>{formatTimestamp(world.updatedAt)}</dd></div>
+                        <div><dt>{t('难度')}</dt><dd>{world.mode === 'chill' ? t('轻松') : t('标准')}</dd></div>
+                      </dl>
+                      <div className="dx-world-actions">
+                        <button type="button" className="game-btn game-btn--primary game-btn--sm" disabled={connecting}
+                          onClick={() => void handleHost(world)}><PlayIcon size={14} /> {t('开始游戏')}</button>
+                        <button type="button" className="game-btn game-btn--ghost game-btn--sm" disabled={connecting}
+                          onClick={() => handleExport(world)}><DownloadIcon size={14} /> {t('导出')}</button>
+                        <button type="button" className="game-btn game-btn--ghost game-btn--sm dx-world-delete"
+                          disabled={connecting} onClick={() => void handleDelete(world)}><TrashIcon size={14} /> {t('删除')}</button>
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </li>
-              ))}
+              );})}
             </ul>
           )}
-          <input ref={fileInputRef} type="file" accept=".json,.drift.json,application/json"
-            hidden onChange={(event) => void handleImport(event)} />
-          <button type="button" className="game-btn game-btn--ghost game-btn--sm" disabled={connecting}
-            onClick={() => fileInputRef.current?.click()}>
-            <UploadIcon size={14} /> {t('导入存档')}
-          </button>
         </>
       )}
     </MenuPage>
