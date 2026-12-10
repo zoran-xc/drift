@@ -149,7 +149,14 @@ test('clouds have the same first-frame layout in the save preview and room at th
   const firstTexture = createCloudNoise(), secondTexture = createCloudNoise();
   assert.notEqual(firstTexture, secondTexture);
   assert.equal(firstTexture.image.data, secondTexture.image.data);
-  assert.equal(firstTexture.image.data.length, 40 ** 3 * 2);
+  const bytes = firstTexture.image.data;
+  assert.equal(bytes.length, 40 ** 3 * 4);
+  const erosionSamples = new Set();
+  for (let i = 0; i < bytes.length; i += 40 * 4) {
+    assert.equal(bytes[i + 3], 255);
+    erosionSamples.add(bytes[i + 2]);
+  }
+  assert.ok(erosionSamples.size > 40, 'cloud texture contains independent erosion detail');
   firstTexture.dispose();
   secondTexture.dispose();
 });

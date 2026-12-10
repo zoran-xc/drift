@@ -3,7 +3,7 @@ import * as THREE from 'three';
 function makeCloudTexture(bytes: Uint8Array<ArrayBuffer>, size: number): THREE.Data3DTexture {
   const texture = new THREE.Data3DTexture(bytes, size, size, size);
   texture.name = 'drift-cloud-spectral-noise';
-  texture.format = THREE.RGFormat;
+  texture.format = THREE.RGBAFormat;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.magFilter = THREE.LinearFilter;
@@ -73,7 +73,7 @@ export function createCloudNoise(): THREE.Data3DTexture {
     };
   });
 
-  const bytes = new Uint8Array(size ** 3 * 2);
+  const bytes = new Uint8Array(size ** 3 * 4);
   for (let z = 0; z < size; z += 1) {
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
@@ -81,9 +81,12 @@ export function createCloudNoise(): THREE.Data3DTexture {
         const mids = octaves[1]!(x, y, z);
         const fine = octaves[2]!(x, y, z);
         const billow = billowField(x, y, z);
-        const i = ((z * size + y) * size + x) * 2;
+        const i = ((z * size + y) * size + x) * 4;
         bytes[i] = Math.round(255 * (.46 * coarse + .20 * mids + .10 * fine + .24 * billow));
         bytes[i + 1] = Math.round(255 * (.31 * coarse + .49 * fine + .20 * billow));
+        // Independent erosion detail; leave the R/G macro shape and star fields intact.
+        bytes[i + 2] = Math.round(255 * (.40 * mids + .27 * fine + .33 * billow));
+        bytes[i + 3] = 255;
       }
     }
   }
