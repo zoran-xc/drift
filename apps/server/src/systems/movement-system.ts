@@ -3,8 +3,8 @@ import type { PlayerRoomState } from '../rooms/world-state.js';
 
 const MIN_PITCH = -1.52;
 const MAX_PITCH = 1.52;
-const MIN_HORIZ_COORD = -4000;
-const MAX_HORIZ_COORD = 4000;
+const MIN_HORIZ_COORD = -1_000_000;
+const MAX_HORIZ_COORD = 1_000_000;
 const MIN_Y_COORD = -30;
 const MAX_Y_COORD = 80;
 const STEP_GRACE_METERS = 2.5;
@@ -59,7 +59,11 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
   const hit = raw.raftContact;
   const raftContact = isRecord(hit) && isFiniteNumber(hit.x) && isFiniteNumber(hit.y) && isFiniteNumber(hit.z)
     ? { x: clamp(hit.x, -5, 5), y: clamp(hit.y, 0, 5), z: clamp(hit.z, -5, 5) } : undefined;
+  const origin = raw.raftOrigin;
+  const raftOrigin = isRecord(origin) && isFiniteNumber(origin.x) && isFiniteNumber(origin.z)
+    ? { x: origin.x, z: origin.z } : undefined;
   return {
+    ...(raftOrigin ? { raftOrigin } : {}),
     x,
     y,
     z,
@@ -93,9 +97,14 @@ export function applyValidatedMovement(
     return false;
   }
 
-  const targetX = clamp(payload.x, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+  // Offset network lag on deck without changing world-space swim or jump poses.
+  const raftOrigin = payload.posture === 'stand' || payload.posture === 'crouch' ? payload.raftOrigin : undefined;
+  const lagX = construct && raftOrigin ? construct.origin.x - raftOrigin.x : 0;
+  const lagZ = construct && raftOrigin ? construct.origin.z - raftOrigin.z : 0;
+  const rebase = Math.hypot(lagX, lagZ) <= 1;
+  const targetX = clamp(payload.x + (rebase ? lagX : 0), MIN_HORIZ_COORD, MAX_HORIZ_COORD);
   const targetY = clamp(payload.y, MIN_Y_COORD, MAX_Y_COORD);
-  const targetZ = clamp(payload.z, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
+  const targetZ = clamp(payload.z + (rebase ? lagZ : 0), MIN_HORIZ_COORD, MAX_HORIZ_COORD);
   const clampedPitch = clamp(payload.pitch, MIN_PITCH, MAX_PITCH);
 
   const safeDt = isFiniteNumber(dtSec) ? clamp(dtSec, 0.05, 0.5) : 0.05;

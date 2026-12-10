@@ -1,3 +1,4 @@
+import type { FlotsamSaveData, SurfaceDriftVelocity } from '../world/flotsam.js';
 import type { AvatarDNA } from './avatar.js';
 
 export interface Vec3 {
@@ -27,6 +28,7 @@ export interface ConstructData {
   name: string;
   origin: Vec3;
   yaw: number;
+  driftVelocity?: SurfaceDriftVelocity;
   radius: number;
   /** Absent on legacy saves: those worlds keep their original 1.5 m grid. */
   gridSize?: 1;
@@ -84,6 +86,7 @@ export interface WorldSnapshot {
   players: Record<string, PlayerSaveData>;
   /** Optional for older schema-v1 worlds. Coordinates and velocity are authoritative. */
   drops?: WorldDropSaveData[];
+  flotsam?: FlotsamSaveData[];
   worldFlags: Record<string, boolean>;
 }
 

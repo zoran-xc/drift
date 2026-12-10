@@ -43,7 +43,6 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   const user = useAppStore((s) => s.user);
   const activeSnapshot = useAppStore((s) => s.activeSnapshot);
   const roomConstruct = useAppStore((s) => s.roomConstruct);
-  const raftMotion = useAppStore((s) => s.raftMotion);
   const firstConstruct = roomConstruct ?? activeSnapshot?.constructs[0];
   const players = useAppStore((s) => s.players);
   const paused = useAppStore((s) => s.paused);
@@ -273,10 +272,6 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     }
   }, [firstConstruct, inRoom, roomMeta?.worldSeed, activeSnapshot?.worldSeed]);
 
-  useEffect(() => {
-    managerRef.current?.setRaftMotion(inRoom ? raftMotion : null);
-  }, [inRoom, raftMotion]);
-
   // 同步在线玩家列表，并在刚进入房间拿到服务端初始位姿时恢复本地存档坐标与快捷栏
   useEffect(() => {
     const mgr = managerRef.current;
@@ -310,6 +305,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   useEffect(
     () =>
       useAppStore.subscribe((state, prev) => {
+        if (state.raftMotion !== prev.raftMotion) managerRef.current?.setRaftMotion(state.inRoom ? state.raftMotion : null);
         if (state.worldDrops !== prev.worldDrops) managerRef.current?.setWorldDrops(state.worldDrops);
         if (state.flotsam !== prev.flotsam) managerRef.current?.setFlotsam(state.flotsam);
       }),

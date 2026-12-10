@@ -23,8 +23,9 @@ export const FLOTSAM_WATER_BODIES = {
   barrel: { material: 'wood', massKg: 52, volumeM3: .115 },
 } as const satisfies Record<FlotsamKind, MaterialWaterBody>;
 
-/** Broad surface current, in metres per second. Waves only affect visual buoyancy. */
-export function getSurfaceCurrent(worldSeed: number, elapsedSec: number): FlotsamPosition {
-  const phase = worldSeed % 997 + elapsedSec * 0.025;
-  return { x: 0.42 + Math.cos(phase) * 0.10, z: 0.16 + Math.sin(phase) * 0.13 };
+export interface SurfaceDriftVelocity {
+  vx: number;
+  vz: number;
 }
+
+export type FlotsamSaveData = FlotsamPosition & SurfaceDriftVelocity;

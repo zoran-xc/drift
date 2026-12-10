@@ -1,11 +1,15 @@
 import {
   FLOTSAM_DRIFT_BOUND,
   GAME_CONFIG,
-  getSurfaceCurrent,
+  FLOTSAM_SEEDS,
+  getTerrainHeight,
+  sampleOceanCurrent,
   isPositionOverRaft,
   type ConstructData,
   type FlotsamPosition,
 } from '@drift/shared';
+
+import { followCurrent } from './surface-drift-system.js';
 
 interface FloatingBody extends FlotsamPosition {
   vx: number;
@@ -24,10 +28,12 @@ export function stepFloatingBody(
   construct: ConstructData | undefined,
   current: FlotsamPosition,
   dt: number,
+  response = 3,
+  canFloatAt?: (x: number, z: number) => boolean,
 ): void {
-  const drag = 1 - Math.exp(-3 * dt);
-  let dx = (body.vx += (current.x - body.vx) * drag) * dt;
-  let dz = (body.vz += (current.z - body.vz) * drag) * dt;
+  followCurrent(body, current, response, dt);
+  let dx = body.vx * dt;
+  let dz = body.vz * dt;
   const contactDistance = GAME_CONFIG.PLAYER_RADIUS + radius;
   let contact: Swimmer | undefined;
   for (const swimmer of swimmers) {
@@ -53,15 +59,15 @@ export function stepFloatingBody(
   }
 
   // Resolve the axes separately so the current and swimmers can slide debris along the hull.
-  const blockedX = isPositionOverRaft(construct, body.x + dx, body.z, radius);
+  const blockedX = canFloatAt?.(body.x + dx, body.z) === false || isPositionOverRaft(construct, body.x + dx, body.z, radius);
   if (blockedX) body.vx = 0;
   else body.x += dx;
-  const blockedZ = isPositionOverRaft(construct, body.x, body.z + dz, radius);
+  const blockedZ = canFloatAt?.(body.x, body.z + dz) === false || isPositionOverRaft(construct, body.x, body.z + dz, radius);
   if (blockedZ) body.vz = 0;
   else body.z += dz;
 
   if (contact && (blockedX || blockedZ)) {
-    slidePinnedBody(body, contact, contactDistance, radius, construct, blockedX);
+    slidePinnedBody(body, contact, contactDistance, radius, construct, blockedX, canFloatAt);
   }
 }
 
@@ -72,6 +78,7 @@ function slidePinnedBody(
   radius: number,
   construct: ConstructData | undefined,
   slideAlongZ: boolean,
+  canFloatAt?: (x: number, z: number) => boolean,
 ): void {
   const x = body.x - swimmer.x;
   const z = body.z - swimmer.z;
@@ -84,20 +91,39 @@ function slidePinnedBody(
   for (const side of [preferred, -preferred]) {
     const nextX = slideAlongZ ? body.x : swimmer.x + side * tangent;
     const nextZ = slideAlongZ ? swimmer.z + side * tangent : body.z;
-    if (isPositionOverRaft(construct, nextX, nextZ, radius)) continue;
+    if (canFloatAt?.(nextX, nextZ) === false || isPositionOverRaft(construct, nextX, nextZ, radius)) continue;
     body.x = nextX;
     body.z = nextZ;
     return;
   }
 }
 
+export function placeUpstreamFlotsam(
+  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number, construct?: ConstructData,
+): boolean {
+  const slot = FLOTSAM_SEEDS[index]!;
+  const current = sampleOceanCurrent(seed, origin.x, origin.z);
+  const speed = Math.hypot(current.x, current.z);
+  const fx = current.x / speed;
+  const fz = current.z / speed;
+  const distance = 5 + Math.abs(slot.x);
+  // Stagger entry distances and lanes; rotate alternate lanes to avoid shore and large rafts.
+  for (const lane of [slot.z, -slot.z, slot.z * 1.5, -slot.z * 1.5, 0]) {
+    const x = origin.x - fx * distance - fz * lane;
+    const z = origin.z - fz * distance + fx * lane;
+    if (getTerrainHeight(seed, x, z) >= GAME_CONFIG.SEA_LEVEL || isPositionOverRaft(construct, x, z, 0.42)) continue;
+    Object.assign(body, { x, z, vx: fx * speed, vz: fz * speed });
+    return true;
+  }
+  return false;
+}
+
 export function recycleFlotsam(
-  body: FlotsamPosition,
-  origin: FlotsamPosition,
+  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number,
+  swimmers: readonly Swimmer[], construct?: ConstructData,
 ): void {
-  const span = FLOTSAM_DRIFT_BOUND * 2;
-  if (body.x > origin.x + FLOTSAM_DRIFT_BOUND) body.x -= span;
-  if (body.x < origin.x - FLOTSAM_DRIFT_BOUND) body.x += span;
-  if (body.z > origin.z + FLOTSAM_DRIFT_BOUND) body.z -= span;
-  if (body.z < origin.z - FLOTSAM_DRIFT_BOUND) body.z += span;
+  if (Math.hypot(body.x - origin.x, body.z - origin.z) <= FLOTSAM_DRIFT_BOUND
+      || swimmers.some((swimmer) => swimmer.posture === 'swim'
+        && Math.hypot(body.x - swimmer.x, body.z - swimmer.z) < 5)) return;
+  placeUpstreamFlotsam(body, index, origin, seed, construct);
 }

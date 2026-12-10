@@ -2,6 +2,8 @@ import { GAME_CONFIG } from '../config/game-config.js';
 import { ITEM_REGISTRY } from '../registries/items.js';
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
+import { FLOTSAM_SEEDS, type FlotsamSaveData } from './flotsam.js';
+
 export const WORLD_SCHEMA_VERSION = 1 as const;
 export const MAX_WORLD_DROPS = 80;
 
@@ -27,6 +29,20 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
     drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed });
   }
   return drops;
+}
+
+function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== FLOTSAM_SEEDS.length) return undefined;
+  const bodies: FlotsamSaveData[] = [];
+  for (const body of raw) {
+    if (!body || typeof body !== 'object') return undefined;
+    const { x, z, vx, vz } = body as Partial<FlotsamSaveData>;
+    if (typeof x !== 'number' || typeof z !== 'number' || typeof vx !== 'number' || typeof vz !== 'number'
+        || ![x, z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
+        || ![vx, vz].every((n) => Number.isFinite(n) && Math.abs(n) <= 10)) return undefined;
+    bodies.push({ x, z, vx, vz });
+  }
+  return bodies;
 }
 
 export function generateWorldId(): string {
@@ -120,6 +136,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     throw new Error('世界存档缺少关键字段 (worldId / name / worldSeed)');
   }
   const drops = normalizeWorldDrops(data.drops);
+  const flotsam = normalizeFlotsam(data.flotsam);
   return {
     schemaVersion: WORLD_SCHEMA_VERSION,
     worldId: data.worldId,
@@ -133,6 +150,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
       ? { worldTimeMs: data.worldTimeMs } : {}),
     constructs: Array.isArray(data.constructs) ? data.constructs : [createStarterShipConstruct()],
     ...(drops ? { drops } : {}),
+    ...(flotsam ? { flotsam } : {}),
     players: data.players && typeof data.players === 'object' ? data.players : {},
     worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},
   };

@@ -49,6 +49,8 @@ export const ServerMessage = {
 } as const;
 
 export interface PlayerMovePayload {
+  /** Origin the grounded pose was measured against; omitted for swimmers and older clients. */
+  raftOrigin?: { x: number; z: number };
   x: number;
   y: number;
   z: number;

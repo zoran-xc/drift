@@ -496,7 +496,14 @@ export class DriftSceneManager {
 
   public setRaftMotion(next: RaftMotion | null): void {
     const old = this.lastRaftMotion;
-    if (this.mode === 'room' && next && old) this.controller.carryWithRaft(next.x - old.x, next.z - old.z);
+    if (this.mode === 'room' && next && old) {
+      const dx = next.x - old.x;
+      const dz = next.z - old.z;
+      if (this.controller.carryWithRaft(dx, dz)) {
+        this.prevLocalX += dx;
+        this.prevLocalZ += dz;
+      }
+    }
     this.lastRaftMotion = next;
     this.raftRenderer.setMotion(this.mode === 'room' ? next : null);
   }
@@ -612,7 +619,7 @@ export class DriftSceneManager {
   }
 
   public getLocalNetworkPose(): PlayerMovePayload | null {
-    return this.mode === 'room' ? this.controller.getNetworkPose() : null;
+    return this.mode === 'room' ? this.controller.getNetworkPose(this.raftRenderer.getCurrentConstruct()) : null;
   }
 
   public setPreviewNightBrightnessFloor(brightness: number | null): void {

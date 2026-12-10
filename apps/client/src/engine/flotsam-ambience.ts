@@ -3,7 +3,7 @@ import {
   FLOTSAM_SEEDS,
   FLOTSAM_WATER_BODIES,
   getFloatingCenterOffset,
-  getSurfaceCurrent,
+  sampleOceanCurrent,
   getWaveHeight,
   type FlotsamKind,
   type FlotsamPosition,
@@ -150,7 +150,6 @@ export class FlotsamAmbience {
   ): void {
     const blend = 1 - Math.exp(-16 * dtSec);
     camera?.getWorldPosition(this.eye);
-    const previewCurrent = getSurfaceCurrent(0, elapsedSec);
     const water = (x: number, z: number) => sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
     for (let i = 0; i < this.items.length; i += 1) {
       const item = this.items[i];
@@ -158,6 +157,7 @@ export class FlotsamAmbience {
       if (!item || !seed) continue;
       const target = this.roomPositions[i];
       item.mesh.visible = !inRoom || Boolean(target);
+      const previewCurrent = sampleOceanCurrent(0, seed.x, seed.z);
       const previewDrift = Math.sin(elapsedSec * 0.12 + i) / 0.12;
       let continuous = item.hasSurface;
       let x = seed.x + previewCurrent.x * previewDrift;

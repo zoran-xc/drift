@@ -173,11 +173,13 @@ export class FirstPersonController {
     this.pitch = clampPitch(pose.pitch);
   }
 
-  public getNetworkPose(): PlayerMovePayload {
+  public getNetworkPose(construct: ConstructData | null): PlayerMovePayload {
     this.seq += 1;
     const raftContact = this.pendingRaftContact;
     this.pendingRaftContact = undefined;
+    const origin = this.phys.onRaft ? construct?.origin : undefined;
     return {
+      ...(origin ? { raftOrigin: { x: origin.x, z: origin.z } } : {}),
       x: this.phys.x,
       y: this.phys.y,
       z: this.phys.z,
@@ -191,10 +193,11 @@ export class FirstPersonController {
     };
   }
 
-  public carryWithRaft(dx: number, dz: number): void {
-    if (!this.phys.onRaft) return;
+  public carryWithRaft(dx: number, dz: number): boolean {
+    if (!this.phys.onRaft) return false;
     this.phys.x += dx;
     this.phys.z += dz;
+    return true;
   }
 
   public getHudState(): LocalPlayerHudState {

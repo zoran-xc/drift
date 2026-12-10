@@ -1,5 +1,7 @@
-import { GAME_CONFIG, getConstructBuoyancy, isPositionOverRaft, isRaftFoundation, RAFT_DECK_TOP_Y, RAFT_WEIGHT,
+import { GAME_CONFIG, getConstructBuoyancy, getTerrainHeight, sampleOceanCurrent, isPositionOverRaft, isRaftFoundation, RAFT_DECK_TOP_Y, RAFT_WEIGHT,
   resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture, type RaftMotion, type Vec3 } from '@drift/shared';
+
+import { followCurrent, hullResponse } from './surface-drift-system.js';
 
 type Pose = Vec3 & { posture: PlayerPosture };
 type Kick = { x: number; y: number; z: number; speed: number; kind: 'jump' | 'head' | 'side' };
@@ -61,15 +63,40 @@ export class RaftReaction {
     this.pitchV = clamp(this.pitchV + force.y * power * pitchArm - force.z * power * .11, .32);
   }
 
-  public step<T extends Pose>(raft: ConstructData, players: T[], dt: number): { motion: RaftMotion | null; dx: number; dz: number; riders: T[] } {
-    let dx = this.vx * dt, dz = this.vz * dt;
-    const riders = (dx || dz) ? players.filter(p => onDeck(raft, p)) : [];
+  public step<T extends Pose>(raft: ConstructData, players: T[], dt: number, worldSeed?: number): { motion: RaftMotion | null; dx: number; dz: number; riders: T[] } {
+    const riders = players.filter(p => onDeck(raft, p));
+    let currentX = 0, currentZ = 0;
+    if (worldSeed !== undefined && raft.kind === 'ship') {
+      const { massKg, supportKg } = getConstructBuoyancy(raft, riders.length);
+      if (supportKg > 0) {
+        const v = raft.driftVelocity && typeof raft.driftVelocity === 'object'
+          ? raft.driftVelocity : (raft.driftVelocity = { vx: 0, vz: 0 });
+        if (!Number.isFinite(v.vx) || Math.abs(v.vx) > 1) v.vx = 0;
+        if (!Number.isFinite(v.vz) || Math.abs(v.vz) > 1) v.vz = 0;
+        followCurrent(v, sampleOceanCurrent(worldSeed, raft.origin.x, raft.origin.z),
+          hullResponse(massKg, supportKg), dt, 0.55);
+        currentX = v.vx;
+        currentZ = v.vz;
+      }
+    }
+    let dx = (this.vx + currentX) * dt, dz = (this.vz + currentZ) * dt;
+    if (worldSeed !== undefined && (dx || dz)) {
+      if (getTerrainHeight(worldSeed, raft.origin.x + dx, raft.origin.z) >= GAME_CONFIG.SEA_LEVEL) {
+        dx = 0; this.vx = 0;
+        if (raft.driftVelocity) raft.driftVelocity.vx = 0;
+      }
+      if (getTerrainHeight(worldSeed, raft.origin.x + dx, raft.origin.z + dz) >= GAME_CONFIG.SEA_LEVEL) {
+        dz = 0; this.vz = 0;
+        if (raft.driftVelocity) raft.driftVelocity.vz = 0;
+      }
+    }
     const candidate = (dx || dz) ? { ...raft, origin: { ...raft.origin, x: raft.origin.x + dx, z: raft.origin.z + dz } } : raft;
     if ((dx || dz) && players.some(p => !riders.includes(p) &&
       p.y < raft.origin.y + RAFT_DECK_TOP_Y && p.y + GAME_CONFIG.PLAYER_HEIGHT > raft.origin.y - .09 &&
       !isPositionOverRaft(raft, p.x, p.z, GAME_CONFIG.PLAYER_RADIUS) &&
       isPositionOverRaft(candidate, p.x, p.z, GAME_CONFIG.PLAYER_RADIUS))) {
       dx = 0; dz = 0; this.vx = 0; this.vz = 0;
+      if (raft.driftVelocity) { raft.driftVelocity.vx = 0; raft.driftVelocity.vz = 0; }
     }
     if (dx || dz) { raft.origin.x += dx; raft.origin.z += dz; }
     const damping = Math.exp(-4.8 * dt);
@@ -86,9 +113,9 @@ export class RaftReaction {
       pitch: rounded(this.pitch), roll: rounded(this.roll) };
     const old = this.previous;
     if (old && motion.x === old.x && motion.z === old.z && motion.heave === old.heave &&
-        motion.roll === old.roll && motion.pitch === old.pitch) return { motion: null, dx, dz, riders };
+        motion.roll === old.roll && motion.pitch === old.pitch) return { motion: null, dx, dz, riders: dx || dz ? riders : [] };
     this.previous = motion;
-    return { motion, dx, dz, riders };
+    return { motion, dx, dz, riders: dx || dz ? riders : [] };
   }
 
   public sample(raft: ConstructData): RaftMotion {
