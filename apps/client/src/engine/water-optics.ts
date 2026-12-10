@@ -30,33 +30,33 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
     vec2 straightUV = opticsTexel(uv);
     float straightRaw = texture2D(uOpticsDepth, straightUV).r;
     vec3 bent = refract(-V, N, 1. / 1.333);
-    float travel = .90;
-    if (straightRaw < .99999) {
-      vec3 straightHit = opticsViewAt(straightUV, straightRaw);
-      float straightDepth = dot(surfaceNormal, surface - straightHit);
-      // Reduced-resolution capture samples a neighboring camera ray. Comparing its
-      // camera z with this pixel rejects valid fragments as a wave crosses a plank.
-      // Use the geometric tangent plane; let the main depth test resolve the contact.
+    float penetration = max(.25, -dot(surfaceNormal, bent));
+    bool hasStraightHit = straightRaw < .99999;
+    vec3 straightHit = surface;
+    float straightDepth = 0.;
+    if (hasStraightHit) {
+      straightHit = opticsViewAt(straightUV, straightRaw);
+      straightDepth = dot(surfaceNormal, surface - straightHit);
+      // At water contact, the neighboring capture texel can straddle the crest.
+      // The main depth test chooses the exposed surface; folding the ray here adds a duplicate.
       if (abs(straightDepth) <= .025) return texture2D(uOpticsScene, straightUV).rgb;
-      if (straightDepth > 0.) {
-        travel = min(travel, straightDepth / max(.25, -dot(surfaceNormal, bent)));
-      }
     }
-    vec2 offset = opticsProject(surface + bent * travel) - uv;
-    vec2 warped = uv + clamp(offset, vec2(-.055), vec2(.055));
+    float travel = straightDepth > 0. ? min(.90, straightDepth / penetration) : .90;
+    vec2 warped = clamp(opticsProject(surface + bent * travel), uv - vec2(.055), uv + vec2(.055));
     vec2 sampleUV = insideOptics(warped) ? opticsTexel(warped) : straightUV;
     float raw = texture2D(uOpticsDepth, sampleUV).r;
-    if (raw >= .99999) return volumeColor;
-    vec3 hit = opticsViewAt(sampleUV, raw);
+    vec3 hit = raw < .99999 ? opticsViewAt(sampleUV, raw) : surface;
     float signedDepth = dot(surfaceNormal, surface - hit);
-    if (signedDepth <= 0.) {
-      // Redirect above-water leakage, but never restore a silhouette when the warped ray misses.
+    float hitTravel = min(.90, max(0., signedDepth) / penetration);
+    // The fallback ray may find a board much shallower than the depth it travelled
+    // to reach that pixel. Validate against the hit's own travel before reading color.
+    vec2 hitUV = clamp(opticsProject(surface + bent * hitTravel), uv - vec2(.055), uv + vec2(.055));
+    vec2 errorInTexels = abs(hitUV - sampleUV) * uOpticsCaptureSize;
+    if (signedDepth <= 0. || any(greaterThan(errorInTexels, vec2(1.4)))) {
+      if (!hasStraightHit || straightDepth <= 0.) return volumeColor;
+      hit = straightHit;
       sampleUV = straightUV;
-      if (straightRaw >= .99999) return volumeColor;
-      hit = opticsViewAt(sampleUV, straightRaw);
-      signedDepth = dot(surfaceNormal, surface - hit);
     }
-    if (signedDepth <= 0.) return volumeColor;
 
     float path = min(25., length(hit - surface));
     // Beer–Lambert extinction: little color cast at the surface, warm wavelengths
