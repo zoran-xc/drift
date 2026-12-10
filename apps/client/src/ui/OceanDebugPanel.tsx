@@ -28,7 +28,7 @@ const SEAS = ['平静', '中浪', '大浪', '巨浪'];
 const SKIES = ['晴空', '薄云', '层云', '乌云'];
 const PRESETS = {
   custom: '自定义', auto: '自动海况', clear: '晴空静海', fair: '晴间多云',
-  drizzle: '小雨', rain: '中雨', heavy: '大雨', gale: '暴雨风暴', cyclone: '飓风海况', fog: '海雾',
+  drizzle: '小雨', rain: '中雨', heavy: '大雨', thunder: '雷阵雨', gale: '暴雨风暴', cyclone: '飓风海况', fog: '海雾',
 } as const;
 const CLOUD_LABELS: Record<CloudForm, string> = {
   auto: '随天气', cumulus: '低层积云', stratus: '低层层云', altocumulus: '中层高积云',
@@ -170,10 +170,11 @@ export function OceanDebugPanel({ state, onChange }: {
             <div className="dx-select-field">
               <label htmlFor="ocean-precipitation">{t("降雨")}</label>
               <DxSelect id="ocean-precipitation" label={t("降雨")} value={String(controls.precipitation ?? 'auto')}
-                onChange={(value) => update({ precipitation: value === 'auto' ? null : +value })}
+                onChange={(value) => value === '0.64' ? applyPreset('thunder') : update({ precipitation: value === 'auto' ? null : +value })}
                 options={[
                   { value: 'auto', label: t("跟随天气") },
                   ...[0, .24, .52, .76, 1].map((rate, i) => ({ value: String(rate), label: t(RAIN_LABELS[i]!) })),
+                  { value: '0.64', label: t("雷阵雨") },
                   { value: '0.89', label: t("风暴雨") },
                 ]} />
             </div>

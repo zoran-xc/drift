@@ -964,6 +964,7 @@ export class DriftSceneManager {
       cloudAltitudes: sky.cloudAltitudes,
       cloudStructure: sky.cloudStructure,
       cloudLight: sky.cloudLight,
+      stormCeiling: sky.stormCeiling,
     });
   }
 

@@ -2,6 +2,7 @@ export const developerEnglish: Readonly<Record<string, string>> = {
   "自定义": "Custom",
   "晴空静海": "Clear & calm",
   "晴间多云": "Partly cloudy",
+  "雷阵雨": "Thundershower",
   "中雨": "Moderate rain",
   "大雨": "Heavy rain",
   "暴雨": "Downpour",

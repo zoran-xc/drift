@@ -33,6 +33,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec4 uCloudAltitudes;
   uniform vec2 uCloudStructure;
   uniform float uCloudLight;
+  uniform float uStormCeiling;
 
   varying vec3 vSkyDirection;
 
@@ -55,6 +56,20 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
   ${CLOUD_GLSL}
   ${MARINE_MIST}
+
+  // Seen from below, a dense continuous storm ceiling hides the broken
+  // fair-weather layers. Broad density variation keeps the base from looking
+  // like a flat color, without sampling little alpha-blended cloud sheets.
+  vec3 stormCeiling(vec3 dir, vec3 horizon, float mip) {
+    float elevation = max(.034, dir.y);
+    vec2 p = dir.xz * (.092 * uCloudAltitudes.x / (elevation + .095));
+    vec2 uv = p + uCloudDrift.xy;
+    vec2 body = filteredVolumeField(vec3(uv, .31), mip + .35);
+    vec2 beneath = filteredVolumeField(vec3(uv * 1.86 + .23, .59), mip + .42);
+    float weight = smoothstep(.22,.80,body.r * .75 + beneath.g * .25);
+    vec3 underside = mix(vec3(.009,.014,.020), vec3(.14,.19,.224), (1.-weight) * (1.-weight) * uDaylight);
+    return mix(horizon, underside, smoothstep(.016,.20,elevation));
+  }
 
   float starField(vec3 dir) {
     vec2 pos = vec2(atan(dir.x, dir.z), asin(clamp(dir.y, -1.0, 1.0))) * 112.0;
@@ -113,7 +128,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // Composite from farther to nearer. Cloud transmittance also obscures the stars.
-    if (uCloudCover > .018 && dir.y > .008) {
+    if (uCloudCover > .018 && dir.y > .008 && uStormCeiling < .985) {
       if (uCloudLayers > .18 && uCloudBands.z > .005) {
         vec4 cirrus = upperClouds(dir, cloudMip);
         sky = mix(sky, cirrus.rgb, cirrus.a * uCloudBands.z);
@@ -133,6 +148,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       }
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
       sky = mix(sky, mix(horizon,zenith,.49), closing * mix(.22, .40, uCloudStructure.y));
+    }
+
+    if (uStormCeiling > .001 && dir.y > 0.) {
+      sky = mix(sky, stormCeiling(dir, horizon, cloudMip), uStormCeiling * smoothstep(.001,.055,elev));
     }
 
     if (dir.y < 0.0) sky = mix(sky, horizon, smoothstep(0.0, 0.05, -dir.y));
@@ -163,6 +182,7 @@ export interface SkyAtmosphere {
   cloudAltitudes?: THREE.Vector4;
   cloudStructure?: THREE.Vector2;
   cloudLight?: number;
+  stormCeiling?: number;
 }
 
 const CLOUD_QUALITY: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2 };
@@ -192,6 +212,7 @@ export class SkyDome {
     uCloudAltitudes: { value: new THREE.Vector4(1, 1, 1, 1) },
     uCloudStructure: { value: new THREE.Vector2() },
     uCloudLight: { value: 1 },
+    uStormCeiling: { value: 0 },
     uCloudDrift: { value: new THREE.Vector4() },
     uHighCloudDrift: { value: new THREE.Vector2() },
   };
@@ -243,6 +264,7 @@ export class SkyDome {
     if (state.cloudAltitudes) this.uniforms.uCloudAltitudes.value.copy(state.cloudAltitudes);
     if (state.cloudStructure) this.uniforms.uCloudStructure.value.copy(state.cloudStructure);
     this.uniforms.uCloudLight.value = state.cloudLight ?? 1;
+    this.uniforms.uStormCeiling.value = state.stormCeiling ?? 0;
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);
   }
 

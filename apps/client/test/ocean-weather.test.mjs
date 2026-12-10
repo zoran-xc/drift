@@ -261,3 +261,35 @@ test('downpours spend the extra streak budget without thickening drizzle', async
   count(0, 'high');
   assert.ok(!weather.rain.visible);
 });
+
+test('storm weather dims daylight and shortens visibility without locking the fog override', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { OceanAtmosphere } = await vite.ssrLoadModule('/src/engine/ocean-atmosphere.ts');
+  const { MARINE_PRESETS } = await vite.ssrLoadModule('/src/engine/marine-weather.ts');
+  const air = new OceanAtmosphere();
+  const inspect = (preset, extra = {}) => {
+    air.preview = { ...MARINE_PRESETS[preset], hour: 12, playing: false, ...extra };
+    air.update(0, 0, false);
+    return [air.seaFog, air.stormCeiling, air.keyIntensity, air.hemiIntensity,
+      air.cloudAltitudes.x, air.cloudAltitudes.y, air.hurricane];
+  };
+  const fair = inspect('fair');
+  const medium = inspect('rain');
+  const heavy = inspect('heavy');
+  const gale = inspect('gale');
+  const cyclone = inspect('cyclone');
+  assert.ok(medium[0] > fair[0] && heavy[0] > medium[0] * 3 && gale[0] > heavy[0] && cyclone[0] >= gale[0]);
+  assert.ok(gale[1] > .65 && cyclone[1] > .95);
+  assert.ok(gale[2] < fair[2] * .16 && cyclone[3] < fair[3] * .6);
+  assert.ok(cyclone[4] < heavy[4] && cyclone[5] > heavy[5]);
+  assert.equal(cyclone[6], 1);
+  assert.equal(inspect('cyclone', { fog: 0 })[0], 0);
+  assert.equal(inspect('cyclone', { fog: .42 })[0], .42);
+  assert.equal(inspect('thunder')[6], 0);
+  assert.ok(air.sky.storm >= .66 && air.precipitation >= .58);
+});

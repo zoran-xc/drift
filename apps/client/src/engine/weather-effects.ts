@@ -43,9 +43,14 @@ const rainVertex = /* glsl */ `
     vec3 head = vec3(horizontal.x, dropY, horizontal.y);
     float lengthY = mix(.14, .64, uRain) * mix(.48, 1.48, spawn.z);
     vec2 lean = uLean * mix(.81, 1.18, spawn.z);
-    vec3 tail = head + vec3(-lean.x * lengthY, lengthY, -lean.y * lengthY);
-    vec4 mv = viewMatrix * vec4(mix(head, tail, endpoint), 1.0);
     float distanceToEye = length(head - cameraPosition);
+    vec3 streak = vec3(-lean.x, 1., -lean.y) * lengthY;
+    if (uDownpour > 0.) {
+      // Short exposure near the camera: a hard-driven drop is not a long speed line.
+      float cap = min(1., .062 * distanceToEye * inversesqrt(max(.001, dot(streak,streak))));
+      streak *= mix(1., cap, uDownpour);
+    }
+    vec4 mv = viewMatrix * vec4(head + streak * endpoint, 1.0);
     float edge = 1.0 - smoothstep(0.36, 0.49, max(abs(group.x - 0.5), abs(group.y - 0.5)));
     float fog = uFogDensity * max(0., -mv.z);
     float activation = 1.0 - smoothstep(uDensity - .17, uDensity, aRain.z * uQuality);

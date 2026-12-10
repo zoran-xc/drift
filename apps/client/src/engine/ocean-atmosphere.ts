@@ -15,6 +15,7 @@ export interface OceanPreviewControls {
   wind?: number | null;
   waveDirection?: number;
   waveSpeed?: number;
+  hurricane?: number;
   currentSpeed?: number | null;
   currentDirection?: number;
   cloudForm?: CloudForm;
@@ -28,6 +29,7 @@ export interface OceanPreviewControls {
 
 const DAY_HORIZON = new THREE.Color(0xa9d7eb);
 const NIGHT_HORIZON = new THREE.Color(0x141e39);
+const STORM_DARK = new THREE.Color(0x24333c);
 const STORM_HORIZON = new THREE.Color(0x495e6c);
 const SUNSET_HORIZON = new THREE.Color(0xeeb5a6);
 const SUN_DAY = new THREE.Color(0xfff3dc);
@@ -64,6 +66,8 @@ export class OceanAtmosphere {
   public readonly cloudAltitudes = new THREE.Vector4(1, 1, 1, 1);
   public readonly cloudStructure = new THREE.Vector2();
   public cloudLight = 1;
+  public stormCeiling = 0;
+  public hurricane = 0;
   public shadowRadius = 1;
   public shadowStrength = 0;
   public weatherTime = 0;
@@ -123,6 +127,8 @@ export class OceanAtmosphere {
       ? autoRain : THREE.MathUtils.clamp(p.precipitation, 0, 1);
     const cloud = marineCloudTarget(sky, rain, p?.cloudForm ?? 'auto');
     this.sky = mixSky(this.sky, cloud.sky, ease);
+    this.stormCeiling = THREE.MathUtils.lerp(this.stormCeiling, cloud.ceiling, ease);
+    this.hurricane = THREE.MathUtils.lerp(this.hurricane, p?.hurricane ?? 0, ease);
     this.cloudStructure.x = THREE.MathUtils.lerp(this.cloudStructure.x, cloud.sheet, ease);
     this.cloudStructure.y = THREE.MathUtils.lerp(this.cloudStructure.y, cloud.tower, ease);
     const wet = smoothStep(0, .22, rain);
@@ -187,17 +193,21 @@ export class OceanAtmosphere {
     // The visible column stays dry until enough cloud has formed overhead.
     const ready = smoothStep(.48, .82, this.sky.cloudCover);
     this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain * ready, ease);
-    // Maritime fog has its own seeded cycle; neither overcast nor rain forces it on.
+    // Rain haze rides above the independent sea-mist cycle. The manual
+    // visibility control can still suppress it to inspect distant swells.
     const fogPhase = autoTime / 333 + Math.abs((world ? this.seed : 0) % 563) / 563;
     const mist = 0.5 - 0.5 * Math.cos(fogPhase * 2 * Math.PI);
-    const autoFog = world || p ? smoothStep(.64, .96, mist) * .82 : 0;
+    const backgroundMist = world || p ? smoothStep(.64, .96, mist) * .82 : 0;
+    const rainMist = smoothStep(.37, .94, this.precipitation) * .94;
+    const autoFog = Math.max(backgroundMist, rainMist);
     const fog = p?.fog == null || !Number.isFinite(p.fog) ? autoFog : THREE.MathUtils.clamp(p.fog, 0, 1);
     this.seaFog = THREE.MathUtils.lerp(this.seaFog, fog, ease);
     this.horizonColor.copy(NIGHT_HORIZON).lerp(DAY_HORIZON, this.daylight)
       .lerp(SUNSET_HORIZON, twilight * 0.76)
-      .lerp(STORM_HORIZON, storm * (0.10 + this.daylight * 0.85));
+      .lerp(STORM_HORIZON, storm * (0.10 + this.daylight * 0.85))
+      .lerp(STORM_DARK, this.stormCeiling * .82);
     this.fogColor.copy(MIST_NIGHT).lerp(MIST_DAY, this.daylight)
-      .lerp(this.horizonColor, 1 - .76 * this.seaFog);
+      .lerp(this.horizonColor, Math.max(1 - .76 * this.seaFog, this.stormCeiling * .91));
     this.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, this.daylight);
     const overcast = smoothStep(0.3, 0.94, Math.max(storm, cover * 0.74));
     this.sunColor.copy(MOON_TINT).lerp(SUN_DAY, this.daylight)
@@ -214,6 +224,10 @@ export class OceanAtmosphere {
     this.reflectionStrength = (0.44 + this.daylight * 0.56) * (1 - overcast * 0.89) * horizonFade * this.cloudLight;
     this.fillIntensity = 0.15 + 0.19 * this.daylight + 0.10 * overcast * this.daylight;
     this.hemiIntensity = 0.39 + (0.76 + 0.17 * overcast) * this.daylight;
+    this.keyIntensity *= 1 - this.stormCeiling * .85;
+    this.reflectionStrength *= 1 - this.stormCeiling * .74;
+    this.fillIntensity *= 1 - this.stormCeiling * .50;
+    this.hemiIntensity *= 1 - this.stormCeiling * .51;
     this.shadowRadius = 0.9 + overcast * 2.6;
     this.shadowStrength = horizonFade * (0.15 + this.daylight * 0.85)
       * smoothStep(0.02, 0.27, cover) * (1 - smoothStep(0.68, 0.99, cover)) * 0.48;

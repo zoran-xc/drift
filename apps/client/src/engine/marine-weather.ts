@@ -4,10 +4,11 @@ export const MARINE_PRESETS = {
   clear: { sea: 0, sky: 0, precipitation: 0, fog: 0, wind: 1.5 },
   fair: { sea: 1, sky: 1.5, precipitation: 0, fog: 0, wind: 3 },
   drizzle: { sea: .7, sky: 2.5, precipitation: .24, fog: 0, wind: 3 },
-  rain: { sea: 1.35, sky: 2.65, precipitation: .52, fog: 0, wind: 5 },
-  heavy: { sea: 2.1, sky: 2.8, precipitation: .76, fog: 0, wind: 8 },
-  gale: { sea: 2.7, sky: 3, precipitation: .89, fog: 0, wind: 11 },
-  cyclone: { sea: 3, sky: 3, precipitation: 1, fog: 0, wind: 15 },
+  rain: { sea: 1.35, sky: 2.65, precipitation: .52, fog: null, wind: 5 },
+  heavy: { sea: 2.1, sky: 2.8, precipitation: .76, fog: null, wind: 8 },
+  thunder: { sea: 1.95, sky: 2.93, precipitation: .64, fog: null, wind: 7 },
+  gale: { sea: 2.7, sky: 3, precipitation: .89, fog: null, wind: 11 },
+  cyclone: { sea: 3, sky: 3, precipitation: 1, fog: null, wind: 15, hurricane: 1 },
   fog: { sea: .65, sky: 2, precipitation: 0, fog: .92, wind: 1.5 },
 } as const;
 
@@ -32,12 +33,14 @@ export function marineCloudTarget(sky: SkyState, rain: number, form: CloudForm):
   tower: number;
   loweredBase: number;
   deepening: number;
+  ceiling: number;
 } {
   const layers = CLOUD_FORMS[form];
   const wet = smoothStep(0, .24, rain);
   const tower = Math.max(layers[4], smoothStep(.56, .96, rain));
   const sheet = Math.max(layers[3], wet * (1 - tower));
-  const downdraft = smoothStep(.40, .95, rain);
+  const downpour = smoothStep(.40, .95, rain);
+  const ceiling = smoothStep(.67, .94, rain) * smoothStep(.60, .91, sky.storm);
   return {
     sky: {
       cloudCover: Math.max(sky.cloudCover, wet * (.86 + .13 * tower), form === 'auto' ? 0 : .61),
@@ -47,7 +50,8 @@ export function marineCloudTarget(sky: SkyState, rain: number, form: CloudForm):
     layers,
     sheet,
     tower,
-    loweredBase: 1 - .47 * downdraft,
-    deepening: 1 + 1.08 * downdraft,
+    loweredBase: 1 - .47 * downpour - .16 * ceiling,
+    deepening: 1 + 1.08 * downpour + .54 * ceiling,
+    ceiling,
   };
 }
