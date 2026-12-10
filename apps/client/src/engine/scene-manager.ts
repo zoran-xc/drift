@@ -749,7 +749,7 @@ export class DriftSceneManager {
       const offshore = THREE.MathUtils.smoothstep(Math.hypot(eye.x - raft.x, eye.z - raft.z), 2.5, 16);
       const seaLevel = GAME_CONFIG.SEA_LEVEL;
       renderDepth = seaLevel + (depth + eye.y - seaLevel) * .76 * (1 - offshore) - eye.y;
-      waveAllowance = .11 + .22 * sky.sea.waveScale;
+      waveAllowance = .16 + .55 * sky.sea.waveScale;
     } else if (roomView) {
       // The procedural mesh retains the shared waves and adds wind crests.
       waveAllowance = .05 + .40 * sky.sea.waveScale * sky.sea.chop;
