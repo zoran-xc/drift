@@ -10,7 +10,7 @@ import {
   parsePickupDropPayload,
   removeItemFromSlot,
 } from '../systems/inventory-system.js';
-import { moveInventoryEquipment, parseInventoryEquipmentMovePayload } from '../systems/inventory-equipment-system.js';
+import { planInventoryEquipmentMove, parseInventoryEquipmentMovePayload } from '../systems/inventory-equipment-system.js';
 import { findFlotsamForPickup, retireFlotsam } from '../systems/flotsam-system.js';
 import { DROP_INTERACTION_GRACE_MS, releaseWorldDrop, setWorldDropCount } from '../systems/world-drop-system.js';
 import { WorldDropState, type WorldRoomState } from './world-state.js';
@@ -62,9 +62,29 @@ export function processInventoryEquipmentMove(
   const playerSave = ctx.snapshot.players[userId];
   const payload = parseInventoryEquipmentMovePayload(raw);
   if (!playerSave || !payload) return;
-  const equipment = playerSave.equipment ?? {};
-  if (!moveInventoryEquipment(playerSave.inventory, equipment, payload)) return;
-  playerSave.equipment = equipment;
+  const plan = planInventoryEquipmentMove(playerSave.inventory, playerSave.equipment ?? {}, payload);
+  if (!plan) return;
+  const drops: WorldDropState[] = [];
+  if (plan.overflow.length > 0) {
+    const actor = ctx.state.players.get(userId);
+    if (!actor || ctx.state.drops.size + plan.overflow.length > MAX_WORLD_DROPS) {
+      ctx.sendSystemMessageToClient(client, '背包和附近掉落物已满，无法替换装备');
+      return;
+    }
+    for (const [index, item] of plan.overflow.entries()) {
+      const aim = {
+        x: actor.x, y: actor.y, z: actor.z, posture: actor.posture, pitch: actor.pitch,
+        yaw: actor.yaw + (index - (plan.overflow.length - 1) / 2) * .3,
+      };
+      drops.push(Object.assign(
+        new WorldDropState(), releaseWorldDrop(item.itemId, aim, ctx.snapshot.constructs[0], 1),
+        { id: randomUUID(), count: 1, createdAt: ctx.worldTimeMs, throwerId: userId, durability: item.durability },
+      ));
+    }
+  }
+  playerSave.inventory = plan.inventory;
+  playerSave.equipment = plan.equipment;
+  for (const drop of drops) ctx.state.drops.set(drop.id, drop);
   ctx.snapshot.updatedAt = Date.now();
   ctx.sendInventoryToClient(client, userId);
 }
@@ -103,7 +123,7 @@ export function processInventoryDrop(
     const drop = Object.assign(
       new WorldDropState(),
       releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count, payload.chargeLevel),
-      { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, compassTarget: removed.compassTarget },
+      { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, compassTarget: removed.compassTarget, durability: removed.durability },
     );
     ctx.state.drops.set(drop.id, drop);
   }
@@ -164,6 +184,7 @@ export function processPickupDrop(
     drop.itemId,
     drop.count,
     drop.compassTarget,
+    drop.durability,
   );
 
   if (added > 0) {

@@ -54,7 +54,9 @@ export interface InventorySlot {
   compassTarget?: string;
 }
 
-export const EQUIPMENT_SLOTS = ['head', 'body', 'back'] as const;
+export const EQUIPMENT_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6'] as const;
+export const EQUIPMENT_CLAIMS = ['head', 'eyes', 'body', 'back'] as const;
+export type EquipmentClaim = (typeof EQUIPMENT_CLAIMS)[number];
 export type EquipmentSlot = (typeof EQUIPMENT_SLOTS)[number];
 export type EquipmentSlots = Partial<Record<EquipmentSlot, InventorySlot>>;
 
@@ -88,6 +90,7 @@ export interface WorldDropSaveData extends Vec3 {
   waterImpactAt: number;
   waterImpactSpeed: number;
   compassTarget?: string;
+  durability?: number;
 }
 
 export interface WorldSnapshot {

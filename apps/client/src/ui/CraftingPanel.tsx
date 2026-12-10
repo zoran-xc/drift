@@ -19,6 +19,7 @@ type CategoryFilter = CraftingCategory | 'all';
 export interface CraftingPanelProps {
   inventory: readonly (InventorySlot | null)[];
   recipes?: readonly CraftingRecipe[];
+  embedded?: boolean;
   /** Sends the request; the server remains responsible for crafting and inventory changes. */
   onCraft?: (recipeId: string) => void;
 }
@@ -52,14 +53,14 @@ function roomForRecipe(inventory: readonly (InventorySlot | null)[], ingredients
   return space >= output.count;
 }
 
-export function CraftingPanel({ inventory, recipes = CRAFTING_RECIPES, onCraft }: CraftingPanelProps) {
+export function CraftingPanel({ inventory, recipes = CRAFTING_RECIPES, onCraft, embedded = false }: CraftingPanelProps) {
   const [category, setCategory] = useState<CategoryFilter>('all');
   const heading = useId();
   const filtered = category === 'all' ? recipes : recipes.filter((recipe) => recipe.category === category);
   const counts = aggregate(inventory);
   return (
-    <aside className="crafting-panel" aria-labelledby={heading}>
-      <h2 id={heading} className="crafting-title">{t('合成')}</h2>
+    <aside className="crafting-panel" aria-labelledby={embedded ? undefined : heading} aria-label={embedded ? t('合成') : undefined}>
+      {!embedded && <h2 id={heading} className="crafting-title">{t('合成')}</h2>}
       <div className="crafting-categories" role="group" aria-label={t('合成分类')}>
         {CATEGORIES.map((entry) => (
           <button key={entry.id} type="button" className="crafting-category" title={t(entry.label)}

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createInventoryGearDrop, isInventoryAvatarGear } from './inventory-avatar-gear.js';
 import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createHeldItemVisual } from './player-gear.js';
@@ -57,9 +58,10 @@ function frameModel(model: THREE.Group, camera: THREE.OrthographicCamera, eye: T
 /** Render one still from the same mesh factory used by the item in the game. */
 export function renderItemThumbnail(itemId: string): string {
   const target = getRenderer();
-  const visual = isSalvageItem(itemId)
+  const wearable = isInventoryAvatarGear(itemId) ? createInventoryGearDrop(itemId) : null;
+  const visual = wearable ?? (isSalvageItem(itemId)
     ? createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood, 'drop', false)
-    : itemId === 'palm_leaf' ? createPlantFiberModel() : createHeldItemVisual(itemId, false);
+    : itemId === 'palm_leaf' ? createPlantFiberModel() : createHeldItemVisual(itemId, false));
   try {
     const scene = new THREE.Scene();
     scene.add(visual.group, new THREE.HemisphereLight(0xe7f5ff, 0xb3a489, 2.2));
@@ -69,7 +71,7 @@ export function renderItemThumbnail(itemId: string): string {
     rim.position.set(4, 2, -3);
     scene.add(key, rim);
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
-    const eye = itemId === 'plastic' || itemId === 'palm_leaf' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
+    const eye = wearable ? new THREE.Vector3(.6, .35, 2.5) : itemId === 'plastic' || itemId === 'palm_leaf' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
     frameModel(visual.group, camera, eye);
     target.render(scene, camera);
     return target.domElement.toDataURL('image/png');

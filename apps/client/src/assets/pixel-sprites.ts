@@ -413,6 +413,23 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       px(ctx, 4, 12, '#774f32', 8, 2);
       return canvas;
     }
+    case 'gear_sailor_hood': {
+      const { canvas, ctx } = createPixelCanvas(16, 16);
+      px(ctx, 5, 2, '#9b8960', 6, 2);
+      px(ctx, 3, 4, '#887450', 10, 9);
+      px(ctx, 5, 5, '#494232', 6, 6);
+      px(ctx, 4, 12, '#6f6046', 8, 2);
+      return canvas;
+    }
+    case 'gear_deck_goggles': {
+      const { canvas, ctx } = createPixelCanvas(16, 16);
+      px(ctx, 1, 7, '#41433a', 14, 2);
+      for (const x of [2, 9]) {
+        px(ctx, x, 5, '#aa9a76', 5, 6);
+        px(ctx, x + 1, 6, '#7babb9', 3, 4);
+      }
+      return canvas;
+    }
     case 'debug_wand':
     default:
       return drawWandItemCanvas();

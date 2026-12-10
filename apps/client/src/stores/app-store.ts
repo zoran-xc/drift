@@ -71,7 +71,6 @@ export interface AppState {
   activeModal: ActiveModal;
   paused: boolean;
   inventoryOpen: boolean;
-  craftingOpen: boolean;
   equipment: EquipmentSlots;
   pointerLocked: boolean;
   chatOpen: boolean;
@@ -104,7 +103,6 @@ export interface AppState {
   setActiveModal: (modal: ActiveModal) => void;
   setPaused: (paused: boolean) => void;
   setInventoryOpen: (open: boolean) => void;
-  setCraftingOpen: (open: boolean) => void;
   setPointerLocked: (locked: boolean) => void;
   setChatOpen: (open: boolean) => void;
   setSelectedHotbar: (slotIndex: number) => void;
@@ -155,7 +153,6 @@ export const useAppStore = create<AppState>()((set) => ({
   activeModal: 'none',
   paused: false,
   inventoryOpen: false,
-  craftingOpen: false,
   equipment: {},
   pointerLocked: false,
   chatOpen: false,
@@ -184,8 +181,7 @@ export const useAppStore = create<AppState>()((set) => ({
   setVersionReport: (versionReport) => set({ versionReport }),
   setActiveModal: (activeModal) => set({ activeModal }),
   setPaused: (paused) => set({ paused }),
-  setInventoryOpen: (inventoryOpen) => set({ inventoryOpen, craftingOpen: false }),
-  setCraftingOpen: (craftingOpen) => set({ craftingOpen, inventoryOpen: craftingOpen }),
+  setInventoryOpen: (inventoryOpen) => set({ inventoryOpen }),
   setPointerLocked: (pointerLocked) => set({ pointerLocked }),
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setSelectedHotbar: (selectedHotbar) => set({ selectedHotbar }),
@@ -209,7 +205,6 @@ export const useAppStore = create<AppState>()((set) => ({
       activeModal: 'none',
       paused: false,
       inventoryOpen: false,
-      craftingOpen: false,
       equipment: {},
       pointerLocked: false,
       chatOpen: false,
@@ -248,7 +243,6 @@ export const useAppStore = create<AppState>()((set) => ({
       activeModal: 'none',
       paused: false,
       inventoryOpen: false,
-      craftingOpen: false,
       equipment: {},
       pointerLocked: false,
       chatOpen: false,
@@ -282,7 +276,6 @@ export const useAppStore = create<AppState>()((set) => ({
       inRoom: false,
       paused: false,
       inventoryOpen: false,
-      craftingOpen: false,
       equipment: {},
       pointerLocked: false,
       chatOpen: false,

@@ -1,5 +1,5 @@
 import { RAFT_LANTERN_BLOCK } from './blocks.js';
-import type { EquipmentSlot } from '../types/world.js';
+import type { EquipmentClaim } from '../types/world.js';
 import { solidWaterBody, type MaterialWaterBody } from './water-materials.js';
 
 export const RAFT_LANTERN_ITEM = 'deck_lantern_item';
@@ -20,8 +20,10 @@ export interface ItemDef {
   colorHex: number;
   /** 若该物品可直接放置为方块，指向对应的 BlockDef.id */
   placeBlockId?: string;
-  /** Wearable inventory items are unstackable and fit only this equipment slot. */
-  equipmentSlot?: EquipmentSlot;
+  /** Presence makes this an unstackable wearable, even when the claim list is empty. */
+  equipmentClaims?: readonly EquipmentClaim[];
+  /** Legacy single claim; no longer denotes a fixed inventory slot. */
+  equipmentSlot?: EquipmentClaim;
   description: string;
   waterBody: MaterialWaterBody;
 }
@@ -129,6 +131,18 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     description: '手持时可对准船旗绑定，指针跟随船旗',
     waterBody: { material: 'metal', massKg: .15, volumeM3: .00009 },
   },
+  gear_sailor_hood: {
+    id: 'gear_sailor_hood', name: '防风兜帽', category: 'tool', maxStack: 1,
+    equipmentClaims: ['head', 'eyes'],
+    colorHex: 0x776546, description: '同时占用头部和眼部，戴上时会卸下冲突的装备',
+    waterBody: { material: 'wood', massKg: .23, volumeM3: .0007 },
+  },
+  gear_deck_goggles: {
+    id: 'gear_deck_goggles', name: '护目镜', category: 'tool', maxStack: 1,
+    equipmentClaims: ['eyes'],
+    colorHex: 0x5b99a4, description: '占用眼部，不能和罩住眼睛的装备一起佩戴',
+    waterBody: { material: 'plastic', massKg: .10, volumeM3: .00018 },
+  },
   debug_wand: {
     id: 'debug_wand',
     waterBody: solidWaterBody('wood', .005),
@@ -148,4 +162,15 @@ const DEFAULT_ITEM_WATER_BODY = solidWaterBody('wood', .009);
 
 export function getItemWaterBody(itemId: string): MaterialWaterBody {
   return ITEM_REGISTRY[itemId]?.waterBody ?? DEFAULT_ITEM_WATER_BODY;
+}
+
+export function getEquipmentClaims(itemId: string): readonly EquipmentClaim[] | null {
+  if (!Object.hasOwn(ITEM_REGISTRY, itemId)) return null;
+  const item = ITEM_REGISTRY[itemId]!;
+  if (item.maxStack !== 1) return null;
+  return item.equipmentClaims ?? (item.equipmentSlot ? [item.equipmentSlot] : null);
+}
+
+export function isWearableItem(itemId: string): boolean {
+  return getEquipmentClaims(itemId) !== null;
 }

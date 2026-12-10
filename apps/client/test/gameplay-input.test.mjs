@@ -26,7 +26,7 @@ test('opening overlays releases intentionally; closing the last restores input, 
   t.after(() => { unbind(); Object.assign(globalThis, { window: oldWindow, document: oldDocument }); });
   assert.equal(enabled, true);
 
-  store.getState().setCraftingOpen(true);
+  store.getState().setInventoryOpen(true);
   assert.equal(enabled, false);
   assert.equal(releases, 1);
   store.getState().setInventoryOpen(false);

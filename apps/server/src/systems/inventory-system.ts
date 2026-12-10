@@ -4,6 +4,7 @@ import {
   readCompassTarget,
   getItemDef,
   isParcelResource,
+  isWearableItem,
   LEGACY_RESOURCE_STACK_LIMIT,
   type DebugGiveItemPayload,
   type InventoryDropPayload,
@@ -86,6 +87,7 @@ export function addItemToInventory(
   itemId: string,
   count: number,
   compassTarget?: string,
+  durability?: number,
 ): { added: number; remaining: number } {
   if (!Number.isInteger(count) || count <= 0) {
     return { added: 0, remaining: 0 };
@@ -117,7 +119,9 @@ export function addItemToInventory(
     }
     const transfer = Math.min(def.maxStack, remaining);
     const target = readCompassTarget(def.id, compassTarget);
-    slots[i] = { itemId: def.id, count: transfer, ...(target ? { compassTarget: target } : {}) };
+    slots[i] = { itemId: def.id, count: transfer, ...(target ? { compassTarget: target } : {}),
+      ...(typeof durability === 'number' && Number.isFinite(durability) && isWearableItem(def.id) ? { durability } : {}) };
+
     remaining -= transfer;
     added += transfer;
   }

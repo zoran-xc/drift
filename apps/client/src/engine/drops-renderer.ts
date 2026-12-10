@@ -4,6 +4,7 @@ import {
   getWorldDropBody, isParcelResource, isResourceParcel, RAFT_LANTERN_ITEM, RESOURCE_PARCEL_MIN,
   type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
+import { createInventoryGearDrop, isInventoryAvatarGear } from './inventory-avatar-gear.js';
 import { createResourceDropModel } from './resource-drop-model.js';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
@@ -146,7 +147,7 @@ export class DropsRenderer {
       const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return drop.itemId === RAFT_LANTERN_ITEM || isSalvageItem(drop.itemId) ? drop.itemId : null;
+    return drop.itemId === RAFT_LANTERN_ITEM || isSalvageItem(drop.itemId) || isInventoryAvatarGear(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {
@@ -483,6 +484,7 @@ export class DropsRenderer {
           }
           model = { ...lantern, halfHeight };
         }
+        if (isInventoryAvatarGear(drop.itemId)) model = createInventoryGearDrop(drop.itemId);
         model ??= resource ?? (isSalvageItem(drop.itemId)
           ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
         if (model) this.solidModels.set(modelKey, model);

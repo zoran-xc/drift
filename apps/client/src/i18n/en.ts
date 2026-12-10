@@ -1,4 +1,12 @@
 export const english: Readonly<Record<string, string>> = {
+  "装备槽 {0}": "Equipment slot {0}",
+  "物品栏分类": "Inventory tabs",
+  "防风兜帽": "Windproof hood",
+  "护目镜": "Deck goggles",
+  "角色": "Character",
+  "同时占用头部和眼部，戴上时会卸下冲突的装备": "Covers head and eyes, replacing any conflicting gear.",
+  "占用眼部，不能和罩住眼睛的装备一起佩戴": "Fits over the eyes. Cannot be worn with gear that covers them.",
+
   "你已倒地": "You are downed",
   "你已死亡": "You died",
   "队友正带你回甲板。": "A crewmate is carrying you back to the raft.",
@@ -46,7 +54,6 @@ export const english: Readonly<Record<string, string>> = {
   "拖到物品栏外丢弃整组": "Drag outside the inventory to drop the stack",
   "选择空格放入一半": "Choose an empty slot to place half",
   "关闭合成": "Close crafting",
-  "打开 / 关闭合成": "Open / close crafting",
   "领取测试指南针": "Get a test compass",
   "指南针": "Compass",
   "手持时可对准船旗绑定，指针跟随船旗": "Aim at a ship flag to bind it; the needle follows that flag",

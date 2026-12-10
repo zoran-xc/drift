@@ -89,6 +89,7 @@ export class WorldDropState extends Schema {
   throwerId?: string;
   // Private server metadata, delivered only with the next owner's inventory sync.
   compassTarget?: string;
+  durability?: number;
 }
 
 defineTypes(WorldDropState, {

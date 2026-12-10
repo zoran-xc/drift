@@ -1,7 +1,7 @@
 import { readCompassTarget } from './ship-compass.js';
 import { OLD_WOOD_DECK } from '../registries/blocks.js';
 import { GAME_CONFIG } from '../config/game-config.js';
-import { isParcelResource, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
+import { isParcelResource, isWearableItem, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
 import { normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
@@ -33,7 +33,8 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
     const waterImpactSpeed = waterImpactAt && Number.isFinite(d.waterImpactSpeed)
       ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
     const compassTarget = readCompassTarget(itemId, d.compassTarget);
-    drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(compassTarget ? { compassTarget } : {}) });
+    drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(compassTarget ? { compassTarget } : {}),
+      ...(typeof d.durability === 'number' && Number.isFinite(d.durability) && isWearableItem(itemId) ? { durability: d.durability } : {}) });
   }
   return drops.flatMap(drop => {
     const counts = splitWorldDropCount(drop.itemId, drop.count);

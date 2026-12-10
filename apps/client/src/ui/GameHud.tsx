@@ -33,7 +33,6 @@ export function GameHud() {
   const setSelectedHotbar = useAppStore((s) => s.setSelectedHotbar);
   const setChatOpen = useAppStore((s) => s.setChatOpen);
   const setInventoryOpen = useAppStore((s) => s.setInventoryOpen);
-  const craftingOpen = useAppStore((s) => s.craftingOpen);
   const player = useAppStore((s) => s.players.find(item => item.userId === s.user?.id));
   const rescue = useAppStore(getRescuePrompt);
   const vitals = { ...PLACEHOLDER_VITALS, health: (player?.hp ?? 100) / 100 };
@@ -94,7 +93,7 @@ export function GameHud() {
       />}
 
       {inventoryOpen && activeModal === 'none' && !paused && (
-        <InventoryModal crafting={craftingOpen} vitals={vitals} onClose={() => setInventoryOpen(false)} />
+        <InventoryModal vitals={vitals} onClose={() => setInventoryOpen(false)} />
       )}
       {paused && activeModal === 'none' && <PauseMenu />}
     </div>
