@@ -215,7 +215,7 @@ export class DriftSceneManager {
     this.cameraRig.syncInitial(this.camera);
     this.scene.add(this.camera);
 
-    this.firstPersonHand = new FirstPersonHand();
+    this.firstPersonHand = new FirstPersonHand(this.camera);
     this.camera.add(this.firstPersonHand.group);
     this.firstPersonBody = new FirstPersonBody(this.camera);
     this.scene.add(this.firstPersonBody.group);
@@ -465,6 +465,7 @@ export class DriftSceneManager {
       applyAvatarDNA(this.menuPlayer, dna);
     }
     this.firstPersonBody.applyDNA(dna);
+    this.firstPersonHand.applyDNA(dna);
   }
 
   public setStudioConfig(config: StudioPreviewConfig): void {
@@ -602,6 +603,7 @@ export class DriftSceneManager {
     if (fov !== this.camera.fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
+      this.firstPersonHand.syncProjection();
     }
     const oldScale = this.renderScale ?? DEFAULT_USER_SETTINGS.graphics.renderScale;
     const scale = settings.renderScale === undefined ? oldScale : normalizeGraphicsRenderScale(settings.renderScale);
@@ -682,6 +684,7 @@ export class DriftSceneManager {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.firstPersonHand.syncProjection();
     this.renderer.setSize(width, height, false);
   }
 
