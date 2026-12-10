@@ -32,6 +32,7 @@ import {
   type WorldDropData,
   type WorldSnapshot,
 } from '@drift/shared';
+import { findRaftPreviewStand } from './raft-preview-stand.js';
 import { CameraRig } from './camera-rig.js';
 import { DebugCamera, type DebugDragMode } from './debug-camera.js';
 import { getSceneExposure } from './scene-exposure.js';
@@ -351,7 +352,7 @@ export class DriftSceneManager {
       username: 'navigator',
       heldItemId: null,
     });
-    this.menuPlayer.position.copy(this.menuSpawn());
+    this.menuPlayer.position.copy(findRaftPreviewStand(this.starterConstruct) ?? { x: 0, y: RAFT_DECK_TOP_Y, z: 0 });
     this.menuPlayer.rotation.y = 0.52;
     this.raftRenderer.playerMountGroup.add(this.menuPlayer);
 
@@ -591,20 +592,9 @@ export class DriftSceneManager {
     this.atmosphere.resetTransition();
     const player = this.getMenuSavePlayer();
     applyAvatarDNA(this.menuPlayer, player?.avatarDna ?? this.menuAvatarDna);
-    if (!saved) {
-      this.menuPlayer.position.copy(this.menuSpawn());
-      this.menuPlayer.rotation.y = 0.52;
-      return;
-    }
-    const spawn = getRaftSpawnPoint(construct);
-    const p = player?.position;
-    const position = p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) &&
-      p.y >= construct.origin.y + RAFT_DECK_TOP_Y - 0.1 && isPositionOverRaft(construct, p.x, p.z) ? p : spawn;
-    const x = position.x - construct.origin.x;
-    const z = position.z - construct.origin.z;
-    const cos = Math.cos(construct.yaw);
-    const sin = Math.sin(construct.yaw);
-    this.menuPlayer.position.set(cos * x - sin * z, position.y - construct.origin.y, sin * x + cos * z);
+    const stand = findRaftPreviewStand(construct, player?.position);
+    this.menuPlayer.visible = stand !== null;
+    if (stand) this.menuPlayer.position.copy(stand);
     // Saved gameplay facing stays untouched; the menu has its own portrait pose.
     this.menuPlayer.rotation.y = 0.52;
   }
@@ -667,18 +657,6 @@ export class DriftSceneManager {
         this.raftRenderer.getCurrentConstruct(),
       );
     }
-  }
-
-  private menuSpawn(): { x: number; y: number; z: number } {
-    const ship = this.raftRenderer.getCurrentConstruct();
-    const point = getRaftSpawnPoint(ship);
-    if (!ship) return point;
-    const dx = point.x - ship.origin.x, dz = point.z - ship.origin.z;
-    return {
-      x: dx * Math.cos(ship.yaw) - dz * Math.sin(ship.yaw),
-      y: point.y - ship.origin.y,
-      z: dx * Math.sin(ship.yaw) + dz * Math.cos(ship.yaw),
-    };
   }
 
   public setPlayers(players: RoomPlayerVisual[]): void {
@@ -875,13 +853,13 @@ export class DriftSceneManager {
       } else {
         this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
         this.raftRenderer.setMotion(null);
-        this.menuPlayer.position.copy(this.menuSpawn());
+        this.menuPlayer.position.copy(this.studioTerrainStage.root.position);
         this.menuPlayer.rotation.y = 0.52;
         applyAvatarDNA(this.menuPlayer, this.menuAvatarDna);
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
       }
       this.firstPersonBody.group.visible = false;
-      this.menuPlayer.visible = true;
+      if (this.mode === 'studio') this.menuPlayer.visible = true;
       this.updateStudioTerrainVisibility();
       if (this.mode === 'menu') {
         this.cameraRig.syncInitial(this.camera);
