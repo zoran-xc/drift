@@ -62,11 +62,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   // like a flat color, without sampling little alpha-blended cloud sheets.
   vec3 stormCeiling(vec3 dir, vec3 horizon, float mip) {
     float elevation = max(.034, dir.y);
-    vec2 p = dir.xz * (.092 * uCloudAltitudes.x / (elevation + .095));
+    vec2 p = dir.xz * (.24 * uCloudAltitudes.x / (elevation + .095));
     vec2 uv = p + uCloudDrift.xy;
     vec2 body = filteredVolumeField(vec3(uv, .31), mip + .35);
     vec2 beneath = filteredVolumeField(vec3(uv * 1.86 + .23, .59), mip + .42);
-    float weight = smoothstep(.22,.80,body.r * .75 + beneath.g * .25);
+    float weight = smoothstep(.30,.74,body.r * .71 + beneath.g * .29);
     vec3 underside = mix(vec3(.009,.014,.020), vec3(.14,.19,.224), (1.-weight) * (1.-weight) * uDaylight);
     return mix(horizon, underside, smoothstep(.016,.20,elevation));
   }
