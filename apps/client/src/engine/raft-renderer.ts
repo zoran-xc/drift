@@ -33,8 +33,8 @@ const ROPE_CORNERS: readonly [number, number][] = [
 ];
 
 // 保留清晰像素木纹对比度的轻微明度抖动
-const PLANK_TINT_PALETTE: readonly number[] = [0xffffff, 0xf6eadc, 0xecdecb];
-const BEAM_TINT_PALETTE: readonly number[] = [0xffffff, 0xeee2d3];
+const PLANK_TINT_PALETTE: readonly number[] = [0xffffff, 0xf5eee7, 0xeadfd4];
+const BEAM_TINT_PALETTE: readonly number[] = [0xd0c3b4, 0xc5b8a8];
 
 export interface LocalTilePosition {
   x: number;
@@ -123,14 +123,14 @@ export class RaftRenderer {
 
     this.plankMesh = createWoodInstancedMesh(
       this.plankGeometry,
-      pack.raftPlankTop,
+      pack.raftDeckWood,
       0.84,
       MAX_TILE_CAPACITY * PLANKS_PER_TILE,
       PLANK_TINT_PALETTE[0] ?? 0xffffff,
     );
     this.beamMesh = createWoodInstancedMesh(
       this.beamGeometry,
-      pack.raftLogBark,
+      pack.raftDeckWood,
       0.9,
       MAX_TILE_CAPACITY * BEAMS_PER_TILE,
       BEAM_TINT_PALETTE[0] ?? 0xffffff,
@@ -320,7 +320,7 @@ export class RaftRenderer {
     const geometry = new THREE.BoxGeometry(width, height, width);
     const material = new THREE.MeshStandardMaterial({
       color: isPillar || isCrate ? 0xffffff : (def?.colorHex ?? 0xffffff),
-      map: isPillar ? pack.raftLogBark : pack.crate,
+      map: isPillar ? pack.raftDeckWood : pack.crate,
       roughness: isPillar ? 0.86 : 0.78,
       metalness: 0.04,
       flatShading: true,

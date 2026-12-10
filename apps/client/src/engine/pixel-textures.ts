@@ -8,6 +8,7 @@ import {
   drawPalmLeafCanvas,
   drawPlasticCanvas,
   drawRaftPlankCanvas,
+  drawRaftDeckWoodCanvas,
   drawRopeCanvas,
   drawStrawHatCanvas,
   drawTorsoCanvas,
@@ -34,6 +35,7 @@ function toNearestTexture(
 
 export interface PixelTexturePack {
   raftPlankTop: THREE.CanvasTexture;
+  raftDeckWood: THREE.CanvasTexture;
   raftLogBark: THREE.CanvasTexture;
   rope: THREE.CanvasTexture;
   crate: THREE.CanvasTexture;
@@ -53,6 +55,7 @@ export function getPixelTexturePack(): PixelTexturePack {
   if (cachedPack) return cachedPack;
   cachedPack = {
     raftPlankTop: toNearestTexture(drawRaftPlankCanvas(11), 1, 1, true),
+    raftDeckWood: toNearestTexture(drawRaftDeckWoodCanvas(), 1, 1, true),
     raftLogBark: toNearestTexture(drawLogBarkCanvas(), 1, 1, true),
     rope: toNearestTexture(drawRopeCanvas(), 2, 1, true),
     crate: toNearestTexture(drawCrateCanvas(), 1, 1, true),

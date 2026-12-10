@@ -64,6 +64,34 @@ export function drawRaftPlankCanvas(seed = 11): HTMLCanvasElement {
   return canvas;
 }
 
+/** One board per UV island. The gaps between boards come from the mesh. */
+export function drawRaftDeckWoodCanvas(seed = 41): HTMLCanvasElement {
+  const width = 24, length = 64;
+  const { canvas, ctx } = createPixelCanvas(width, length);
+  const knots = [
+    { x: 8, y: 21, radius: 2.4 }, { x: 18, y: 49, radius: 1.4 },
+  ];
+  for (let y = 0; y < length; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let bend = 0, knot = 0;
+      for (const node of knots) {
+        const dx = x - node.x, dy = (y - node.y) * .38;
+        const r = Math.hypot(dx, dy);
+        bend += Math.sign(dx) * 2.2 * Math.exp(-r * .29);
+        if (r < node.radius) knot -= 25 * (1 - r / node.radius);
+        knot -= 7 * Math.exp(-Math.abs(r - node.radius - .7) * 2);
+      }
+      const lane = x + bend + 1.15 * Math.sin(y * .11 + x * .23) + .53 * Math.sin(y * .27 + x * .12);
+      const grain = Math.sin(lane * 1.82) * 3.8 + Math.sin(lane * .63) * 5.9;
+      const edge = Math.min(x, width - 1 - x);
+      const weathering = 4.8 * Math.sin(y * .079 + x * .11) + 3.5 * (hash2(x, y, seed) - .5);
+      const shade = grain + knot + weathering + (edge === 0 ? -11 : edge === 1 ? 4 : 0);
+      px(ctx, x, y, `rgb(${Math.round(158 + shade)},${Math.round(123 + shade)},${Math.round(88 + shade)})`);
+    }
+  }
+  return canvas;
+}
+
 export function drawLogBarkCanvas(): HTMLCanvasElement {
   const { canvas, ctx } = createPixelCanvas(16, 16);
   const tones = ['#7d5430', '#8c6038', '#6b4626', '#9a6d43'];
