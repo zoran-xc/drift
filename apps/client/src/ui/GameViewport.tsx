@@ -5,14 +5,23 @@ import { sendPlayerMove } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
+import type { OceanDebugState } from './OceanDebugPanel.js';
 
 /**
  * 全屏 100vw x 100vh Three.js 海洋、木筏与第一人称操控视口。
  * 支持主菜单、360° 动作预览室轨道检视、与游戏房间第一人称无缝切换。
  */
-export function GameViewport() {
+function syncOceanDebug(manager: DriftSceneManager, debug: OceanDebugState | null) {
+  manager.setOceanPreview(debug?.controls ?? null);
+  manager.setSplashCloseup(debug?.closeup ?? false);
+  manager.setOceanProbe(debug?.probe ?? false);
+}
+
+export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const managerRef = useRef<DriftSceneManager | null>(null);
+  const debugRef = useRef({ avatarDebug, oceanDebug });
+  const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
   const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -46,7 +55,18 @@ export function GameViewport() {
   const stepTrigger = useAvatarStore((s) => s.stepTrigger);
 
   const settings = useSettingsStore((s) => s.settings);
-  const studioActive = activeModal === 'studio';
+  const studioActive = avatarDebug;
+  useEffect(() => {
+    debugRef.current = { avatarDebug, oceanDebug };
+    const manager = managerRef.current;
+    if (!manager) return;
+    syncOceanDebug(manager, oceanDebug);
+    const drop = oceanDebug?.drop;
+    if (drop && drop.id !== lastDropRequest.current) {
+      lastDropRequest.current = drop.id;
+      manager.demoOceanSplash(drop.material);
+    }
+  }, [avatarDebug, oceanDebug]);
 
   // 懒加载并初始化 Three.js 场景管理器
   useEffect(() => {
@@ -105,8 +125,14 @@ export function GameViewport() {
         useAppStore.getState().setFocusedDrop(drop);
       });
       mgr.setMode(
-        state.activeModal === 'studio' ? 'studio' : state.inRoom ? 'room' : 'menu',
+        debugRef.current.avatarDebug ? 'studio' : state.inRoom ? 'room' : 'menu',
       );
+      syncOceanDebug(mgr, debugRef.current.oceanDebug);
+      const pendingDrop = debugRef.current.oceanDebug?.drop;
+      if (pendingDrop && pendingDrop.id !== lastDropRequest.current) {
+        lastDropRequest.current = pendingDrop.id;
+        mgr.demoOceanSplash(pendingDrop.material);
+      }
       mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
       const firstConstruct = state.activeSnapshot?.constructs[0];
       if (firstConstruct) {

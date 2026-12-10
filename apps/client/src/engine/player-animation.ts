@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { AvatarGender, PlayerPosture } from '@drift/shared';
+import { applyGroundedFootPose } from './grounded-foot-pose.js';
 import { solveTerrainFootIK, type GroundFootSample } from './foot-ik.js';
 import {
   CROUCH_WALK_GAIT,
   getTerrainReferenceElevation,
+  isStairTerrain,
+  JOG_GAIT,
   RUN_GAIT,
   sampleContinuousTerrain,
   SLOPE_RADIANS,
@@ -12,6 +15,7 @@ import {
   STAIR_STEP_HEIGHT,
   WALK_GAIT,
   type TerrainTestMode,
+  type GroundedLocomotionSolve,
 } from './gait-kinematics.js';
 
 export { SLOPE_RADIANS, STAIR_STEP_DEPTH, STAIR_STEP_HEIGHT, type TerrainTestMode };
@@ -19,6 +23,7 @@ export { SLOPE_RADIANS, STAIR_STEP_DEPTH, STAIR_STEP_HEIGHT, type TerrainTestMod
 export type AnimStateId =
   | 'idle'
   | 'walk'
+  | 'jog'
   | 'run'
   | 'jump_rise'
   | 'jump_fall'
@@ -32,6 +37,7 @@ export type PreviewActionId =
   | 'auto'
   | 'idle'
   | 'walk'
+  | 'jog'
   | 'run'
   | 'jump_cycle'
   | 'airborne'
@@ -50,6 +56,12 @@ export interface AnimDebugSnapshot {
   leftPlanted: boolean;
   rightPlanted: boolean;
   travelZ: number;
+  forwardLean?: number;
+  pelvisTwist?: number;
+  shoulderTwist?: number;
+  lateralShift?: number;
+  grade?: number;
+  turnLean?: number;
 }
 
 export interface PlayerLocomotionParams {
@@ -61,6 +73,10 @@ export interface PlayerLocomotionParams {
   dtSec?: number;
   /** 真实世界本帧水平位移（米）：传入后步态严格由真实位移驱动，彻底杜绝滑冰太空步 */
   stepDistance?: number;
+  moveDeltaX?: number;
+  moveDeltaZ?: number;
+  /** World yaw of the visible rig; its forward axis is +Z. */
+  facingYaw?: number;
   verticalVelocity?: number;
   onRaft?: boolean;
   raftRoll?: number;
@@ -135,6 +151,9 @@ interface PlayerAnimState extends PoseTarget {
   landTimerSec: number;
   swimPhase: number;
   travelZ: number;
+  groundHeading: number | null;
+  groundGrade: number;
+  turnLean: number;
   cyclePhase: number;
   previewAirHeight: number;
   leftFootHeight: number;
@@ -200,6 +219,9 @@ function getAnimState(mesh: THREE.Object3D, basePoseY: number): PlayerAnimState 
     landTimerSec: 0,
     swimPhase: 0,
     travelZ: 0,
+    groundHeading: null,
+    groundGrade: 0,
+    turnLean: 0,
     cyclePhase: 0,
     previewAirHeight: 0,
     leftFootHeight: 0,
@@ -277,11 +299,7 @@ function resetTarget(out: PoseTarget, basePoseY: number, hasHeldItem: boolean, i
   out.rightAnkleRotX = -0.03;
 }
 
-/**
- * 显式有限状态动画机（ASM）+ 零打滑摩擦力钉脚 2-Bone Foot IK：
- * 1. 所有步行/奔跑/潜行蹲走统一通过 `solveGroundedLocomotionIK` 计算，支撑期脚掌相对地面位移严格为 0；
- * 2. 联机时由真实世界位移 `stepDistance` 驱动步态相位，预览室时以 `travelZ` 1:1 同步滚动阶梯/斜坡/地标。
- */
+/** Ground gait advances by actual travel where available, and by the preview belt otherwise. */
 export function updatePlayerLocomotionAnimation(
   mesh: THREE.Object3D,
   params: PlayerLocomotionParams,
@@ -407,12 +425,31 @@ export function updatePlayerLocomotionAnimation(
 
   // 是否正处于需要零滑动精确锁定脚掌的地面移动态
   const isGroundedLocomotion =
-    nextState === 'walk' || nextState === 'run' || nextState === 'crouch_walk';
+    nextState === 'walk' || nextState === 'jog' || nextState === 'run' || nextState === 'crouch_walk';
+
+  let grounded: GroundedLocomotionSolve | undefined;
+  const motionX = params.moveDeltaX ?? 0;
+  const motionZ = params.moveDeltaZ ?? 0;
+  const motionSpeed = dt > 0 ? Math.hypot(motionX, motionZ) / dt : 0;
+  const heading = isGroundedLocomotion && motionSpeed > 0.3 ? Math.atan2(motionX, motionZ) : null;
+  let targetTurn = 0;
+  if (heading !== null && state.groundHeading !== null && dt > 0) {
+    const delta = heading - state.groundHeading;
+    const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
+    if (Math.abs(angle) < Math.PI / 2) {
+      const localForward = Math.cos(heading - (params.facingYaw ?? heading));
+      const sideAcceleration = angle / dt * motionSpeed * localForward;
+      targetTurn = THREE.MathUtils.clamp(-Math.atan(sideAcceleration / 9.81) * 0.43, -0.25, 0.25);
+    }
+  }
+  state.groundHeading = heading;
+  state.turnLean = damp(state.turnLean, targetTurn, 1 - Math.exp(-10 * dt));
 
   if (isGroundedLocomotion) {
     const isRun = nextState === 'run';
+    const isJog = nextState === 'jog';
     const isCrouch = nextState === 'crouch_walk';
-    const profile = isCrouch ? CROUCH_WALK_GAIT : isRun ? RUN_GAIT : WALK_GAIT;
+    const profile = isCrouch ? CROUCH_WALK_GAIT : isRun ? RUN_GAIT : isJog ? JOG_GAIT : WALK_GAIT;
     const activeTerrain: TerrainTestMode = preview === 'jump_cycle' ? 'flat' : terrainMode;
 
     // 真实世界位移优先驱动；预览室按该步态的自然线速度 1:1 推进 travelZ
@@ -420,12 +457,14 @@ export function updatePlayerLocomotionAnimation(
       params.stepDistance !== undefined ? Math.max(0, params.stepDistance) : profile.previewSpeedMps * dt;
     state.travelZ += deltaTravel;
 
-    const solved = solveGroundedLocomotionIK(
+    const solved = grounded = solveGroundedLocomotionIK(
       state.travelZ,
       profile,
       activeTerrain,
       rig.upperLegLen,
       rig.lowerLegLen,
+      rig.leftLegPivot.position.x,
+      rig.rightLegPivot.position.x,
     );
 
     if (preview !== 'jump_cycle') {
@@ -447,19 +486,26 @@ export function updatePlayerLocomotionAnimation(
 
     const stride = solved.strideSignal; // >0 时左脚 (+X) 在前，右臂 (-X) 向前摆
 
-    // 动力学重心转移（CoM）：
-    // - 横向重心随支撑腿自然微移，体现真实单腿承重感
-    // - 奔跑前冲重心前移，潜行下蹲臀部后坐平衡前倾躯干，爬梯/上坡重心压向高阶
-    const climbLean = activeTerrain === 'stairs' ? 0.12 : activeTerrain === 'slope' ? 0.08 : 0;
-    out.poseX = -stride * (isRun ? 0.022 : isCrouch ? 0.015 : 0.016);
-    out.poseZ = (isRun ? 0.036 : isCrouch ? -0.044 : 0.014) + (activeTerrain !== 'flat' ? 0.022 : 0);
-    out.poseRotY = -stride * (isRun ? 0.16 : isCrouch ? 0.14 : 0.09);
-    out.bodyRotX = (isCrouch ? 0.36 : isRun ? 0.21 : 0.065) + climbLean;
-    out.bodyRotY = stride * (isRun ? 0.26 : isCrouch ? 0.18 : 0.14);
-    out.bodyRotZ = -solved.pelvisRoll * 0.55 + stride * (isRun ? 0.035 : 0.018);
+    const terrainRise = getTerrainReferenceElevation(activeTerrain, state.travelZ + 0.4)
+      - getTerrainReferenceElevation(activeTerrain, state.travelZ - 0.4);
+    const grade = preview === 'auto' && activeTerrain === 'flat'
+      ? (motionSpeed > 0.3 ? Math.atan2(params.verticalVelocity ?? 0, motionSpeed) : 0)
+      : Math.atan2(terrainRise, 0.8);
+    state.groundGrade = damp(state.groundGrade, THREE.MathUtils.clamp(grade, -0.55, 0.55), 1 - Math.exp(-7 * dt));
+
+    const support = solved.supportSignal;
+    out.poseX = support * (isRun ? 0.032 : isCrouch ? 0.024 : 0.029);
+    out.poseZ = (isRun ? 0.035 : isJog ? 0.022 : isCrouch ? -0.044 : 0.012) + state.groundGrade * 0.05;
+    const hipTwist = isRun ? 0.15 : isCrouch ? 0.085 : isJog ? 0.125 : 0.105;
+    const shoulderTwist = isRun ? 0.17 : isCrouch ? 0.075 : isJog ? 0.138 : 0.105;
+    out.poseRotY = -stride * hipTwist;
+    out.bodyRotY = stride * (hipTwist + shoulderTwist);
+    // Rotation +X tips the upright torso toward the rig's forward axis +Z.
+    out.bodyRotX = (isCrouch ? 0.36 : isRun ? 0.24 : isJog ? 0.15 : 0.09) + state.groundGrade * (state.groundGrade < 0 ? 0.25 : 0.39);
+    out.bodyRotZ = state.turnLean - solved.pelvisRoll * 0.65 - support * 0.017;
 
     // 严格右手系反向摆臂：左腿在前 (stride > 0) -> 左臂后摆 (+rotX)，右臂前摆 (-rotX)
-    const armAmp = isRun ? 0.92 : isCrouch ? 0.44 : 0.52;
+    const armAmp = isRun ? 0.92 : isCrouch ? 0.44 : isJog ? 0.71 : 0.52;
     out.leftArmRotX = (isCrouch ? -0.24 : 0) + stride * armAmp;
     out.rightArmRotX = hasHeldItem
       ? -0.3 - stride * armAmp * 0.45
@@ -470,13 +516,14 @@ export function updatePlayerLocomotionAnimation(
     out.rightArmRotY = -0.1;
 
     out.leftForearmRotX =
-      (isCrouch ? -0.56 : isRun ? -0.88 : -0.22) - Math.max(0, -out.leftArmRotX) * (isRun ? 0.44 : 0.34);
+      (isCrouch ? -0.56 : isRun ? -0.88 : isJog ? -0.62 : -0.22) - Math.max(0, -out.leftArmRotX) * (isRun ? 0.44 : 0.34);
     out.rightForearmRotX =
-      (hasHeldItem ? -0.58 : isCrouch ? -0.56 : isRun ? -0.88 : -0.22) -
+      (hasHeldItem ? -0.58 : isCrouch ? -0.56 : isRun ? -0.88 : isJog ? -0.62 : -0.22) -
       Math.max(0, -out.rightArmRotX) * (isRun ? 0.38 : 0.3);
 
     out.headRotX = -(out.bodyRotX * 0.72);
     out.headRotY = -(out.poseRotY + out.bodyRotY) * 0.72;
+    out.headRotZ = -state.turnLean * 0.28;
   } else if (nextState === 'jump_rise') {
     out.poseY = rig.basePoseY + previewAirHeight + 0.04;
     out.poseRotY = -0.1;
@@ -552,16 +599,16 @@ export function updatePlayerLocomotionAnimation(
     const refElev = getTerrainReferenceElevation(terrainMode, state.travelZ);
     const leftForward = terrainMode === 'flat' ? 0.04 : 0.16;
     const rightForward = terrainMode === 'flat' ? -0.04 : -0.14;
-    const lg = sampleContinuousTerrain(terrainMode, state.travelZ + leftForward);
-    const rg = sampleContinuousTerrain(terrainMode, state.travelZ + rightForward);
+    const lg = sampleContinuousTerrain(terrainMode, state.travelZ + leftForward, rig.leftLegPivot.position.x);
+    const rg = sampleContinuousTerrain(terrainMode, state.travelZ + rightForward, rig.rightLegPivot.position.x);
 
     const ik = solveTerrainFootIK({
       upperLen: rig.upperLegLen,
       lowerLen: rig.lowerLegLen,
       leftForward,
-      leftGround: { height: lg.height - refElev, slopePitch: lg.slopePitch, slopeRoll: 0 },
+      leftGround: { height: lg.height - refElev, slopePitch: lg.slopePitch, slopeRoll: lg.slopeRoll },
       rightForward,
-      rightGround: { height: rg.height - refElev, slopePitch: rg.slopePitch, slopeRoll: 0 },
+      rightGround: { height: rg.height - refElev, slopePitch: rg.slopePitch, slopeRoll: rg.slopeRoll },
     });
 
     state.leftFootHeight = lg.height - refElev;
@@ -661,20 +708,13 @@ export function updatePlayerLocomotionAnimation(
     let leftGround: GroundFootSample;
     let rightGround: GroundFootSample;
 
-    if (terrainMode === 'stairs') {
-      leftForward = 0.16;
+    if (terrainMode !== 'flat') {
+      leftForward = isStairTerrain(terrainMode) ? 0.16 : 0.14;
       rightForward = -0.14;
-      const lg = sampleContinuousTerrain('stairs', state.travelZ + leftForward);
-      const rg = sampleContinuousTerrain('stairs', state.travelZ + rightForward);
-      leftGround = { height: lg.height - refElev, slopePitch: 0, slopeRoll: 0 };
-      rightGround = { height: rg.height - refElev, slopePitch: 0, slopeRoll: 0 };
-    } else if (terrainMode === 'slope') {
-      leftForward = 0.14;
-      rightForward = -0.14;
-      const lg = sampleContinuousTerrain('slope', state.travelZ + leftForward);
-      const rg = sampleContinuousTerrain('slope', state.travelZ + rightForward);
-      leftGround = { height: lg.height - refElev, slopePitch: lg.slopePitch, slopeRoll: 0 };
-      rightGround = { height: rg.height - refElev, slopePitch: rg.slopePitch, slopeRoll: 0 };
+      const lg = sampleContinuousTerrain(terrainMode, state.travelZ + leftForward, rig.leftLegPivot.position.x);
+      const rg = sampleContinuousTerrain(terrainMode, state.travelZ + rightForward, rig.rightLegPivot.position.x);
+      leftGround = { ...lg, height: lg.height - refElev };
+      rightGround = { ...rg, height: rg.height - refElev };
     } else {
       const raftRoll = params.onRaft === false ? 0 : (params.raftRoll ?? 0);
       const raftPitch = params.onRaft === false ? 0 : (params.raftPitch ?? 0);
@@ -796,12 +836,17 @@ export function updatePlayerLocomotionAnimation(
   rig.rightArmPivot.rotation.set(state.rightArmRotX, state.rightArmRotY, state.rightArmRotZ);
   rig.leftForearmPivot.rotation.x = state.leftForearmRotX;
   rig.rightForearmPivot.rotation.x = state.rightForearmRotX;
-  rig.leftLegPivot.rotation.set(state.leftLegRotX, 0, state.leftLegRotZ);
-  rig.rightLegPivot.rotation.set(state.rightLegRotX, 0, state.rightLegRotZ);
+  rig.leftLegPivot.rotation.set(state.leftLegRotX, 0, state.leftLegRotZ, 'XYZ');
+  rig.rightLegPivot.rotation.set(state.rightLegRotX, 0, state.rightLegRotZ, 'XYZ');
   rig.leftKneePivot.rotation.x = state.leftKneeRotX;
   rig.rightKneePivot.rotation.x = state.rightKneeRotX;
-  rig.leftAnklePivot.rotation.x = state.leftAnkleRotX;
-  rig.rightAnklePivot.rotation.x = state.rightAnkleRotX;
+  rig.leftAnklePivot.rotation.set(state.leftAnkleRotX, 0, 0);
+  rig.rightAnklePivot.rotation.set(state.rightAnkleRotX, 0, 0);
+  if (grounded && state.stateTimeSec > 0.04) {
+    const weight = THREE.MathUtils.smoothstep(state.stateTimeSec, 0.04, 0.16);
+    applyGroundedFootPose(rig, grounded.leftFoot, grounded.rightFoot, weight);
+  }
+  if (!grounded) state.groundGrade = damp(state.groundGrade, 0, 1 - Math.exp(-7 * dt));
 }
 
 export function getPlayerAnimDebug(mesh: THREE.Object3D): AnimDebugSnapshot {
@@ -830,6 +875,12 @@ export function getPlayerAnimDebug(mesh: THREE.Object3D): AnimDebugSnapshot {
     leftPlanted: s.leftPlanted,
     rightPlanted: s.rightPlanted,
     travelZ: s.travelZ,
+    forwardLean: s.bodyRotX,
+    pelvisTwist: s.poseRotY,
+    shoulderTwist: s.poseRotY + s.bodyRotY,
+    lateralShift: s.poseX,
+    grade: s.groundGrade,
+    turnLean: s.turnLean,
   };
 }
 

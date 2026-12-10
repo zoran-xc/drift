@@ -186,7 +186,8 @@ export class RemotePlayerManager {
       const dx = entry.targetX - entry.currentX;
       const dy = entry.targetY - entry.currentY;
       const dz = entry.targetZ - entry.currentZ;
-      let stepDistance = 0;
+      let moveDeltaX = 0;
+      let moveDeltaZ = 0;
       if (dx * dx + dy * dy + dz * dz > 100) {
         entry.currentX = entry.targetX;
         entry.currentY = entry.targetY;
@@ -198,7 +199,8 @@ export class RemotePlayerManager {
         entry.currentY += dy * posAlpha;
         entry.currentZ += dz * posAlpha;
         entry.currentYaw += wrapAngleDiff(entry.targetYaw, entry.currentYaw) * yawAlpha;
-        stepDistance = Math.hypot(entry.currentX - prevX, entry.currentZ - prevZ);
+        moveDeltaX = entry.currentX - prevX;
+        moveDeltaZ = entry.currentZ - prevZ;
         const rawVy = (entry.currentY - prevY) / Math.max(0.004, dtSec);
         entry.verticalVelocity += (rawVy - entry.verticalVelocity) * Math.min(1, dtSec * 12);
       }
@@ -211,7 +213,10 @@ export class RemotePlayerManager {
         moving: entry.moving,
         sprinting: entry.sprinting,
         posture: entry.posture,
-        stepDistance,
+        stepDistance: Math.hypot(moveDeltaX, moveDeltaZ),
+        moveDeltaX,
+        moveDeltaZ,
+        facingYaw: entry.currentYaw + Math.PI,
         verticalVelocity: entry.verticalVelocity,
         onRaft: entry.onRaft,
         raftRoll: waveTransform?.roll ?? 0,

@@ -1436,7 +1436,7 @@
 
 .studio-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 3px solid var(--wood-outline);
   background: var(--parchment-panel);
 }
@@ -1664,3 +1664,30 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Developer drawers share the game's existing canvas and panel materials. */
+.studio-ocean { display: grid; gap: 16px; }
+.studio-ocean-note { margin: 0; color: var(--ink-muted); font-size: 12px; }
+.studio-ocean-range { display: grid; gap: 5px; font-size: 13px; }
+.studio-ocean-range > span { display: flex; justify-content: space-between; gap: 8px; }
+.studio-ocean-range output { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.studio-ocean-range input { width: 100%; margin: 0; accent-color: var(--wood-frame); }
+.studio-ocean-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio-ocean .studio-chip[aria-pressed="true"] { background: var(--wood-frame); color: #fff6dc; }
+.studio-ocean-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.studio-ocean-pair label { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.studio-ocean-pair select {
+  min-width: 0;
+  background: var(--parchment-panel);
+  color: var(--ink-dark);
+  border: 1px solid var(--wood-outline);
+  padding: 6px 8px;
+  font: inherit;
+}
+.studio-ocean-drop { align-items: end; }
+@media (max-width: 640px) {
+  .studio-overlay--ocean { align-items: flex-end; padding: 8px; }
+  .studio-overlay--ocean .studio-drawer { width: 100%; max-height: 58dvh; }
+}
+
+.settings-dialog .dialog-footer { flex-wrap: wrap; }

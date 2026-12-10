@@ -27,9 +27,10 @@ const GROUP_ORDER: KeyBindingGroup[] = ['movement', 'actions', 'building', 'hotb
 
 interface SettingsModalProps {
   onClose: () => void;
+  onOpenDeveloper: () => void;
 }
 
-export function SettingsModal({ onClose }: SettingsModalProps) {
+export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('controls');
   const [listeningAction, setListeningAction] = useState<KeyAction | null>(null);
   const [checkingVersion, setCheckingVersion] = useState(false);
@@ -119,7 +120,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <dialog
         open
-        className="game-dialog game-dialog--wide"
+        className="game-dialog game-dialog--wide settings-dialog"
         aria-labelledby="settings-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
@@ -525,6 +526,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
         </div>
 
         <div className="dialog-footer">
+          <button type="button" className="game-btn game-btn--ghost game-btn--sm" onClick={onOpenDeveloper}>
+            开发者调试
+          </button>
           <button
             type="button"
             className="game-btn game-btn--ghost game-btn--sm"

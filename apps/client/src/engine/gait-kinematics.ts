@@ -1,6 +1,7 @@
 import { solveTwoBoneLegIK, type GroundFootSample } from './foot-ik.js';
 
-export type TerrainTestMode = 'flat' | 'stairs' | 'slope';
+export type TerrainTestMode = 'flat' | 'stairs' | 'stairs-down' | 'slope' | 'slope-down'
+  | 'slope-diagonal-up' | 'slope-diagonal-down';
 
 export const STAIR_STEP_HEIGHT = 0.21;
 export const STAIR_STEP_DEPTH = 0.34;
@@ -23,27 +24,36 @@ export interface GaitProfile {
 
 export const WALK_GAIT: GaitProfile = {
   dutyFactor: 0.6,
-  halfStride: 0.27,
-  swingLift: 0.125,
-  previewSpeedMps: 1.55,
+  halfStride: 0.21,
+  swingLift: 0.09,
+  previewSpeedMps: 0.78,
   pelvisBaseOffset: -0.032,
   pelvisBounceAmp: 0.022,
 };
 
+export const JOG_GAIT: GaitProfile = {
+  dutyFactor: 0.44,
+  halfStride: 0.28,
+  swingLift: 0.17,
+  previewSpeedMps: 2.05,
+  pelvisBaseOffset: -0.045,
+  pelvisBounceAmp: 0.035,
+};
+
 export const RUN_GAIT: GaitProfile = {
-  dutyFactor: 0.38,
-  halfStride: 0.4,
-  swingLift: 0.23,
-  previewSpeedMps: 3.6,
+  dutyFactor: 0.29,
+  halfStride: 0.36,
+  swingLift: 0.29,
+  previewSpeedMps: 3.8,
   pelvisBaseOffset: -0.065,
-  pelvisBounceAmp: 0.058,
+  pelvisBounceAmp: 0.085,
 };
 
 export const CROUCH_WALK_GAIT: GaitProfile = {
   dutyFactor: 0.65,
   halfStride: 0.19,
   swingLift: 0.095,
-  previewSpeedMps: 0.92,
+  previewSpeedMps: 0.60,
   pelvisBaseOffset: -0.27,
   pelvisBounceAmp: 0.014,
 };
@@ -58,42 +68,29 @@ export function getStrideCycleLength(profile: GaitProfile): number {
   return (2 * profile.halfStride) / profile.dutyFactor;
 }
 
-/**
- * 连续无限地形高度采样（按世界前进坐标 worldZ 采样）：
- * - flat：水平甲板 y = 0
- * - stairs：无限连续上行阶梯，每级踏面宽 0.34m、高 0.21m
- * - slope：18° 无限连续上坡
- */
-export function sampleContinuousTerrain(mode: TerrainTestMode, worldZ: number): GroundFootSample {
-  if (mode === 'stairs') {
-    const stepIndex = Math.floor(worldZ / STAIR_STEP_DEPTH);
-    return {
-      height: stepIndex * STAIR_STEP_HEIGHT,
-      slopePitch: 0,
-      slopeRoll: 0,
-    };
-  }
-  if (mode === 'slope') {
-    return {
-      height: worldZ * Math.tan(SLOPE_RADIANS),
-      slopePitch: SLOPE_RADIANS,
-      slopeRoll: 0,
-    };
-  }
-  return { height: 0, slopePitch: 0, slopeRoll: 0 };
+export function isStairTerrain(mode: TerrainTestMode): boolean {
+  return mode === 'stairs' || mode === 'stairs-down';
 }
 
-/**
- * 地形在角色中心 travelZ 处的平均连续抬升基准高度（用于在预览室把滚动阶梯/斜坡稳稳锚定在角色脚下）
- */
+/** The slope is 18° overall, measured in the direction of steepest ascent. */
+export function sampleContinuousTerrain(mode: TerrainTestMode, worldZ: number, x = 0): GroundFootSample {
+  if (isStairTerrain(mode)) {
+    const sign = mode === 'stairs-down' ? -1 : 1;
+    return { height: sign * Math.floor(worldZ / STAIR_STEP_DEPTH) * STAIR_STEP_HEIGHT, slopePitch: 0, slopeRoll: 0 };
+  }
+  const diagonal = mode === 'slope-diagonal-up' || mode === 'slope-diagonal-down';
+  const sign = mode === 'slope-down' || mode === 'slope-diagonal-down' ? -1 : 1;
+  const grade = mode === 'flat' ? 0 : Math.tan(SLOPE_RADIANS);
+  const forward = sign * grade * (diagonal ? Math.SQRT1_2 : 1);
+  const side = diagonal ? grade * Math.SQRT1_2 : 0;
+  return { height: worldZ * forward + x * side, slopePitch: Math.atan(forward), slopeRoll: Math.atan(side) };
+}
+
 export function getTerrainReferenceElevation(mode: TerrainTestMode, travelZ: number): number {
-  if (mode === 'stairs') {
-    return (travelZ / STAIR_STEP_DEPTH) * STAIR_STEP_HEIGHT;
+  if (isStairTerrain(mode)) {
+    return (mode === 'stairs-down' ? -1 : 1) * travelZ / STAIR_STEP_DEPTH * STAIR_STEP_HEIGHT;
   }
-  if (mode === 'slope') {
-    return travelZ * Math.tan(SLOPE_RADIANS);
-  }
-  return 0;
+  return sampleContinuousTerrain(mode, travelZ).height;
 }
 
 export interface EvaluatedFootPose {
@@ -109,6 +106,7 @@ export interface EvaluatedFootPose {
   anklePitchOffset: number;
   /** 脚底下方地形坡度角 */
   slopePitch: number;
+  slopeRoll: number;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -125,6 +123,7 @@ export function evalGroundedFoot(
   footPhaseOffset: number,
   profile: GaitProfile,
   terrainMode: TerrainTestMode,
+  lateralX = 0,
 ): EvaluatedFootPose {
   const cycleLen = getStrideCycleLength(profile);
   const shifted = travelZ / cycleLen + footPhaseOffset;
@@ -138,7 +137,7 @@ export function evalGroundedFoot(
     const localZ = profile.halfStride - stanceT * (2 * profile.halfStride);
     // 支撑期内 worldZ 恒定等于本周期着陆瞬间坐标（误差 0.000mm！）
     const pinnedWorldZ = (cycleIndex - footPhaseOffset) * cycleLen + profile.halfStride;
-    const ground = sampleContinuousTerrain(terrainMode, pinnedWorldZ);
+    const ground = sampleContinuousTerrain(terrainMode, pinnedWorldZ, lateralX);
     const localY = ground.height - refElev;
 
     // 真实足底滚转：0~14% 脚跟着地微翘 -> 14~76% 全脚掌贴平锁地 -> 76~100% 脚跟抬起脚尖蹬地
@@ -157,6 +156,7 @@ export function evalGroundedFoot(
       clearance: 0,
       anklePitchOffset,
       slopePitch: ground.slopePitch,
+      slopeRoll: ground.slopeRoll,
     };
   }
 
@@ -168,9 +168,9 @@ export function evalGroundedFoot(
 
   const prevPinWorldZ = (cycleIndex - footPhaseOffset) * cycleLen + profile.halfStride;
   const nextPinWorldZ = (cycleIndex + 1 - footPhaseOffset) * cycleLen + profile.halfStride;
-  const startGround = sampleContinuousTerrain(terrainMode, prevPinWorldZ);
-  const endGround = sampleContinuousTerrain(terrainMode, nextPinWorldZ);
-  const currentGround = sampleContinuousTerrain(terrainMode, travelZ + localZ);
+  const startGround = sampleContinuousTerrain(terrainMode, prevPinWorldZ, lateralX);
+  const endGround = sampleContinuousTerrain(terrainMode, nextPinWorldZ, lateralX);
+  const currentGround = sampleContinuousTerrain(terrainMode, travelZ + localZ, lateralX);
 
   // 基础插值高度 + 正弦抬脚弧线 + 阶梯前棱防碰撞保底高度
   const interpHeight = startGround.height + (endGround.height - startGround.height) * smoothS;
@@ -188,7 +188,8 @@ export function evalGroundedFoot(
     planted: false,
     clearance: Math.max(0, worldFootY - currentGround.height),
     anklePitchOffset,
-    slopePitch: endGround.slopePitch * smoothS + startGround.slopePitch * (1 - smoothS),
+    slopePitch: currentGround.slopePitch,
+    slopeRoll: currentGround.slopeRoll,
   };
 }
 
@@ -205,6 +206,7 @@ export interface GroundedLocomotionSolve {
   rightFoot: EvaluatedFootPose;
   /** 用于同步摆臂与髋胸反向扭转的归一化步态摆幅（左脚在最前时为 +1，右脚在最前时为 -1） */
   strideSignal: number;
+  supportSignal: number;
   /** 归一化左脚相位 [0, 1) */
   cyclePhase: number;
 }
@@ -220,10 +222,12 @@ export function solveGroundedLocomotionIK(
   terrainMode: TerrainTestMode,
   upperLegLen: number,
   lowerLegLen: number,
+  leftX: number,
+  rightX: number,
 ): GroundedLocomotionSolve {
   const fullLeg = upperLegLen + lowerLegLen;
-  const leftFoot = evalGroundedFoot(travelZ, 0, profile, terrainMode);
-  const rightFoot = evalGroundedFoot(travelZ, 0.5, profile, terrainMode);
+  const leftFoot = evalGroundedFoot(travelZ, 0, profile, terrainMode, leftX);
+  const rightFoot = evalGroundedFoot(travelZ, 0.5, profile, terrainMode, rightX);
 
   const cycleLen = getStrideCycleLength(profile);
   const rawU = travelZ / cycleLen;
@@ -231,7 +235,7 @@ export function solveGroundedLocomotionIK(
 
   // 每一步双频起伏：步行时中支撑最高、双脚交接最低；奔跑时腾空最高、着地吸收最低
   const doubleFreq = Math.cos((cyclePhase - profile.dutyFactor * 0.5) * Math.PI * 4);
-  const bounce = doubleFreq * profile.pelvisBounceAmp;
+  const bounce = (profile.dutyFactor < 0.5 ? -doubleFreq : doubleFreq) * profile.pelvisBounceAmp;
 
   // 骨盆锚定在当前支撑脚高度上方（避免支撑腿被扯直），同时允许奔跑双脚腾空时自然起跳离地！
   let supportAnchorY = 0;
@@ -282,9 +286,12 @@ export function solveGroundedLocomotionIK(
   // strideSignal: 左脚在前 (+halfStride) 时为 +1，右脚在前时为 -1
   const strideSignal = clamp((leftFoot.localZ - rightFoot.localZ) / (2 * profile.halfStride), -1, 1);
 
-  // 支撑侧髋部轻微上提（严格右手系：左脚支撑且右脚摆动时 poseRotZ > 0 抬左胯）
-  const stanceRollBias = leftFoot.planted && !rightFoot.planted ? 0.038 : rightFoot.planted && !leftFoot.planted ? -0.038 : 0;
-  const pelvisRoll = stanceRollBias + clamp((rightFoot.localY - leftFoot.localY) * 0.18, -0.08, 0.08);
+  // Load rises after contact and falls toward toe-off, including during double support.
+  const rightPhase = (cyclePhase + 0.5) % 1;
+  const leftLoad = leftFoot.planted ? Math.sin(Math.PI * cyclePhase / profile.dutyFactor) : 0;
+  const rightLoad = rightFoot.planted ? Math.sin(Math.PI * rightPhase / profile.dutyFactor) : 0;
+  const supportSignal = leftLoad - rightLoad;
+  const pelvisRoll = supportSignal * 0.045 + clamp((leftFoot.localY - rightFoot.localY) * 0.18, -0.08, 0.08);
 
   return {
     pelvisY,
@@ -298,6 +305,7 @@ export function solveGroundedLocomotionIK(
     leftFoot,
     rightFoot,
     strideSignal,
+    supportSignal,
     cyclePhase,
   };
 }

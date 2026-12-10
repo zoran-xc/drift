@@ -162,18 +162,6 @@ export function TitleMenu() {
             <button
               type="button"
               className="dx-nav-item"
-              onClick={() => setActiveModal('studio')}
-            >
-              <span className="dx-nav-icon"><UserIcon size={17} /></span>
-              <span className="dx-nav-text">
-                <strong>动作与角色预览</strong>
-                <small>检视跑、跳、下蹲与游泳状态</small>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="dx-nav-item"
               onClick={() => setActiveModal('settings')}
             >
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>

@@ -12,6 +12,7 @@ import {
   type PlayerMovePayload,
   type UserSettings,
   type WorldDropData,
+  type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
 import { DropsRenderer } from './drops-renderer.js';
@@ -37,7 +38,6 @@ import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js'
 import { SkyDome } from './sky-dome.js';
 import { OceanContactEffects } from './ocean-contact-effects.js';
 import { WeatherEffects } from './weather-effects.js';
-import type { WaterImpactMaterial } from './water-impact-profile.js';
 import { createFftWater } from './spectral-water/index.js';
 
 export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestMode };
@@ -60,20 +60,16 @@ export interface StudioPreviewConfig {
 }
 
 /** Advanced ocean surface, also used to switch renderers in the comparison preview. */
-export interface OceanExperiment {
+interface OceanExperiment {
   mesh?: THREE.Object3D;
   update?(dt: number, time: number, sea: SeaState, environment: OceanAtmosphere, camera: THREE.Camera, raft: THREE.Vector3): void;
   renderOpaque?(scene: THREE.Scene, camera: THREE.Camera, omit: readonly THREE.Object3D[]): void;
   setImpacts?(sources: readonly THREE.Vector4[]): void;
   dispose(): void;
 }
-export type OceanExperimentFactory = (
+type OceanExperimentFactory = (
   original: OceanRenderer, renderer: THREE.WebGLRenderer,
 ) => OceanExperiment;
-
-interface SceneOptions extends Partial<GraphicsApplyOptions> {
-  oceanPreview?: OceanPreviewControls;
-}
 
 const PIXEL_RATIO_CAP: Record<GraphicsQuality, number> = {
   low: 1,
@@ -168,8 +164,7 @@ export class DriftSceneManager {
   private readonly resizeObserver: ResizeObserver | null = null;
   private readonly onWindowResizeBound: () => void;
 
-  public constructor(container: HTMLElement, options?: SceneOptions) {
-    this.atmosphere.preview = options?.oceanPreview ?? null;
+  public constructor(container: HTMLElement, options?: Partial<GraphicsApplyOptions>) {
     this.container = container;
     this.quality = options?.quality ?? DEFAULT_USER_SETTINGS.graphics.quality;
     const initialFov = clampFov(options?.fov ?? DEFAULT_USER_SETTINGS.graphics.fov);
@@ -190,7 +185,6 @@ export class DriftSceneManager {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: this.quality !== 'low',
-      preserveDrawingBuffer: Boolean(options?.oceanPreview),
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height, false);
@@ -272,7 +266,7 @@ export class DriftSceneManager {
     // 动作预览室专用 1:1 位移同步滚动楼梯/斜坡/甲板校准台
     this.studioTerrainStage.root.position.copy(this.menuPlayer.position);
     this.studioTerrainStage.root.rotation.copy(this.menuPlayer.rotation);
-    this.raftRenderer.playerMountGroup.add(this.studioTerrainStage.root);
+    this.scene.add(this.studioTerrainStage.root);
 
     this.onWindowResizeBound = () => this.handleResize();
     window.addEventListener('resize', this.onWindowResizeBound);
@@ -291,15 +285,10 @@ export class DriftSceneManager {
   }
 
   private syncOceanQuality(): void {
-    if (this.atmosphere.preview) return;
     const quality = this.renderer.extensions.has('EXT_color_buffer_float') ? this.quality : 'low';
     if (quality === this.advancedQuality) return;
     this.advancedQuality = quality;
     this.replaceOceanSurface(quality === 'low' ? null : (_ocean, renderer) => createFftWater(renderer, true, quality));
-  }
-
-  public setOceanExperiment(factory: OceanExperimentFactory | null): void {
-    if (this.atmosphere.preview) this.replaceOceanSurface(factory);
   }
 
   private replaceOceanSurface(factory: OceanExperimentFactory | null): void {
@@ -308,7 +297,10 @@ export class DriftSceneManager {
     this.oceanExperiment = null;
     this.contactEffects.setRippleSurfaceMode(false);
     this.oceanRenderer.mesh.visible = true;
-    if (!factory) return;
+    if (!factory) {
+      this.updateStudioTerrainVisibility();
+      return;
+    }
     const experiment = factory(this.oceanRenderer, this.renderer);
     this.oceanExperiment = experiment;
     this.contactEffects.setRippleSurfaceMode(Boolean(experiment.setImpacts));
@@ -316,10 +308,11 @@ export class DriftSceneManager {
       this.scene.add(experiment.mesh);
       this.oceanRenderer.mesh.visible = false;
     }
+    this.updateStudioTerrainVisibility();
   }
 
   public setOceanProbe(enabled: boolean): void {
-    if (!this.atmosphere.preview) return;
+    if (enabled && !this.atmosphere.preview) return;
     if (enabled && !this.oceanProbe) {
       const geometry = new THREE.BoxGeometry(.27, .32, .27);
       const material = new THREE.MeshStandardMaterial({ roughness: .58 });
@@ -340,36 +333,24 @@ export class DriftSceneManager {
   }
 
   public demoOceanSplash(material: WaterImpactMaterial): void {
-    if (this.atmosphere.preview) this.contactEffects.spawnDemoDrop(3.15, 2.55, 2.4, 1.45, material);
+    if (!this.atmosphere.preview) return;
+    const { x, z } = this.raftRenderer.group.position;
+    this.contactEffects.spawnDemoDrop(x + 3.15, z + 2.55, 2.4, 1.45, material, this.atmosphere.seed);
   }
 
   public setSplashCloseup(enabled: boolean): void {
     this.splashCloseup = enabled;
   }
 
-  public getOceanPreviewEffects() {
-    return { ...this.contactEffects.getStats(), precipitation: this.atmosphere.precipitation };
-  }
-
-  public setOceanPreview(controls: OceanPreviewControls): void {
+  public setOceanPreview(controls: OceanPreviewControls | null): void {
+    if (!controls && this.atmosphere.preview) this.contactEffects.clearDemoDrop();
     this.atmosphere.preview = controls;
   }
 
-  public getOceanPreviewReadout(): {
-    hour: number;
-    heave: number;
-    roll: number;
-    pitch: number;
-    onRaft: boolean;
-  } {
-    const wave = this.raftRenderer.getCurrentWaveTransform();
-    return {
-      hour: this.atmosphere.hour,
-      heave: wave.y,
-      roll: wave.roll,
-      pitch: wave.pitch,
-      onRaft: this.controller.getHudState().onRaft,
-    };
+  private aimAtWaterline(): void {
+    const { x, y, z } = this.raftRenderer.group.position;
+    this.camera.position.set(x + 6.55, y + 2.10, z + 5.42);
+    this.camera.lookAt(x + 3.15, y + 0.52, z + 2.55);
   }
 
   public setMode(mode: SceneMode): void {
@@ -386,6 +367,7 @@ export class DriftSceneManager {
     this.studioConfig = config;
     if (this.mode === 'studio') {
       setPlayerHeldItem(this.menuPlayer, config.heldItemId);
+      this.updateStudioTerrainVisibility();
     }
   }
 
@@ -509,6 +491,18 @@ export class DriftSceneManager {
     this.syncOceanQuality();
   }
 
+  private updateStudioTerrainVisibility(): void {
+    const action = this.studioConfig.action;
+    const stageVisible = this.mode === 'studio' && action !== 'swim_idle' && action !== 'swim_move';
+    const mount = stageVisible ? this.scene : this.raftRenderer.playerMountGroup;
+    if (this.menuPlayer.parent !== mount) mount.add(this.menuPlayer);
+    this.raftRenderer.group.visible = !stageVisible;
+    this.flotsamAmbience.group.visible = !stageVisible;
+    this.oceanRenderer.mesh.visible = !stageVisible && !this.oceanExperiment?.mesh;
+    if (this.oceanExperiment?.mesh) this.oceanExperiment.mesh.visible = !stageVisible;
+    this.studioTerrainStage.root.visible = stageVisible;
+  }
+
   private applyModeVisuals(): void {
     this.hasPrevLocalPos = false;
     if (this.mode === 'menu' || this.mode === 'studio') {
@@ -520,14 +514,14 @@ export class DriftSceneManager {
         this.raftRenderer.setConstruct(this.starterConstruct);
         this.remotePlayers.clear();
         setPlayerHeldItem(this.menuPlayer, null);
-        this.studioTerrainStage.update(false, 'flat', 0, false);
+        this.studioTerrainStage.update(false, 'flat', 0);
       } else {
         this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
       }
       this.firstPersonHand.group.visible = false;
       this.menuPlayer.visible = true;
-      this.flotsamAmbience.group.visible = true;
+      this.updateStudioTerrainVisibility();
       if (this.mode === 'menu') {
         this.cameraRig.syncInitial(this.camera);
       }
@@ -535,9 +529,9 @@ export class DriftSceneManager {
     }
 
     this.menuPlayer.visible = false;
-    this.studioTerrainStage.update(false, 'flat', 0, false);
+    this.studioTerrainStage.update(false, 'flat', 0);
     this.firstPersonHand.group.visible = true;
-    this.flotsamAmbience.group.visible = true;
+    this.updateStudioTerrainVisibility();
     const construct = this.roomConstruct ?? this.starterConstruct;
     this.raftRenderer.setConstruct(construct);
     if (!this.hasInitialLocalPose) {
@@ -582,6 +576,10 @@ export class DriftSceneManager {
       this.update(dtSec, nowMs);
       const sky = this.atmosphere;
       const visualDt = sky.preview?.playing === false ? 0 : dtSec;
+      if (this.oceanProbe?.visible) {
+        this.oceanProbe.position.x = this.raftRenderer.group.position.x;
+        this.oceanProbe.position.z = this.raftRenderer.group.position.z;
+      }
       this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
       this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
         this.contactDrops, sky.daylight, undefined, this.flotsamAmbience.group);
@@ -677,18 +675,14 @@ export class DriftSceneManager {
           posture: 'stand',
           moving: false,
           sprinting: cfg.action === 'run' || cfg.action === 'swim_move',
-          onRaft: true,
-          raftRoll: cfg.action === 'idle' && cfg.terrainMode === 'flat' ? waveTransform.roll : 0,
-          raftPitch: cfg.action === 'idle' && cfg.terrainMode === 'flat' ? waveTransform.pitch : 0,
+          onRaft: !this.studioTerrainStage.root.visible,
           previewAction: cfg.action,
           terrainMode: cfg.terrainMode,
         });
       }
 
       const debug = getPlayerAnimDebug(this.menuPlayer);
-      const showFlatBelt =
-        cfg.action === 'walk' || cfg.action === 'run' || cfg.action === 'crouch_walk';
-      this.studioTerrainStage.update(true, cfg.terrainMode, debug.travelZ, showFlatBelt);
+      this.studioTerrainStage.update(this.studioTerrainStage.root.visible, cfg.terrainMode, debug.travelZ);
 
       this.menuPlayer.updateWorldMatrix(true, false);
       this.studioFocusWorld.set(0, 1.02, 0).applyMatrix4(this.menuPlayer.matrixWorld);
@@ -724,8 +718,7 @@ export class DriftSceneManager {
       });
       if (sky.preview) {
         if (this.splashCloseup) {
-          this.camera.position.set(6.55, 2.10, 5.42);
-          this.camera.lookAt(3.15, .52, 2.55);
+          this.aimAtWaterline();
         } else {
           this.camera.position.set(7.9, 3.9, 9.3);
           this.camera.lookAt(0.2, 0.48, -0.8);
@@ -789,7 +782,10 @@ export class DriftSceneManager {
       hud.underwater,
     );
 
-    this.setUnderwaterFog(hud.underwater);
+    const waterlineView = Boolean(sky.preview && this.splashCloseup);
+    this.firstPersonHand.group.visible = !waterlineView;
+    if (waterlineView) this.aimAtWaterline();
+    this.setUnderwaterFog(!waterlineView && hud.underwater);
     if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
       this.lastHudEmitMs = nowMs;
       this.onHudUpdateCb(hud);
@@ -832,12 +828,11 @@ export class DriftSceneManager {
     this.scene.remove(this.camera);
     this.remotePlayers.clear();
     this.dropsRenderer.dispose();
-    this.raftRenderer.playerMountGroup.remove(this.menuPlayer);
-    this.raftRenderer.playerMountGroup.remove(this.studioTerrainStage.root);
+    this.replaceOceanSurface(null);
+    this.menuPlayer.removeFromParent();
+    this.studioTerrainStage.root.removeFromParent();
     disposePlayerMesh(this.menuPlayer);
     this.studioTerrainStage.dispose();
-
-    this.replaceOceanSurface(null);
     this.oceanProbe?.geometry.dispose();
     this.oceanProbe?.material.dispose();
     this.oceanRenderer.dispose();

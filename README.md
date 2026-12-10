@@ -17,7 +17,7 @@ pnpm --filter @drift/shared build
 pnpm dev
 ```
 
-打开 [localhost:5173](http://localhost:5173/)。本机开发模式可使用「本地海员」直接试玩，不需要启动 PostgreSQL。海况、天气与溅水效果可在 [海面调试页](http://localhost:5173/ocean-preview.html) 独立查看；这个页面仅供开发使用。
+打开 [localhost:5173](http://localhost:5173/)。本机开发模式可使用「本地海员」直接试玩，不需要启动 PostgreSQL。在「游戏设置 → 开发者调试」里，可在同一游戏场景调海况、天气与落水效果，也能切换到角色动作和体态调试。
 
 ## 项目结构
 

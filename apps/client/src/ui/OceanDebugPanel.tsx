@@ -1,0 +1,115 @@
+import { useState } from 'react';
+import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
+import type { WaterImpactMaterial } from '@drift/shared';
+import { useSettingsStore } from '../stores/settings-store.js';
+
+export interface OceanDebugState {
+  controls: OceanPreviewControls;
+  closeup: boolean;
+  probe: boolean;
+  drop: { id: number; material: WaterImpactMaterial } | null;
+}
+
+export const DEFAULT_OCEAN_DEBUG: OceanDebugState = {
+  controls: { sea: 1, sky: 1, hour: 15.4, playing: true, precipitation: null },
+  closeup: false,
+  probe: false,
+  drop: null,
+};
+
+const SEAS = ['平静', '中浪', '大浪', '巨浪'];
+const SKIES = ['晴空', '薄云', '层云', '乌云'];
+const MATERIALS = { wood: '木块', metal: '实心金属块', stone: '石块', plastic: '塑料块' } as const;
+
+function rangeLabel(labels: string[], value: number) {
+  const a = Math.floor(value), b = Math.ceil(value);
+  return a === b ? labels[a]! : `${labels[a]} → ${labels[b]}`;
+}
+
+function clockLabel(hours: number) {
+  const minutes = Math.round(hours * 60) % 1440;
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+export function OceanDebugPanel({ state, onChange }: {
+  state: OceanDebugState;
+  onChange: (state: OceanDebugState) => void;
+}) {
+  const { controls } = state;
+  const [material, setMaterial] = useState<WaterImpactMaterial>('wood');
+  const quality = useSettingsStore((s) => s.settings.graphics.quality);
+  const updateGraphics = useSettingsStore((s) => s.updateGraphics);
+  const update = (patch: Partial<OceanPreviewControls>) => onChange({ ...state, controls: { ...controls, ...patch } });
+  const sea = typeof controls.sea === 'number' ? controls.sea : 1;
+  const sky = typeof controls.sky === 'number' ? controls.sky : 1;
+  const hour = controls.hour ?? 15.4;
+
+  return (
+    <div className="studio-ocean">
+      <p className="studio-ocean-note">直接调整当前画面，不修改房间设置或存档。</p>
+      <section className="studio-section">
+        <span className="studio-section-title">海面与天空</span>
+        <label className="studio-ocean-range">
+          <span>海浪 <output>{controls.sea === 'auto' ? '自动' : rangeLabel(SEAS, sea)}</output></span>
+          <input aria-label="海浪强度" type="range" min={0} max={3} step={0.01} value={sea} onChange={(e) => update({ sea: e.currentTarget.valueAsNumber })} />
+        </label>
+        <label className="studio-ocean-range">
+          <span>云层 <output>{controls.sky === 'auto' ? '自动' : rangeLabel(SKIES, sky)}</output></span>
+          <input aria-label="云层厚度" type="range" min={0} max={3} step={0.01} value={sky} onChange={(e) => update({ sky: e.currentTarget.valueAsNumber })} />
+        </label>
+        <label className="studio-ocean-range">
+          <span>时间 <output>{controls.hour === null ? '昼夜循环' : clockLabel(hour)}</output></span>
+          <input aria-label="时刻" type="range" min={0} max={24} step={0.05} value={hour}
+            onChange={(e) => update({ hour: e.currentTarget.valueAsNumber })}
+            onWheel={(e) => {
+              if (document.activeElement !== e.currentTarget || e.deltaY === 0) return;
+              update({ hour: (hour + Math.sign(e.deltaY) * .25 + 24) % 24 });
+            }} />
+        </label>
+        <div className="studio-ocean-actions">
+          <button type="button" className="studio-chip" aria-pressed={controls.sea === 'auto' && controls.sky === 'auto'}
+            onClick={() => update(controls.sea === 'auto' && controls.sky === 'auto' ? { sea, sky } : { sea: 'auto', sky: 'auto' })}>自动海况</button>
+          <button type="button" className="studio-chip" aria-pressed={controls.hour === null}
+            onClick={() => update({ hour: controls.hour === null ? hour : null })}>自动昼夜</button>
+          <button type="button" className="studio-chip" onClick={() => update({ playing: !controls.playing })}>
+            {controls.playing ? '暂停演变' : '继续演变'}
+          </button>
+        </div>
+        <div className="studio-ocean-pair">
+          <label>降雨
+            <select value={controls.precipitation ?? 'auto'} onChange={(e) => update({
+              precipitation: e.currentTarget.value === 'auto' ? null : +e.currentTarget.value,
+            })}>
+              <option value="auto">跟随天气</option><option value="0">无雨</option><option value="0.38">小雨</option><option value="0.86">风雨</option>
+            </select>
+          </label>
+          <label>画质
+            <select value={quality} onChange={(e) => updateGraphics({ quality: e.currentTarget.value as typeof quality })}>
+              <option value="low">流畅</option><option value="medium">标准</option><option value="high">高画质</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <section className="studio-section">
+        <span className="studio-section-title">水线与落水</span>
+        <div className="studio-ocean-actions">
+          <button type="button" className="studio-chip" aria-pressed={state.closeup}
+            onClick={() => onChange({ ...state, closeup: !state.closeup })}>近看水线</button>
+          <button type="button" className="studio-chip" aria-pressed={state.probe}
+            onClick={() => onChange({ ...state, probe: !state.probe })}>折射标尺</button>
+        </div>
+        <div className="studio-ocean-pair studio-ocean-drop">
+          <label>测试块
+            <select value={material} onChange={(e) => setMaterial(e.currentTarget.value as WaterImpactMaterial)}>
+              {Object.entries(MATERIALS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="studio-chip" onClick={() => onChange({
+            ...state, controls: { ...controls, playing: true },
+            drop: { id: (state.drop?.id ?? 0) + 1, material },
+          })}>投放测试块</button>
+        </div>
+      </section>
+    </div>
+  );
+}

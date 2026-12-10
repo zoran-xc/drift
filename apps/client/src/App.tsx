@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { canUseLocalDevLogin, clearStoredToken, fetchMe, getStoredToken, loginLocalDev } from './net/api.js';
 import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
-import { ActionStudioDrawer } from './ui/ActionStudioDrawer.js';
+import { ActionStudioDrawer, type DeveloperTab } from './ui/ActionStudioDrawer.js';
+import { DEFAULT_OCEAN_DEBUG, type OceanDebugState } from './ui/OceanDebugPanel.js';
 import { GameHud } from './ui/GameHud.js';
 import { AuthModal, JoinRoomModal, WorldsModal } from './ui/GameModals.js';
 import { GameViewport } from './ui/GameViewport.js';
@@ -11,6 +12,8 @@ import { TitleMenu } from './ui/TitleMenu.js';
 import { CloseIcon } from './ui/icons.js';
 
 export function App() {
+  const [developerTab, setDeveloperTab] = useState<DeveloperTab>('ocean');
+  const [oceanDebug, setOceanDebug] = useState<OceanDebugState>(DEFAULT_OCEAN_DEBUG);
   const inRoom = useAppStore((s) => s.inRoom);
   const activeModal = useAppStore((s) => s.activeModal);
   const error = useAppStore((s) => s.error);
@@ -72,7 +75,7 @@ export function App() {
       const state = useAppStore.getState();
       if (state.activeModal !== 'none') {
         event.preventDefault();
-        state.setActiveModal('none');
+        state.setActiveModal(state.activeModal === 'studio' ? 'settings' : 'none');
         return;
       }
       if (state.inventoryOpen) {
@@ -100,7 +103,8 @@ export function App() {
   return (
     <div className="game-shell">
       {/* 底层全屏 3D 动态海面与随浪起伏木筏 */}
-      <GameViewport />
+      <GameViewport avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
+        oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
       {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
       {inRoom ? <GameHud /> : activeModal !== 'studio' && <TitleMenu />}
@@ -110,10 +114,14 @@ export function App() {
       {activeModal === 'worlds' && <WorldsModal onClose={() => setActiveModal('none')} />}
       {activeModal === 'join' && <JoinRoomModal onClose={() => setActiveModal('none')} />}
       {activeModal === 'settings' && (
-        <SettingsModal onClose={() => setActiveModal('none')} />
+        <SettingsModal onClose={() => setActiveModal('none')} onOpenDeveloper={() => {
+          setDeveloperTab('ocean');
+          setActiveModal('studio');
+        }} />
       )}
       {activeModal === 'studio' && (
-        <ActionStudioDrawer onClose={() => setActiveModal('none')} />
+        <ActionStudioDrawer tab={developerTab} onTabChange={setDeveloperTab} ocean={oceanDebug}
+          onOceanChange={setOceanDebug} onClose={() => setActiveModal('settings')} />
       )}
 
       {/* 右上角轻提示 Toast */}

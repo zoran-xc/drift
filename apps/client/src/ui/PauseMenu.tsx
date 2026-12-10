@@ -90,17 +90,6 @@ export function PauseMenu() {
             <button
               type="button"
               className="dx-nav-item"
-              onClick={() => setActiveModal('studio')}
-            >
-              <span className="dx-nav-icon"><UsersIcon size={17} /></span>
-              <span className="dx-nav-text">
-                <strong>动作与角色预览</strong>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="dx-nav-item"
               onClick={() => setActiveModal('settings')}
             >
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>

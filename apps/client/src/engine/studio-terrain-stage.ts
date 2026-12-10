@@ -1,171 +1,115 @@
 import * as THREE from 'three';
 import {
   getTerrainReferenceElevation,
-  SLOPE_RADIANS,
+  isStairTerrain,
+  sampleContinuousTerrain,
   STAIR_STEP_DEPTH,
-  STAIR_STEP_HEIGHT,
   type TerrainTestMode,
 } from './gait-kinematics.js';
 
 const STAIR_COUNT = 7;
-const SLAT_COUNT = 7;
+const SLAT_COUNT = 9;
 const SLAT_SPACING = 0.32;
+const STAGE_WIDTH = 1.42;
+const PLANE_THICKNESS = 0.08;
+const SLAT_THICKNESS = 0.012;
+const UP = new THREE.Vector3(0, 1, 0);
 
-/**
- * 动作预览室 1:1 位移同步滚动地形测试台：
- * - stairs：7 级连续木梯，随角色累计位移 travelZ 精确同步后滚与下沉，肉眼直接验证脚掌紧钉踏面零打滑；
- * - slope：18° 连续木坡 + 7 条随位移同步后滚的防滑横木条；
- * - flat：步行/奔跑时在甲板表面显示极薄的同步防滑校准木条，直观检验平地零太空步。
- */
+/** Scroll the ground markers by the same travel distance that drives foot placement. */
 export class StudioTerrainStage {
   public readonly root = new THREE.Group();
 
   private readonly stairsGroup = new THREE.Group();
-  private readonly slopeGroup = new THREE.Group();
-  private readonly flatTrackGroup = new THREE.Group();
-
+  private readonly planeGroup = new THREE.Group();
+  private readonly plane: THREE.Mesh;
   private readonly stairMeshes: THREE.Group[] = [];
-  private readonly slopeSlats: THREE.Mesh[] = [];
-  private readonly flatSlats: THREE.Mesh[] = [];
+  private readonly slats: THREE.Mesh[] = [];
+  private readonly planeNormal = new THREE.Vector3(0, 1, 0);
+  private planeMode: TerrainTestMode | null = null;
+  private forwardGrade = 0;
 
-  private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly materials: THREE.Material[] = [];
+  private readonly geometries: THREE.BufferGeometry[];
+  private readonly materials: THREE.Material[];
 
   public constructor() {
     this.root.name = 'studio-terrain-stage';
     this.root.visible = false;
 
-    const woodMat = new THREE.MeshStandardMaterial({
-      color: 0xa67c4e,
-      roughness: 0.86,
-      metalness: 0.02,
-    });
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3c1e,
-      roughness: 0.88,
-      metalness: 0.02,
-    });
-    const markerMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2410,
-      roughness: 0.9,
-      metalness: 0.01,
-    });
-    this.materials.push(woodMat, edgeMat, markerMat);
+    const wood = new THREE.MeshStandardMaterial({ color: 0xa67c4e, roughness: 0.86 });
+    const marker = new THREE.MeshStandardMaterial({ color: 0x654525, roughness: 0.88 });
+    this.materials = [wood, marker];
 
-    // 1. 7 级连续上行阶梯（单级厚 0.24m，顶部踏面精确对齐 stepIdx * STAIR_STEP_HEIGHT）
-    const stepBlockHeight = 0.24;
-    const stepGeom = new THREE.BoxGeometry(0.94, stepBlockHeight, STAIR_STEP_DEPTH);
-    const noseGeom = new THREE.BoxGeometry(0.96, 0.026, 0.036);
-    this.geometries.push(stepGeom, noseGeom);
+    const stepHeight = 0.24;
+    const stepGeometry = new THREE.BoxGeometry(STAGE_WIDTH, stepHeight, STAIR_STEP_DEPTH);
+    const noseGeometry = new THREE.BoxGeometry(STAGE_WIDTH + 0.02, 0.024, 0.036);
+    const planeGeometry = new THREE.BoxGeometry(STAGE_WIDTH, PLANE_THICKNESS, 3.2);
+    const slatGeometry = new THREE.BoxGeometry(STAGE_WIDTH - 0.08, SLAT_THICKNESS, 0.036);
+    this.geometries = [stepGeometry, noseGeometry, planeGeometry, slatGeometry];
 
     for (let i = 0; i < STAIR_COUNT; i += 1) {
-      const stepWrap = new THREE.Group();
-      const body = new THREE.Mesh(stepGeom, woodMat);
-      body.position.set(0, -stepBlockHeight * 0.5, 0);
-      body.castShadow = true;
-      body.receiveShadow = true;
+      const step = new THREE.Group();
+      const body = new THREE.Mesh(stepGeometry, wood);
+      body.position.y = -stepHeight * 0.5;
+      body.castShadow = body.receiveShadow = true;
 
-      const nose = new THREE.Mesh(noseGeom, edgeMat);
-      nose.position.set(0, -0.013, -STAIR_STEP_DEPTH * 0.5 + 0.018);
-      stepWrap.add(body, nose);
-      this.stairMeshes.push(stepWrap);
-      this.stairsGroup.add(stepWrap);
+      const nose = new THREE.Mesh(noseGeometry, marker);
+      nose.position.set(0, -0.012, -STAIR_STEP_DEPTH * 0.5 + 0.018);
+      nose.receiveShadow = true;
+      step.add(body, nose);
+      this.stairMeshes.push(step);
+      this.stairsGroup.add(step);
     }
-    this.root.add(this.stairsGroup);
 
-    // 2. 18° 连续斜坡主体 + 7 条防滑木条（上表面经过局部 (z=0, y=0) 并严格对齐 y = z * tan(18°)）
-    const rampLen = 2.05;
-    const rampThick = 0.07;
-    const rampGeom = new THREE.BoxGeometry(0.94, rampThick, rampLen);
-    const slatGeom = new THREE.BoxGeometry(0.92, 0.014, 0.042);
-    this.geometries.push(rampGeom, slatGeom);
-
-    const rampMesh = new THREE.Mesh(rampGeom, woodMat);
-    rampMesh.rotation.x = -SLOPE_RADIANS;
-    rampMesh.position.set(0, -(rampThick * 0.5) / Math.cos(SLOPE_RADIANS), 0);
-    rampMesh.castShadow = true;
-    rampMesh.receiveShadow = true;
-    this.slopeGroup.add(rampMesh);
-
+    this.plane = new THREE.Mesh(planeGeometry, wood);
+    this.plane.castShadow = this.plane.receiveShadow = true;
+    this.planeGroup.add(this.plane);
     for (let i = 0; i < SLAT_COUNT; i += 1) {
-      const slat = new THREE.Mesh(slatGeom, edgeMat);
-      slat.rotation.x = -SLOPE_RADIANS;
+      const slat = new THREE.Mesh(slatGeometry, marker);
       slat.receiveShadow = true;
-      this.slopeSlats.push(slat);
-      this.slopeGroup.add(slat);
+      this.slats.push(slat);
+      this.planeGroup.add(slat);
     }
-    this.root.add(this.slopeGroup);
-
-    // 3. 平地防滑摩擦力校准横条（移动步态时自动开启，直观核对鞋底与横条相对位移 = 0）
-    const flatSlatGeom = new THREE.BoxGeometry(0.84, 0.008, 0.036);
-    this.geometries.push(flatSlatGeom);
-    for (let i = 0; i < SLAT_COUNT; i += 1) {
-      const slat = new THREE.Mesh(flatSlatGeom, markerMat);
-      slat.receiveShadow = true;
-      this.flatSlats.push(slat);
-      this.flatTrackGroup.add(slat);
-    }
-    this.root.add(this.flatTrackGroup);
+    this.root.add(this.stairsGroup, this.planeGroup);
   }
 
-  public update(
-    visible: boolean,
-    mode: TerrainTestMode,
-    travelZ: number,
-    showFlatBelt: boolean,
-  ): void {
-    const showAny = visible && (mode !== 'flat' || showFlatBelt);
-    this.root.visible = showAny;
-    if (!showAny) return;
+  public update(visible: boolean, mode: TerrainTestMode, travelZ: number): void {
+    this.root.visible = visible;
+    if (!visible) return;
 
-    this.stairsGroup.visible = mode === 'stairs';
-    this.slopeGroup.visible = mode === 'slope';
-    this.flatTrackGroup.visible = mode === 'flat' && showFlatBelt;
-
-    if (mode === 'stairs') {
-      const refElev = getTerrainReferenceElevation('stairs', travelZ);
-      const centerIdx = Math.floor(travelZ / STAIR_STEP_DEPTH);
-      const half = Math.floor(STAIR_COUNT / 2);
-
-      for (let i = 0; i < STAIR_COUNT; i += 1) {
-        const stepIdx = centerIdx - half + i;
-        const stepWrap = this.stairMeshes[i];
-        if (!stepWrap) continue;
-        const localZ = (stepIdx + 0.5) * STAIR_STEP_DEPTH - travelZ;
-        const topY = stepIdx * STAIR_STEP_HEIGHT - refElev;
-        stepWrap.position.set(0, topY, localZ);
+    const stairs = isStairTerrain(mode);
+    this.stairsGroup.visible = stairs;
+    this.planeGroup.visible = !stairs;
+    if (stairs) {
+      const reference = getTerrainReferenceElevation(mode, travelZ);
+      const first = Math.floor(travelZ / STAIR_STEP_DEPTH) - Math.floor(STAIR_COUNT / 2);
+      for (const [index, step] of this.stairMeshes.entries()) {
+        const z = (first + index + 0.5) * STAIR_STEP_DEPTH;
+        const y = sampleContinuousTerrain(mode, z).height - reference;
+        step.position.set(0, y, z - travelZ);
       }
       return;
     }
 
-    const baseSlatIdx = Math.floor(travelZ / SLAT_SPACING);
-    const halfSlat = Math.floor(SLAT_COUNT / 2);
-    const tanSlope = Math.tan(SLOPE_RADIANS);
-
-    if (mode === 'slope') {
-      for (let i = 0; i < SLAT_COUNT; i += 1) {
-        const idx = baseSlatIdx - halfSlat + i;
-        const slat = this.slopeSlats[i];
-        if (!slat) continue;
-        const localZ = idx * SLAT_SPACING - travelZ;
-        slat.position.set(0, localZ * tanSlope + 0.004, localZ);
-      }
-      return;
+    if (this.planeMode !== mode) {
+      this.planeMode = mode;
+      this.forwardGrade = sampleContinuousTerrain(mode, 1).height;
+      const crossGrade = sampleContinuousTerrain(mode, 0, 1).height;
+      this.planeNormal.set(-crossGrade, 1, -this.forwardGrade).normalize();
+      this.plane.quaternion.setFromUnitVectors(UP, this.planeNormal);
+      this.plane.position.copy(this.planeNormal).multiplyScalar(-PLANE_THICKNESS * 0.5);
+      for (const slat of this.slats) slat.quaternion.copy(this.plane.quaternion);
     }
 
-    for (let i = 0; i < SLAT_COUNT; i += 1) {
-      const idx = baseSlatIdx - halfSlat + i;
-      const slat = this.flatSlats[i];
-      if (!slat) continue;
-      const localZ = idx * SLAT_SPACING - travelZ;
-      slat.position.set(0, 0.004, localZ);
+    const first = Math.floor(travelZ / SLAT_SPACING) - Math.floor(SLAT_COUNT / 2);
+    for (const [index, slat] of this.slats.entries()) {
+      const z = (first + index) * SLAT_SPACING - travelZ;
+      slat.position.set(0, z * this.forwardGrade, z);
+      slat.position.addScaledVector(this.planeNormal, 0.002 - SLAT_THICKNESS * 0.5);
     }
   }
 
   public dispose(): void {
-    for (const g of this.geometries) g.dispose();
-    for (const m of this.materials) m.dispose();
-    this.geometries.length = 0;
-    this.materials.length = 0;
+    for (const geometry of this.geometries) geometry.dispose();
+    for (const material of this.materials) material.dispose();
   }
 }

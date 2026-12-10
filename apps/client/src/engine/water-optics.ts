@@ -85,20 +85,3 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
     return env;
   }
 `;
-
-export const OPTICS_COLOR = /* glsl */ `
-  vec3 color = mix(glass, reflected, clamp(fresnel*.70+.10,0.,.92));
-  if (gl_FrontFacing) {
-    vec2 uv = gl_FragCoord.xy / uOpticsViewport;
-    vec3 surface = (viewMatrix * vec4(vWorldPos, 1.)).xyz;
-    vec3 viewNormal = normalize(mat3(viewMatrix) * N);
-    vec3 viewEye = normalize(-surface);
-    vec3 bodyLight = mix(glass, uDeepColor * (.30 + .42 * daylight), .30);
-    vec3 transmission = opticsRefraction(uv, surface, viewEye, viewNormal, bodyLight);
-    vec3 reflectance = reflected;
-    if (fresnel > .075 && dist < 38.) {
-      reflectance = opticsReflection(surface, viewEye, viewNormal, vWorldPos, reflected);
-    }
-    color = mix(transmission, reflectance, fresnel);
-  }
-`;

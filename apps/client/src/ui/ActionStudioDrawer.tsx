@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   BODY_PRESETS,
   SKIN_TONE_SWATCHES,
@@ -11,15 +10,23 @@ import { sendUpdateAvatarDNA } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore, type StudioCameraPreset } from '../stores/avatar-store.js';
 import { CloseIcon } from './icons.js';
+import { OceanDebugPanel, type OceanDebugState } from './OceanDebugPanel.js';
+
+export type DeveloperTab = 'ocean' | 'actions' | 'body';
 
 interface ActionStudioDrawerProps {
   onClose: () => void;
+  tab: DeveloperTab;
+  onTabChange: (tab: DeveloperTab) => void;
+  ocean: OceanDebugState;
+  onOceanChange: (state: OceanDebugState) => void;
 }
 
 const ACTION_LIST: readonly { id: PreviewActionId; label: string; desc: string }[] = [
-  { id: 'idle', label: '站立待机 (Foot IK)', desc: '呼吸 + 2-Bone 阶梯/斜坡/海浪脚踏自适应' },
+  { id: 'idle', label: '站立待机 (Foot IK)', desc: '呼吸 + 阶梯和斜坡的脚踏自适应' },
   { id: 'walk', label: '自然行走', desc: '髋胸反向扭转 + 阶梯抬腿跨越 + 脚踝蹬地' },
-  { id: 'run', label: '加速奔跑', desc: '前倾冲势 + 90° 摆臂 + 高抬膝' },
+  { id: 'jog', label: '轻快小跑', desc: '介于走路和冲刺之间，轻微腾空' },
+  { id: 'run', label: '全速冲刺', desc: '前倾发力，单脚短触地，双脚明显腾空' },
   { id: 'jump_cycle', label: '跳跃全循环', desc: '助跑 → 起跳 → 滞空 → 落地缓冲' },
   { id: 'airborne', label: '滞空定格', desc: '空中踏步 + 双臂外展稳姿' },
   { id: 'crouch_idle', label: '下蹲待机', desc: '低重心屈膝 + 脚掌踩平补偿' },
@@ -29,9 +36,13 @@ const ACTION_LIST: readonly { id: PreviewActionId; label: string; desc: string }
 ];
 
 const TERRAIN_MODES: readonly { id: TerrainTestMode; label: string }[] = [
-  { id: 'flat', label: '平地甲板' },
-  { id: 'stairs', label: '阶梯 IK 台' },
-  { id: 'slope', label: '18° 斜坡' },
+  { id: 'flat', label: '平地测试台' },
+  { id: 'stairs', label: '上阶梯' },
+  { id: 'stairs-down', label: '下阶梯' },
+  { id: 'slope', label: '18° 上坡' },
+  { id: 'slope-down', label: '18° 下坡' },
+  { id: 'slope-diagonal-up', label: '斜向上坡' },
+  { id: 'slope-diagonal-down', label: '斜向下坡' },
 ];
 
 const CAMERA_PRESETS: readonly { id: StudioCameraPreset; label: string }[] = [
@@ -53,6 +64,7 @@ const HELD_ITEMS: readonly { id: string | null; label: string }[] = [
 const STATE_LABEL_MAP: Record<string, string> = {
   idle: 'IDLE · 站立',
   walk: 'WALK · 行走',
+  jog: 'JOG · 小跑',
   run: 'RUN · 奔跑',
   jump_rise: 'JUMP_RISE · 起跳上升',
   jump_fall: 'JUMP_FALL · 滞空下落',
@@ -68,8 +80,7 @@ function formatSignedMeters(v: number): string {
   return `${clean >= 0 ? '+' : ''}${clean.toFixed(2)}m`;
 }
 
-export function ActionStudioDrawer({ onClose }: ActionStudioDrawerProps) {
-  const [tab, setTab] = useState<'actions' | 'body'>('actions');
+export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanChange }: ActionStudioDrawerProps) {
   const inRoom = useAppStore((s) => s.inRoom);
 
   const dna = useAvatarStore((s) => s.dna);
@@ -103,26 +114,25 @@ export function ActionStudioDrawer({ onClose }: ActionStudioDrawerProps) {
   }
 
   return (
-    <aside className="studio-overlay" aria-label="动作与素体预览室">
+    <aside className={`studio-overlay ${tab === 'ocean' ? 'studio-overlay--ocean' : ''}`} aria-label="开发者调试">
       <div className="studio-drawer">
         <header className="studio-header">
           <div>
-            <h2 className="studio-title">动作与素体预览室</h2>
-            <p className="studio-subtitle">右侧拖拽 360° 环绕 · 滚轮缩放检视肩臂与 Foot IK</p>
-            {import.meta.env.DEV && <a className="studio-subtitle" href="/ocean-preview.html" target="_blank" rel="noreferrer">海浪与天气调试 ↗</a>}
+            <h2 className="studio-title">开发者调试</h2>
+            <p className="studio-subtitle">{tab === 'ocean' ? '海浪、天气与水线' : '拖拽环绕角色，滚轮缩放'}</p>
           </div>
           <button
             type="button"
             className="modal-close"
             onClick={onClose}
-            aria-label="关闭预览室"
+            aria-label="返回设置"
           >
             <CloseIcon size={16} />
           </button>
         </header>
 
         {/* 顶栏常驻：男女素体一键切换，随时比对肩宽、手臂与体态 */}
-        <div className="studio-gender-bar">
+        {tab !== 'ocean' && <div className="studio-gender-bar">
           <button
             type="button"
             className={`studio-chip ${dna.gender === 'male' ? 'is-active' : ''}`}
@@ -137,15 +147,19 @@ export function ActionStudioDrawer({ onClose }: ActionStudioDrawerProps) {
           >
             女性素体 · 白背心三角裤
           </button>
-        </div>
+        </div>}
 
-        <div className="studio-tabs" role="tablist">
+        <div className="studio-tabs" role="tablist" aria-label="调试分类">
+          <button type="button" role="tab" aria-selected={tab === 'ocean'}
+            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>
+            海况调试
+          </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'actions'}
             className={`studio-tab ${tab === 'actions' ? 'is-active' : ''}`}
-            onClick={() => setTab('actions')}
+            onClick={() => onTabChange('actions')}
           >
             动作与阶梯 IK
           </button>
@@ -154,14 +168,14 @@ export function ActionStudioDrawer({ onClose }: ActionStudioDrawerProps) {
             role="tab"
             aria-selected={tab === 'body'}
             className={`studio-tab ${tab === 'body' ? 'is-active' : ''}`}
-            onClick={() => setTab('body')}
+            onClick={() => onTabChange('body')}
           >
             肩宽与体态比例
           </button>
         </div>
 
         <div className="studio-body">
-          {tab === 'actions' ? (
+          {tab === 'ocean' ? <OceanDebugPanel state={ocean} onChange={onOceanChange} /> : tab === 'actions' ? (
             <>
               <div className="studio-telemetry">
                 <div className="studio-telemetry-row">
