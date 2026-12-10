@@ -186,13 +186,21 @@ test('marine presets form rain-bearing clouds, then enable rainfall; preview ove
   assert.ok(Math.abs(air.precipitation - .76) < .001);
   assert.ok(air.sky.cloudCover >= .9);
 
-  const recorded = [];
+  const recorded = [], altitudes = [];
   for (const id of ['drizzle', 'rain', 'heavy', 'gale', 'cyclone']) {
     air.preview = { ...MARINE_PRESETS[id], ...hold };
     air.update(0, 0, false);
     recorded.push(air.precipitation);
+    altitudes.push(air.cloudAltitudes.toArray());
   }
   assert.ok(recorded.every((rain, i) => rain > (recorded[i-1] ?? 0)));
+  const [drizzle, rain, heavy, gale, cyclone] = altitudes;
+  assert.equal(drizzle[0], 1);
+  assert.equal(drizzle[1], 1);
+  assert.ok(heavy[0] < rain[0] * .8 && heavy[1] > rain[1] * 1.4);
+  assert.ok(gale[0] < heavy[0] && cyclone[0] <= gale[0]);
+  assert.ok(gale[1] > heavy[1] && cyclone[1] >= gale[1]);
+  assert.equal(cyclone[3], drizzle[3]);
   const highStorm = air.cloudStructure.y;
   air.preview = { ...MARINE_PRESETS.drizzle, ...hold };
   air.update(0, 0, false);

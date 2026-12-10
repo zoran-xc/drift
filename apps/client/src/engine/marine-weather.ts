@@ -30,11 +30,14 @@ export function marineCloudTarget(sky: SkyState, rain: number, form: CloudForm):
   layers: (typeof CLOUD_FORMS)[CloudForm];
   sheet: number;
   tower: number;
+  loweredBase: number;
+  deepening: number;
 } {
   const layers = CLOUD_FORMS[form];
   const wet = smoothStep(0, .24, rain);
   const tower = Math.max(layers[4], smoothStep(.56, .96, rain));
   const sheet = Math.max(layers[3], wet * (1 - tower));
+  const downdraft = smoothStep(.40, .95, rain);
   return {
     sky: {
       cloudCover: Math.max(sky.cloudCover, wet * (.86 + .13 * tower), form === 'auto' ? 0 : .61),
@@ -44,5 +47,7 @@ export function marineCloudTarget(sky: SkyState, rain: number, form: CloudForm):
     layers,
     sheet,
     tower,
+    loweredBase: 1 - .47 * downdraft,
+    deepening: 1 + 1.08 * downdraft,
   };
 }

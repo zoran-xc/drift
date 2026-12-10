@@ -86,6 +86,8 @@ export class OceanAtmosphere {
   private previewWaveTime = 0;
   private previewHour = MENU_HOUR;
   private previewAdvection = 0;
+  private rainBase = 1;
+  private rainDepth = 1;
   private initialized = false;
 
   public resetTransition(): void {
@@ -128,7 +130,14 @@ export class OceanAtmosphere {
     bands.x = THREE.MathUtils.lerp(bands.x, Math.max(cloud.layers[0], wet), ease);
     bands.y = THREE.MathUtils.lerp(bands.y, Math.max(cloud.layers[1], wet * .72), ease);
     bands.z = THREE.MathUtils.lerp(bands.z, cloud.layers[2], ease);
-    this.cloudAltitudes.set(p?.cloudBase ?? 1, p?.cloudDepth ?? 1, p?.cloudMid ?? 1, p?.cloudHigh ?? 1);
+    this.rainBase = THREE.MathUtils.lerp(this.rainBase, cloud.loweredBase, ease);
+    this.rainDepth = THREE.MathUtils.lerp(this.rainDepth, cloud.deepening, ease);
+    this.cloudAltitudes.set(
+      (p?.cloudBase ?? 1) * this.rainBase,
+      (p?.cloudDepth ?? 1) * this.rainDepth,
+      (p?.cloudMid ?? 1) * (1 - .25 * (1 - this.rainBase)),
+      p?.cloudHigh ?? 1,
+    );
     this.cloudLight = p?.lightExposure ?? 1;
     this.waveDirection = THREE.MathUtils.degToRad(p?.waveDirection ?? 0);
     const currentAngle = THREE.MathUtils.degToRad(p?.currentDirection ?? 0);

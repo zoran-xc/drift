@@ -32,6 +32,12 @@ export const CLOUD_GLSL = /* glsl */ `
     return cloudMass(textureLod(uCloudNoise, p, 0.).rgb, h, threshold, tower);
   }
 
+  // Thin edges stay wispy; condensed cloud rapidly gains optical depth
+  // instead of letting the high cloud and blue sky show through its body.
+  float cloudExtinction(float density) {
+    return density * (1. + 3.6 * smoothstep(.07,.40,density));
+  }
+
   struct CloudPalette {
     vec3 ambient;
     vec3 direct;
@@ -64,11 +70,15 @@ export const CLOUD_GLSL = /* glsl */ `
     uv += vec2(.16,.27) * sin(dot(p,vec2(1.60,-.92))) + vec2(.21,-.11) * sin(dot(p,vec2(.70,1.81)));
     vec3 field = textureLod(uCloudNoise, vec3(uv, .56), max(0., mip - .08)).rgb;
     float deck = max(uCloudStructure.x, smoothstep(.34, .85, uCloudCover));
-    float threshold = mix(.68, .35, deck);
+    float broken = (1. - uCloudStructure.x) * (1. - smoothstep(.14,.62,uStorm));
+    float threshold = mix(.68, .35, deck) + broken * .075;
     float density = smoothstep(threshold, threshold + .17, mix(field.r, field.g, .30) + .11 * (field.b - .5));
     float horizonFade = smoothstep(.095,.26,dir.y);
     float alpha = density * deck * horizonFade * mix(.55,.98,uStorm);
     alpha = mix(alpha, horizonFade * mix(.61,.97,density), uCloudStructure.x * uStorm);
+    // A patchy deck changes the size of the gaps, not the opacity of every patch.
+    float patches = (1. - exp(-2.4 * cloudExtinction(density))) * horizonFade;
+    alpha = mix(alpha, patches, broken * smoothstep(.1,.64,deck));
     float light = .68 - density * .38 + .30 * (field.b - .50);
     #if DRIFT_CLOUD_QUALITY > 0
       if (alpha > .04 && dir.y > .24) {
@@ -90,7 +100,7 @@ export const CLOUD_GLSL = /* glsl */ `
     float density = cloudMass(field, .32, threshold - .027, tower);
     float light = .67 - .28 * density + .27 * (field.b - .50);
     return vec4(cloudLighting(palette, light, .42),
-      1. - exp(-density * mix(4.8, 6.2, tower) * opacity * sqrt(uCloudAltitudes.y)));
+      1. - exp(-cloudExtinction(density) * mix(4.8, 6.2, tower) * opacity * sqrt(uCloudAltitudes.y)));
   }
 
   vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette) {
@@ -160,7 +170,7 @@ export const CLOUD_GLSL = /* glsl */ `
             light *= mix(1., exp(-1.76 * blocker), probeWeight);
           }
         #endif
-        float absorbed = 1. - exp(-density * stepOpacity);
+        float absorbed = 1. - exp(-cloudExtinction(density) * stepOpacity);
         accum += transmission * absorbed * cloudLighting(palette, light, h);
         transmission *= 1. - absorbed;
         if (transmission < .025) break;
@@ -178,11 +188,12 @@ export const CLOUD_GLSL = /* glsl */ `
     vec2 field = filteredVolumeField(vec3(uv, .42), mip + .37);
     // A moist mid-level deck closes the gaps into a veil, independently of the low deck.
     float front = smoothstep(.53,.94,uCloudLayers) * smoothstep(.18,.72,uStorm);
-    float edge = mix(.54,.37,front);
+    float cover = smoothstep(.34,.90,uCloudLayers);
+    float edge = mix(.65,.50,cover) - .13 * front;
     float density = smoothstep(edge, edge + .16, mix(field.r, field.g, .48));
-    float coverage = smoothstep(.34,.81,uCloudLayers) * mix(.54,.80,front);
+    float alpha = 1. - exp(-2.3 * cloudExtinction(density));
     vec3 color = mix(vec3(.048,.065,.100), mix(vec3(.68,.76,.81),vec3(.40,.49,.59),front), uDaylight);
-    return vec4(color, density * coverage * smoothstep(.095,.29,dir.y));
+    return vec4(color, alpha * smoothstep(.34,.57,uCloudLayers) * smoothstep(.095,.29,dir.y));
   }
 
   vec4 upperClouds(vec3 dir, float mip) {
@@ -194,7 +205,7 @@ export const CLOUD_GLSL = /* glsl */ `
     float wisps = smoothstep(.058,.23,dir.y) * smoothstep(.37,.77,uCloudLayers);
     float thinVeil = smoothstep(.45,.93,uCloudLayers) * (1. - smoothstep(.30,.75,uStorm));
     float filament = smoothstep(.56,.76,mix(field.r,field.g,.55));
-    float film = smoothstep(.29,.75,field.r);
+    float film = smoothstep(.42,.79,field.r);
     float density = mix(filament,film,thinVeil * .72);
     vec3 color = mix(vec3(.048,.063,.102), vec3(.79,.88,.96), uDaylight);
     return vec4(color, density * wisps * mix(.44, .13, uStorm));
