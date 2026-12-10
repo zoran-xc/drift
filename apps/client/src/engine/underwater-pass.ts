@@ -28,7 +28,7 @@ export class UnderwaterPass {
         uDepthBelowSurface: { value: 0 },
         uSurfaceNormal: { value: new THREE.Vector3(0, 1, 0) },
         uWaterline: { value: false },
-        uWaterlineMask: { value: this.waterline.target.texture },
+        uWaterlineMask: { value: this.waterline.edge.texture },
         uHasMask: { value: false },
         uWetLens: { value: 0 },
         uTexel: { value: new THREE.Vector2() },
@@ -70,15 +70,30 @@ export class UnderwaterPass {
           float wetSide = step(0., uDepthBelowSurface);
           float meniscus = 0.;
           if (uWaterline) {
-            // Displaced water determines coverage; the tangent fills rays with no surface hit.
-            float lensDepth = uDepthBelowSurface - dot(uSurfaceNormal, uViewToWorld * vRay) * uCameraRange.x;
-            float edge = max(.0002, fwidth(lensDepth) * 1.5);
-            wetSide = smoothstep(-edge, edge, lensDepth);
+            // The thin texture stores one continuous lens edge per screen column.
+            const float band = .024;
             if (uHasMask) {
-              vec2 coverage = texture2D(uWaterlineMask, vUv).rg;
-              wetSide = coverage.r + wetSide * (1. - coverage.g);
+              vec2 packedEdge = texture2D(uWaterlineMask, vec2(vUv.x, .5)).rg;
+              float edge = packedEdge.r + packedEdge.g / 255.;
+              if (edge < .001) wetSide = 0.;
+              else if (edge > .999) wetSide = 1.;
+              else {
+                float distanceToEdge = vUv.y - edge;
+                wetSide = 1. - smoothstep(-band, band, distanceToEdge);
+                meniscus = 1. - smoothstep(0., band, abs(distanceToEdge));
+              }
+            } else {
+              float lensDepth = uDepthBelowSurface - dot(uSurfaceNormal, uViewToWorld * vRay) * uCameraRange.x;
+              float width = max(.0006, abs(dFdy(lensDepth)) * band / uTexel.y);
+              wetSide = smoothstep(-width, width, lensDepth);
+              meniscus = 1. - smoothstep(0., width, abs(lensDepth));
             }
-            meniscus = min(1., fwidth(wetSide) * 1.8);
+            if (meniscus > 0.) {
+              vec2 blur = vec2(3.0, 7.0) * uTexel;
+              vec2 bend = vec2(0., 7.0 * uTexel.y) * meniscus;
+              vec3 soft = (texture2D(uColor, vUv + bend + blur).rgb + texture2D(uColor, vUv + bend - blur).rgb) * .5;
+              sceneColor = mix(sceneColor, soft, .65 * meniscus);
+            }
           }
           if (uWetLens > 0.) {
             // A few uneven soft patches cling near the edges; the reticle remains clear.
@@ -109,7 +124,7 @@ export class UnderwaterPass {
           vec3 color = sceneColor * transmittance + scatter * (1. - transmittance);
           float maskFade = 1. - smoothstep(.075, .135, abs(uDepthBelowSurface));
           vec3 composite = mix(sceneColor, color, wetSide);
-          gl_FragColor = vec4(composite * (1. - meniscus * maskFade * .12), 1.);
+          gl_FragColor = vec4(composite * (1. - meniscus * maskFade * .065), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -150,7 +165,7 @@ export class UnderwaterPass {
     let hasMask = false;
     try {
       if (nearWaterline) {
-        hasMask = this.waterline.render(renderer, camera, water, this.target.width, this.target.height);
+        hasMask = this.waterline.render(renderer, camera, water, this.target.width, this.target.height, depth, surfaceNormal);
       }
       renderer.setRenderTarget(this.target);
       renderer.render(scene, camera);
