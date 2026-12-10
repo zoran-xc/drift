@@ -25,29 +25,42 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
   }
 
   vec3 opticsRefraction(vec2 uv, vec3 surface, vec3 V, vec3 N, vec3 surfaceNormal, vec3 volumeColor) {
-    // Keep the warp independent of object depth so a silhouette cannot be sampled at two positions.
+    // A short water path should not push a shallow silhouette a fixed meter sideways.
+    // Use the straight hit to estimate travel, but fetch color only at the final sample.
+    vec2 straightUV = opticsTexel(uv);
+    float straightRaw = texture2D(uOpticsDepth, straightUV).r;
     vec3 bent = refract(-V, N, 1. / 1.333);
-    vec2 offset = opticsProject(surface + bent * .90) - uv;
+    float travel = .90;
+    if (straightRaw < .99999) {
+      vec3 straightHit = opticsViewAt(straightUV, straightRaw);
+      float straightDepth = dot(surfaceNormal, surface - straightHit);
+      if (straightDepth > 0. && straightHit.z < surface.z) {
+        travel = min(travel, straightDepth / max(.25, -dot(surfaceNormal, bent)));
+      }
+    }
+    vec2 offset = opticsProject(surface + bent * travel) - uv;
     vec2 warped = uv + clamp(offset, vec2(-.055), vec2(.055));
-    vec2 sampleUV = opticsTexel(insideOptics(warped) ? warped : uv);
+    vec2 sampleUV = insideOptics(warped) ? opticsTexel(warped) : straightUV;
     float raw = texture2D(uOpticsDepth, sampleUV).r;
     if (raw >= .99999) return volumeColor;
     vec3 hit = opticsViewAt(sampleUV, raw);
     float signedDepth = dot(surfaceNormal, surface - hit);
-    if (signedDepth < 0. || surface.z - hit.z < .02) {
+    if (signedDepth <= 0. || hit.z >= surface.z) {
       // Redirect above-water leakage, but never restore a silhouette when the warped ray misses.
-      sampleUV = opticsTexel(uv);
-      raw = texture2D(uOpticsDepth, sampleUV).r;
-      if (raw >= .99999) return volumeColor;
-      hit = opticsViewAt(sampleUV, raw);
+      sampleUV = straightUV;
+      if (straightRaw >= .99999) return volumeColor;
+      hit = opticsViewAt(sampleUV, straightRaw);
       signedDepth = dot(surfaceNormal, surface - hit);
     }
-    if (signedDepth <= 0. || surface.z - hit.z < .02) return volumeColor;
+    if (signedDepth <= 0. || hit.z >= surface.z) return volumeColor;
 
     float path = min(25., length(hit - surface));
-    vec3 transmittance = exp(-vec3(.47, .16, .10) * path);
-    return mix(volumeColor, texture2D(uOpticsScene, sampleUV).rgb,
-      transmittance * smoothstep(0., .055, signedDepth));
+    // Beer–Lambert extinction: little color cast at the surface, warm wavelengths
+    // disappear sooner farther down. Preserve the established deep-water coefficients.
+    vec3 extinction = mix(vec3(.19, .13, .10), vec3(.47, .16, .10), smoothstep(.20, 1.10, path));
+    vec3 transmittance = exp(-extinction * path);
+    return mix(volumeColor, texture2D(uOpticsScene, sampleUV).rgb, transmittance);
+
   }
 
   vec3 opticsReflection(vec3 surface, vec3 V, vec3 N, vec3 surfaceNormal, vec3 env) {
