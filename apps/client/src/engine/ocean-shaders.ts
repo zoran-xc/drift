@@ -144,7 +144,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     float trailing=smoothstep(.16,.61,vFront+pinch*.30)*(1.-tip*.64)
       *smoothstep(.25,.70,seaPatches+.15*grain);
     float scattered=wind*.22*smoothstep(.34,.68,seaPatches)*smoothstep(.29,.74,riff);
-    float foam=clamp(uFoam*(cap*.62+(trailing*.49+scattered)*filament+vCrossing*.38*mix(.65,1.,breakup)),0.,.87);
+    float foam=clamp(uFoam*(cap*.62+(trailing*.49+scattered)*filament+vCrossing*.48*smoothstep(.30,.77,breakup+.38*vCrossing)),0.,.87);
     foam*=1.0-smoothstep(83.,176.,dist);
     vec3 foamColor=mix(vec3(.39,.52,.55),vec3(.88,.97,.96),tip*mix(.46,1.,breakup))
       *mix(.22,1.,daylight)*mix(.80,1.0,nl)*mix(1.0,.48,uStorm);

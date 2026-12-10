@@ -154,7 +154,8 @@ void main() {
   float textureMask = 0.5 + 0.5 * sin(vSample.x * 3.23 + cos(vSample.y * 4.21)) *
     sin(vSample.y * 2.88 - sin(vSample.x * 4.05));
   float lace = mix(1.0, mix(0.55, 1.0, smoothstep(0.09, 0.75, textureMask + cover * 0.31)), fine);
-  float tornLip = vDisturbance.z * uFoam * mix(.28, .60, smoothstep(.25, .73, textureMask));
+  float streaks = smoothstep(.34, .78, textureMask + .33 * vDisturbance.z);
+  float tornLip = vDisturbance.z * uFoam * streaks * .70;
   float foam = clamp(max(cover * lace, tornLip) * (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
   vec3 pale = mix(vec3(0.18, 0.37, 0.43), vec3(0.86, 0.91, 0.88), sky);
   color = mix(color, pale * (0.64 + 0.36 * nl), foam);
