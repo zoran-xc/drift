@@ -158,7 +158,7 @@ export class RainImpacts {
     this.mesh.geometry.instanceCount = count;
     const rain = sky.precipitation;
     const u = this.mesh.material.uniforms;
-    (u.uWind!.value as THREE.Vector2).copy(sky.cloudWind).multiplyScalar(1.18 + 1.45 * rain);
+    (u.uWind!.value as THREE.Vector2).copy(sky.surfaceWind).multiplyScalar(.78 + .18 * rain);
     (u.uColor!.value as THREE.Color).copy(this.nightColor).lerp(this.dayColor, sky.daylight);
     u.uRain!.value = rain;
     u.uChop!.value = THREE.MathUtils.smoothstep(sky.sea.chop, .12, .95);

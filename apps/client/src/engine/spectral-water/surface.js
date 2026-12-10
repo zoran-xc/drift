@@ -47,6 +47,7 @@ uniform vec4 uLength;
 uniform float uSeaLevel;
 uniform vec4 uImpacts[4];
 uniform float uChop;
+uniform vec3 uWindRipples;
 ${CROSSING_SEAS}
 ${HURRICANE_SWELL}
 ${RAFT_WATER}
@@ -87,7 +88,15 @@ void main() {
   vec4 hurricane = hurricaneSwell(vSample, cameraPosition.xz, uRaft, stormBlend);
   // Preserve local contact waves, but don't stack two full sea states offshore.
   displacement.y = displacement.y * (1. - .72 * stormBlend) + hurricane.x;
-  vDisturbance = vec4(crossing.yz + hurricane.yz, crossing.w, stormBlend);
+  // Only the nearby short-wave band responds. Never rebuild/rotate the long swell spectrum.
+  float shortWaveFade = (1.0 - smoothstep(15., 58., distanceToEye)) * (1.0 - .65 * stormBlend);
+  float windStrength = clamp(uWindRipples.z, 0., 1.);
+  vec2 fixedK = vec2(.62, .28), windK = uWindRipples.xy * 1.18;
+  vec2 k = mix(fixedK, windK, .52 * windStrength);
+  float gust = dot(vSample, fixedK) + dot(vSample - uRaft, k - fixedK) - uSurfaceClock * 2.65;
+  float smallWind = .047 * windStrength * shortWaveFade * mix(.42, .86, uChop);
+  displacement.y += sin(gust) * smallWind;
+  vDisturbance = vec4(crossing.yz + hurricane.yz + k * (smallWind * cos(gust)), crossing.w, stormBlend);
   vStormLip = hurricane.w;
   // Short circular pulses deform only the visible water; collisions still use the shared sea plane.
   if (distanceToEye < 34.0) {

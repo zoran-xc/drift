@@ -1,5 +1,6 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import type { WorldSnapshot } from '../types/world.js';
+export { getOceanCloudTravel, getWindWaveHeading, sampleOceanWind, type OceanWindField, type OceanWindVector } from './ocean-wind.js';
 
 export interface RaftWaveTransform {
   y: number;

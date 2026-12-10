@@ -425,7 +425,7 @@ export class RaftRenderer {
     return this.currentWaveTransform;
   }
 
-  public update(elapsedSec: number, sea?: SeaState, dt = 1 / 60): void {
+  public update(elapsedSec: number, sea?: SeaState, dt = 1 / 60, windHeading = 0, windSpeed = 5): void {
     const span = Math.max(1.25, Math.min(6, this.boundingRadius * 0.58));
     const wave = getRaftWaveTransform(this.originX, this.originZ, elapsedSec, span, sea, this.constructYaw);
     this.visualDraftY = THREE.MathUtils.damp(this.visualDraftY, this.targetDraftY, 3.5, dt);
@@ -434,7 +434,7 @@ export class RaftRenderer {
     this.currentWaveTransform.roll = wave.roll + (this.motion?.roll ?? 0);
     this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
     this.group.rotation.set(this.currentWaveTransform.pitch, this.constructYaw, this.currentWaveTransform.roll, 'YXZ');
-    if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2);
+    if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2, windHeading + this.constructYaw, windSpeed);
   }
 
   public dispose(): void {

@@ -10,6 +10,7 @@ const LENGTH = .64;
 export class RaftFlag {
   public readonly group = new THREE.Group();
   private readonly fabric = new THREE.BufferGeometry();
+  private readonly clothPivot = new THREE.Group();
   private readonly positions = new THREE.Float32BufferAttribute(new Float32Array((COLUMNS + 1) * (ROWS + 1) * 3), 3);
   private readonly geometry: THREE.BufferGeometry[] = [];
   private readonly wood: THREE.MeshStandardMaterial;
@@ -20,6 +21,7 @@ export class RaftFlag {
   });
   private lastTime = -Infinity;
   private lastChop = -1;
+  private lastWind = -1;
 
   public constructor(woodTexture: THREE.Texture) {
     this.group.name = 'drift-raft-center-flag';
@@ -56,11 +58,13 @@ export class RaftFlag {
     }
     this.fabric.setIndex(indices);
     this.fabric.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    this.fabric.boundingSphere = new THREE.Sphere(new THREE.Vector3(.4, 1.72, 0), .66);
+    this.fabric.boundingSphere = new THREE.Sphere(new THREE.Vector3(.32, 1.72, 0), .66);
     const cloth = new THREE.Mesh(this.fabric, this.red);
     cloth.name = 'red-cloth-pennant';
     cloth.castShadow = true;
-    this.group.add(cloth);
+    this.clothPivot.position.set(.078, 0, .022);
+    this.clothPivot.add(cloth);
+    this.group.add(this.clothPivot);
     this.update(0, .20);
   }
 
@@ -87,20 +91,24 @@ export class RaftFlag {
     this.attach(new THREE.BoxGeometry(width, start.distanceTo(end), .026), start, end);
   }
 
-  public update(time: number, chop: number): void {
-    if (time === this.lastTime && chop === this.lastChop) return;
+  public update(time: number, chop: number, localHeading = 0, windSpeed = 5): void {
+    // World X/Z heading becomes a local Y rotation. The narrow sleeve at the pole stays fixed.
+    this.clothPivot.rotation.y = -localHeading;
+    const wind = THREE.MathUtils.clamp(windSpeed / 13, 0, 1);
+    if (time === this.lastTime && chop === this.lastChop && wind === this.lastWind) return;
     this.lastTime = time;
     this.lastChop = chop;
-    const strength = .055 + chop * .07;
+    this.lastWind = wind;
+    const strength = .026 + wind * .075 + chop * .018;
     for (let x = 0; x <= COLUMNS; x++) {
       const u = x / COLUMNS;
       for (let y = 0; y <= ROWS; y++) {
         const v = y / ROWS - .5;
         const taper = 1 - .985 * u;
-        const wave = (Math.sin(u * 10 - time * (3.5 + chop * 2)) * .75 +
+        const wave = x === 0 ? 0 : (Math.sin(u * 10 - time * (3.5 + chop * 2)) * .75 +
           Math.sin(u * 19 - time * 7.2) * .25) * strength * u;
-        const clothX = .078 + u * LENGTH + v * (1 - u) * .015;
-        this.positions.setXYZ(x * (ROWS + 1) + y, clothX, 1.742 + v * .342 * taper - .04 * u + .24 * wave, .022 + wave);
+        const clothX = u * LENGTH * (.48 + .52 * wind) + v * (1 - u) * .015;
+        this.positions.setXYZ(x * (ROWS + 1) + y, clothX, 1.742 + v * .342 * taper - (.22 - wind * .18) * u * u + .24 * wave, wave);
       }
     }
     this.positions.needsUpdate = true;

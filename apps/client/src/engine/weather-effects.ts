@@ -173,18 +173,18 @@ export class WeatherEffects {
     if (this.rain.visible) {
       const u = this.rain.material.uniforms;
       const fallSpeed = THREE.MathUtils.lerp(6.5, 15.5, rain);
-      const windScale = 1.18 + 1.45 * rain;
+      const windScale = .78 + .18 * rain;
       // Keep offsets bounded on the CPU; epoch-scale floats jitter in a vertex shader.
       const travel = u.uTravel!.value as THREE.Vector2;
       const reserveTravel = u.uReserveTravel!.value as THREE.Vector2;
-      const dx = atmosphere.cloudWind.x * windScale * dt / RAIN_WIDTH;
-      const dz = atmosphere.cloudWind.y * windScale * dt / RAIN_WIDTH;
+      const dx = atmosphere.surfaceWind.x * windScale * dt / RAIN_WIDTH;
+      const dz = atmosphere.surfaceWind.y * windScale * dt / RAIN_WIDTH;
       travel.x = (travel.x + dx) % 1;
       travel.y = (travel.y + dz) % 1;
       reserveTravel.x = (reserveTravel.x + dx / RESERVE_WIDTH_SCALE) % 1;
       reserveTravel.y = (reserveTravel.y + dz / RESERVE_WIDTH_SCALE) % 1;
       (u.uCenter!.value as THREE.Vector2).set(camera.position.x, camera.position.z);
-      (u.uLean!.value as THREE.Vector2).copy(atmosphere.cloudWind).multiplyScalar(windScale / fallSpeed);
+      (u.uLean!.value as THREE.Vector2).copy(atmosphere.surfaceWind).multiplyScalar(windScale / fallSpeed);
       (u.uColor!.value as THREE.Color).copy(this.rainNightColor).lerp(this.rainColor, atmosphere.daylight);
       this.fall = (this.fall + fallSpeed * dt / RAIN_HEIGHT) % RAIN_CLOCK_WRAP;
       u.uFall!.value = this.fall;
@@ -207,8 +207,7 @@ export class WeatherEffects {
     const strength = underwater ? 0 : atmosphere.shadowStrength * (quality === 'low' ? 0.65 : 1);
     shadow.uDriftCloudStrength.value = strength;
     shadow.uDriftCloudCover.value = atmosphere.sky.cloudCover;
-    shadow.uDriftCloudOffset.value.copy(atmosphere.cloudWind)
-      .multiplyScalar(atmosphere.weatherTime * CLOUD_SCALE);
+    shadow.uDriftCloudOffset.value.copy(atmosphere.cloudTravel).multiplyScalar(-CLOUD_SCALE * .38);
     shadow.uDriftCloudOffset.value.x %= CLOUD_PERIOD;
     shadow.uDriftCloudOffset.value.y %= CLOUD_PERIOD;
     const light = atmosphere.lightDirection;

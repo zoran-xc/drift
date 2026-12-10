@@ -28,8 +28,12 @@ test('flag uses the authoritative local anchor and animated cloth stays attached
   assert.notEqual(attrs.getZ(attrs.count - 1), end, 'loose tip flies');
   assert.ok(attrs.array.every(Number.isFinite));
   assert.equal(new THREE.Box3().setFromObject(flag.group, true).max.y > 1.9, true);
-  assert.deepEqual(flag.group.children.filter(o => o.name === 'red-cloth-pennant').length, 1);
-  flag.sync({ ...raft, blocks: {} });
+  assert.equal(flag.group.getObjectsByProperty('name', 'red-cloth-pennant').length, 1);
+  assert.ok(Math.abs(cloth.parent.rotation.y) < 1e-9);
+  flag.update(.364, .75, Math.PI / 2, 12);
+  assert.ok(Math.abs(cloth.parent.rotation.y + Math.PI / 2) < 1e-9, 'fabric extends in view-local wind direction');
+  assert.deepEqual([...attrs.array.slice(0, 12)], join);
+  flag.sync({ ...raft, kind: "base", shipCore: undefined, blocks: {} });
   assert.equal(flag.group.visible, false);
 });
 

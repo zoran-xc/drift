@@ -985,7 +985,8 @@ export class DriftSceneManager {
 
   private updateAtmosphere(dtSec: number, worldTimeMs: number): void {
     const sky = this.atmosphere;
-    sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs, this.mode === 'menu' ? this.menuWorldTimeMs : null);
+    sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs,
+      this.mode === 'menu' ? this.menuWorldTimeMs : null, this.camera.position.x, this.camera.position.z);
     this.updateExposure();
     this.skyFogColor.copy(sky.fogColor);
     this.skyBgColor.copy(sky.horizonColor);
@@ -1043,7 +1044,7 @@ export class DriftSceneManager {
         lightStrength: sky.reflectionStrength,
         storm: sky.sky.storm,
       });
-      this.oceanRenderer.setWaveDirection(sky.waveDirection);
+      this.oceanRenderer.setWaveDirection(sky.windWaveDirection);
       const raft = this.raftRenderer.group.position;
       const hurricane = 'hurricane' in sky && typeof sky.hurricane === 'number' ? sky.hurricane : 0;
       this.oceanRenderer.setHurricaneSwell(hurricane, sky.spectralTime, sky.waveDirection, raft.x, raft.z);
@@ -1061,7 +1062,8 @@ export class DriftSceneManager {
       }
     }
     this.raftRenderer.setRiderCount(riders);
-    this.raftRenderer.update(sky.waveTime, sky.sea, visualDt);
+    const flagWind = hull ? sky.getSurfaceWindAt(hull.origin.x, hull.origin.z) : sky.getSurfaceWindAt(0, 0);
+    this.raftRenderer.update(sky.waveTime, sky.sea, visualDt, flagWind.heading, flagWind.speed);
     this.flotsamAmbience.update(
       visualDt,
       this.elapsedSec,

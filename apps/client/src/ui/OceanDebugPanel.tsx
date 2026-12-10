@@ -196,8 +196,15 @@ export function OceanDebugPanel({ state, onChange }: {
             <Dial key={key} label={t(label)} value={controls[key] ?? 1} min={.5} max={1.65} step={.05}
               reading={`${(controls[key] ?? 1).toFixed(2)}×`} onChange={(v) => update({ [key]: v })} />
           ))}
-          <Dial label={t("风速（视觉）")} value={controls.wind ?? 1.55} min={0} max={15} step={.05}
-            reading={`${((controls.wind ?? 1.55) / 1.55).toFixed(1)}×`} onChange={(wind) => update({ wind })} />
+          <Dial label={t("海面风速")} value={controls.wind ?? 3} min={0} max={15} step={.1}
+            reading={controls.wind == null ? t("自动") : `${controls.wind.toFixed(1)} m/s`} onChange={(wind) => update({ wind })} />
+          <Dial label={t("海面风吹向")} value={controls.windHeading ?? 0} min={-180} max={180} step={5}
+            reading={controls.windHeading == null ? t("自动") : `${controls.windHeading}°`}
+            onChange={(windHeading) => update({ windHeading })} />
+          {(controls.wind != null || controls.windHeading != null) &&
+            <button type="button" className="studio-chip" onClick={() => update({ wind: null, windHeading: null })}>
+              {t("跟随分区风场")}
+            </button>}
         </div>
       </details>
       <details className="studio-weather-section">
@@ -230,7 +237,7 @@ export function OceanDebugPanel({ state, onChange }: {
           </button>
         </div>
         {spawn.enabled && <>
-          <Dial label={t("预览范围")} value={spawn.radius} min={80} max={180} step={5}
+          <Dial label={t("预览范围")} value={spawn.radius} min={100} max={280} step={5}
             reading={`${spawn.radius} m`} onChange={radius => onChange({ ...state, spawn: { ...spawn, radius } })} />
           <p className="studio-ocean-note">
             <span style={{ color: '#f6c460' }}>●</span> {t("黄色：近处、视野内、物品太密或已达上限")}<br />

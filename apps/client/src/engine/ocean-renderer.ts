@@ -144,9 +144,9 @@ export class OceanRenderer {
 
   public setHurricaneSwell(amount: number, time: number, direction: number, raftX: number, raftZ: number): void {
     this.uniforms.uHurricane.value = THREE.MathUtils.clamp(amount, 0, 1);
+    this.uniforms.uStormRaft.value.set(raftX, raftZ);
     if (amount <= .001) return;
     this.uniforms.uStormSwell.value.set(Math.cos(direction), Math.sin(direction), ...hurricaneSwellPhase(time));
-    this.uniforms.uStormRaft.value.set(raftX, raftZ);
   }
 
   public setCurrent(x: number, z: number): void {

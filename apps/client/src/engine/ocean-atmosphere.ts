@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { marineCloudTarget, type CloudForm } from './marine-weather.js';
 import {
-  getOceanEnvironment, getOceanTimeSec, mixSea, mixSky, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
-  type SeaState, type SeaStateId, type SkyState, type SkyStateId,
+  getOceanCloudTravel, getOceanEnvironment, getOceanTimeSec, getWindWaveHeading, mixSea, mixSky,
+  sampleOceanWind, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
+  type OceanWindVector, type SeaState, type SeaStateId, type SkyState, type SkyStateId,
 } from '@drift/shared';
 
 export interface OceanPreviewControls {
@@ -13,6 +14,7 @@ export interface OceanPreviewControls {
   precipitation?: number | null;
   fog?: number | null;
   wind?: number | null;
+  windHeading?: number | null;
   waveDirection?: number;
   waveSpeed?: number;
   hurricane?: number;
@@ -59,6 +61,11 @@ export class OceanAtmosphere {
   public readonly cloudDrift = new THREE.Vector4();
   public readonly highCloudDrift = new THREE.Vector2();
   public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
+  public readonly cloudTravel = new THREE.Vector2();
+  public readonly surfaceWind = new THREE.Vector2();
+  public readonly windRippleDirection = new THREE.Vector2(1, 0);
+  public surfaceWindSpeed = 0;
+  public windWaveDirection = 0;
   public precipitation = 0;
   public waveDirection = 0;
   public readonly previewCurrent = new THREE.Vector2();
@@ -89,7 +96,9 @@ export class OceanAtmosphere {
   private previewTime = 0;
   private previewWaveTime = 0;
   private previewHour = MENU_HOUR;
-  private previewAdvection = 0;
+  private windSeed = 0;
+  private windTime = 0;
+  private windStorm = 0;
   private rainBase = 1;
   private rainDepth = 1;
   private initialized = false;
@@ -98,12 +107,19 @@ export class OceanAtmosphere {
     this.initialized = false;
   }
 
-  public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null): void {
+  public getSurfaceWindAt(x: number, z: number): OceanWindVector {
+    const { surface } = sampleOceanWind(this.windSeed, x, z, this.windTime, this.windStorm);
+    const speed = this.preview?.wind ?? surface.speed;
+    const heading = this.preview?.windHeading != null ? THREE.MathUtils.degToRad(this.preview.windHeading) : surface.heading;
+    return { x: Math.cos(heading) * speed, z: Math.sin(heading) * speed, speed, heading };
+  }
+
+  public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null,
+    eyeX = 0, eyeZ = 0): void {
     const p = this.preview;
     if (p?.playing) {
       this.previewTime += dt;
       this.previewWaveTime += dt * (p.waveSpeed ?? 1);
-      this.previewAdvection += dt * (p.wind ?? 1.55) / 1.55;
     }
     const saved = !room && savedTimeMs !== null && !p;
     const world = room || saved;
@@ -175,23 +191,36 @@ export class OceanAtmosphere {
     const storm = this.sky.storm;
     const cover = this.sky.cloudCover;
     this.weatherTime = p ? this.previewTime + 2.2 : saved ? time : this.spectralTime;
-    const windAngle = 0.44 + (world ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
-    const windSpeed = p?.wind ?? 1.55;
-    this.cloudWind.set(Math.cos(windAngle) * windSpeed, Math.sin(windAngle) * windSpeed);
-    // Periodic texture space: wrap each layer independently before uploading
-    // to GPU floats. Saved preview and room use the same world-time position.
-    const advection = p ? this.previewAdvection + 25 : time;
+    this.windSeed = world ? this.seed : 0;
+    this.windTime = autoTime;
+    this.windStorm = Math.max(storm, rain * .68);
+    const wind = this.getSurfaceWindAt(eyeX, eyeZ);
+    this.surfaceWind.set(wind.x, wind.z);
+    this.surfaceWindSpeed = wind.speed;
+    // Base long swell and gameplay surface stay independent of local wind.
+    // The procedural short-wave phase advances opposite its wavevector.
+    const baseTravel = .44 + Math.PI + this.waveDirection;
+    const rippleHeading = getWindWaveHeading(baseTravel, wind.heading, wind.speed);
+    this.windWaveDirection = this.waveDirection + rippleHeading - baseTravel;
+    this.windRippleDirection.set(Math.cos(rippleHeading), Math.sin(rippleHeading));
+    const cloudAnchorX = 0, cloudAnchorZ = 0;
+    const { aloft } = sampleOceanWind(this.windSeed, cloudAnchorX, cloudAnchorZ, autoTime);
+    const travel = getOceanCloudTravel(this.windSeed, cloudAnchorX, cloudAnchorZ, autoTime);
+    this.cloudWind.set(aloft.x, aloft.z);
+    this.cloudTravel.set(travel.x, travel.z);
+    // Upper advection is integrated independently of surface gusts. Wrapping
+    // before uploading keeps the texture phase stable over long world sessions.
     const sx = wrapCloud(environmentSeed * .61803398875 + .13);
     const sz = wrapCloud(environmentSeed * .41421356237 + .42);
     this.cloudDrift.set(
-      wrapCloud(sx - advection * Math.cos(windAngle) * 1.55 * .0024),
-      wrapCloud(sz - advection * Math.sin(windAngle) * 1.55 * .0024),
-      wrapCloud(sz - advection * .0051),
-      wrapCloud(sx + advection * .0023),
+      wrapCloud(sx - travel.x * .00082),
+      wrapCloud(sz - travel.z * .00082),
+      wrapCloud(sz - (travel.x * .88 + travel.z * .36) * .0011),
+      wrapCloud(sx - (travel.z * .88 - travel.x * .36) * .0011),
     );
     this.highCloudDrift.set(
-      wrapCloud(sx + sz - advection * .0072),
-      wrapCloud(sz - sx + advection * .0036),
+      wrapCloud(sx + sz - (travel.x * .56 + travel.z * .68) * .00148),
+      wrapCloud(sz - sx - (travel.z * .56 - travel.x * .68) * .00148),
     );
     // The visible column stays dry until enough cloud has formed overhead.
     const ready = smoothStep(.48, .82, this.sky.cloudCover);

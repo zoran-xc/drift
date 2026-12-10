@@ -57,6 +57,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uSlope3: { value: sim.slope[3] },
     uLength: { value: new THREE.Vector4(...CASCADE_LENGTHS) },
     uSurfaceClock: { value: 0 },
+    uWindRipples: { value: new THREE.Vector3(1, 0, 0) },
     uCrossCurrent: { value: new THREE.Vector2() },
     uWaveScale: { value: 0 },
     uHurricane: { value: 0 },
@@ -108,6 +109,8 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         u.uSunColor.value.copy(environment.sunColor);
         u.uLightDirection.value.copy(environment.lightDirection);
         u.uDaylight.value = environment.daylight;
+        const dir = environment.windRippleDirection;
+        if (dir) u.uWindRipples.value.set(dir.x, dir.y, (environment.surfaceWindSpeed ?? 0) / 13);
         u.uReflection.value = environment.reflectionStrength;
         u.uFogDensity.value = environment.airFogDensity ?? environment.fogDensity;
         u.uSeaFog.value = environment.seaFog ?? 0;
