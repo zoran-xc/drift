@@ -1,4 +1,4 @@
-import { getRaftSpawnPoint, getShipFlagAnchor, isPositionOverRaft, RAFT_DECK_TOP_Y,
+import { isCrouching, getRaftSpawnPoint, getShipFlagAnchor, isPositionOverRaft, RAFT_DECK_TOP_Y,
   type ConstructData, type PlayerSaveData } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
@@ -52,7 +52,7 @@ export function assistPlayer(rescuer: PlayerRoomState, connectedPlayers: readonl
   if (rescuer.life !== 'alive') return null;
   const carried = connectedPlayers.find(player => player.life === 'downed' && player.carriedBy === rescuer.userId);
   if (carried) {
-    if (!ship || (rescuer.posture !== 'stand' && rescuer.posture !== 'crouch')
+    if (!ship || (rescuer.posture !== 'stand' && !isCrouching(rescuer.posture))
         || Math.abs(rescuer.y - ship.origin.y - RAFT_DECK_TOP_Y) > .25
         || !isPositionOverRaft(ship, rescuer.x, rescuer.z, 0)) return null;
     carried.x = rescuer.x;

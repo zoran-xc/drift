@@ -2,6 +2,7 @@ import {
   floatsInSeawater,
   GAME_CONFIG,
   getBodyDensity,
+  getPlayerEyeHeight,
   getConstructBuoyancy,
   getConstructGridSize,
   getBuoyancyRatio,
@@ -55,7 +56,7 @@ export function releaseWorldDrop(
   construct: ConstructData | undefined, count = 1, chargeLevel: DropChargeLevel = 1,
 ): DropPhysics {
   const { halfHeight, radius } = getWorldDropBody(itemId, count);
-  const shoulder = player.posture === 'crouch' ? .97 : player.posture === 'swim' ? .63 : GAME_CONFIG.PLAYER_EYE_HEIGHT - .25;
+  const shoulder = player.posture === 'swim' ? .63 : getPlayerEyeHeight(player.posture) - .25;
   const yaw = player.yaw;
   const pitch = Math.max(-1.14, Math.min(.94, player.pitch ?? 0));
   const forwardX = -Math.sin(yaw), forwardZ = -Math.cos(yaw);

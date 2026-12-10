@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import type { AvatarGender, PlayerPosture } from '@drift/shared';
+import { isCrouching, type AvatarGender, type PlayerPosture } from '@drift/shared';
 import { applyGroundedFootPose } from './grounded-foot-pose.js';
-import { solveTerrainFootIK, type GroundFootSample } from './foot-ik.js';
+import { solveTerrainFootIK, solveTwoBoneLegIK, type GroundFootSample } from './foot-ik.js';
 import {
   CROUCH_WALK_GAIT,
+  LOW_CROUCH_WALK_GAIT,
   getTerrainReferenceElevation,
   isStairTerrain,
   JOG_GAIT,
@@ -393,7 +394,7 @@ export function updatePlayerLocomotionAnimation(
         state.landTimerSec = Math.max(0, state.landTimerSec - dt);
       }
 
-      if (posture === 'crouch') {
+      if (isCrouching(posture)) {
         nextState = moving ? 'crouch_walk' : 'crouch_idle';
       } else if (state.landTimerSec > LAND_DURATION_SEC * 0.35 && !moving) {
         nextState = 'land';
@@ -445,11 +446,17 @@ export function updatePlayerLocomotionAnimation(
   state.groundHeading = heading;
   state.turnLean = damp(state.turnLean, targetTurn, 1 - Math.exp(-10 * dt));
 
+  const lowCrouch = posture === 'crouch-low';
+  // Re-bend the legs on taller avatars instead of scaling the whole pose into a low ceiling.
+  const crouchHeightAdjustment = Math.max(0, (lowCrouch ? .97 : 1.25) * (1 - 1 / mesh.scale.y))
+    + Math.max(0, rig.headPivot.scale.y - 1) * .20;
   if (isGroundedLocomotion) {
     const isRun = nextState === 'run';
     const isJog = nextState === 'jog';
     const isCrouch = nextState === 'crouch_walk';
-    const profile = isCrouch ? CROUCH_WALK_GAIT : isRun ? RUN_GAIT : isJog ? JOG_GAIT : WALK_GAIT;
+    const baseProfile = isCrouch ? (lowCrouch ? LOW_CROUCH_WALK_GAIT : CROUCH_WALK_GAIT) : isRun ? RUN_GAIT : isJog ? JOG_GAIT : WALK_GAIT;
+    const profile = isCrouch && crouchHeightAdjustment > 0
+      ? { ...baseProfile, pelvisBaseOffset: baseProfile.pelvisBaseOffset - crouchHeightAdjustment } : baseProfile;
     const activeTerrain: TerrainTestMode = preview === 'jump_cycle' ? 'flat' : terrainMode;
 
     // 真实世界位移优先驱动；预览室按该步态的自然线速度 1:1 推进 travelZ
@@ -501,7 +508,7 @@ export function updatePlayerLocomotionAnimation(
     out.poseRotY = -stride * hipTwist;
     out.bodyRotY = stride * (hipTwist + shoulderTwist);
     // Rotation +X tips the upright torso toward the rig's forward axis +Z.
-    out.bodyRotX = (isCrouch ? 0.36 : isRun ? 0.24 : isJog ? 0.15 : 0.09) + state.groundGrade * (state.groundGrade < 0 ? 0.25 : 0.39);
+    out.bodyRotX = (isCrouch ? (lowCrouch ? .83 : .49) : isRun ? 0.24 : isJog ? 0.15 : 0.09) + state.groundGrade * (state.groundGrade < 0 ? 0.25 : 0.39);
     out.bodyRotZ = state.turnLean - solved.pelvisRoll * 0.65 - support * 0.017;
 
     // 严格右手系反向摆臂：左腿在前 (stride > 0) -> 左臂后摆 (+rotX)，右臂前摆 (-rotX)
@@ -602,29 +609,27 @@ export function updatePlayerLocomotionAnimation(
     const lg = sampleContinuousTerrain(terrainMode, state.travelZ + leftForward, rig.leftLegPivot.position.x);
     const rg = sampleContinuousTerrain(terrainMode, state.travelZ + rightForward, rig.rightLegPivot.position.x);
 
-    const ik = solveTerrainFootIK({
-      upperLen: rig.upperLegLen,
-      lowerLen: rig.lowerLegLen,
-      leftForward,
-      leftGround: { height: lg.height - refElev, slopePitch: lg.slopePitch, slopeRoll: lg.slopeRoll },
-      rightForward,
-      rightGround: { height: rg.height - refElev, slopePitch: rg.slopePitch, slopeRoll: rg.slopeRoll },
-    });
-
     state.leftFootHeight = lg.height - refElev;
     state.rightFootHeight = rg.height - refElev;
-
-    out.poseY = rig.basePoseY + ik.pelvisOffsetY - 0.24 + Math.sin(t * 2.0) * 0.008;
-    // 真实深蹲重心平衡：臀部后坐 -4.8cm 抵消上身前倾，确保重心垂线稳落足中
-    out.poseZ = -0.048;
-    out.poseRotY = -0.06;
-    out.bodyRotX = 0.36;
-    out.bodyRotY = 0.05;
-
-    out.leftLegRotX = ik.leftHipPitch - 0.34;
-    out.rightLegRotX = ik.rightHipPitch - 0.34;
-    out.leftKneeRotX = ik.leftKneePitch + 0.72;
-    out.rightKneeRotX = ik.rightKneePitch + 0.72;
+    const drop = lowCrouch ? LOW_CROUCH_WALK_GAIT.pelvisBaseOffset : CROUCH_WALK_GAIT.pelvisBaseOffset;
+    const pelvisOffset = Math.min(state.leftFootHeight, state.rightFootHeight) + drop - crouchHeightAdjustment + Math.sin(t * 2) * .006;
+    const legLength = rig.upperLegLen + rig.lowerLegLen;
+    out.poseY = rig.basePoseY + pelvisOffset;
+    out.poseZ = lowCrouch ? -.075 : -.048;
+    out.poseRotY = -.025;
+    out.bodyRotX = lowCrouch ? .83 : .49;
+    out.bodyRotY = .05;
+    const leg = (forward: number, foot: number) => solveTwoBoneLegIK({
+      upperLen: rig.upperLegLen, lowerLen: rig.lowerLegLen,
+      targetForward: forward - out.poseZ,
+      targetUp: foot - (legLength + pelvisOffset),
+    });
+    const left = leg(leftForward, state.leftFootHeight);
+    const right = leg(rightForward, state.rightFootHeight);
+    out.leftLegRotX = left.hipPitch;
+    out.rightLegRotX = right.hipPitch;
+    out.leftKneeRotX = left.kneePitch;
+    out.rightKneeRotX = right.kneePitch;
     out.leftAnkleRotX = -(out.leftLegRotX + out.leftKneeRotX) - lg.slopePitch;
     out.rightAnkleRotX = -(out.rightLegRotX + out.rightKneeRotX) - rg.slopePitch;
 
@@ -635,7 +640,7 @@ export function updatePlayerLocomotionAnimation(
     out.leftForearmRotX = -0.56;
     out.rightForearmRotX = hasHeldItem ? -0.64 : -0.56;
 
-    out.headRotX = -0.28;
+    out.headRotX = -out.bodyRotX * .72;
     out.headRotY = Math.sin(t * 0.72) * 0.16;
   } else if (nextState === 'swim_idle' || nextState === 'swim_move') {
     const isMoving = nextState === 'swim_move';

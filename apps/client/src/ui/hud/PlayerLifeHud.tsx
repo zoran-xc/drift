@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isPositionOverRaft } from '@drift/shared';
+import { isCrouching, isPositionOverRaft } from '@drift/shared';
 import { t } from '../../i18n/language.js';
 import { leaveCurrentRoom, sendPlayerLife } from '../../net/room-client.js';
 import type { AppState } from '../../stores/app-store.js';
@@ -10,7 +10,7 @@ export function getRescuePrompt(s: Pick<AppState, 'players' | 'user' | 'roomCons
   if (s.players.some(player => player.life === 'downed' && player.carriedBy === me.userId)) {
     const ship = s.roomConstruct;
     const moved = ship && s.raftMotion ? { ...ship, origin: { ...ship.origin, x: s.raftMotion.x, z: s.raftMotion.z } } : ship;
-    return (me.posture === 'stand' || me.posture === 'crouch') && isPositionOverRaft(moved, me.x, me.z, 0) ? 'revive' : 'return';
+    return (me.posture === 'stand' || isCrouching(me.posture)) && isPositionOverRaft(moved, me.x, me.z, 0) ? 'revive' : 'return';
   }
   return s.players.some(player => player.life === 'downed' && !player.carriedBy &&
     Math.hypot(player.x - me.x, player.y - me.y, player.z - me.z) <= 2.2) ? 'carry' : null;

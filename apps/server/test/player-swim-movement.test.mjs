@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createStarterShipConstruct, PLAYER_SWIM_SURFACE_Y, RAFT_DECK_TOP_Y, stepPlayerPhysics,
+  createStarterShipConstruct, getRaftHeadroom, PLAYER_SWIM_SURFACE_Y, RAFT_DECK_TOP_Y, stepPlayerPhysics,
 } from '@drift/shared';
 import { applyValidatedMovement } from '../dist/systems/movement-system.js';
 import { PlayerRoomState } from '../dist/rooms/world-state.js';
@@ -57,4 +57,44 @@ test('server preserves pitched swim and faster Space ascent sampled at room cade
   }
   assert.ok(client.vy > 4.3 && server.y > -12.5);
   assert.equal(server.pitch, pitch);
+});
+
+
+test('network and local players both duck under a one-metre opening, stay low on release and recover after exit', () => {
+  const raft = createStarterShipConstruct();
+  for (let x = -2; x <= 3; x++) raft.blocks[`${x},0,0`] = { typeId: 'foundation', hp: 100, rotation: 0 };
+  raft.blocks['0,1,0'] = { typeId: 'crate', hp: 100, rotation: 0 };
+  const feet = { x: -1.5, y: RAFT_DECK_TOP_Y, z: 0 };
+  const makeClient = () => ({ ...feet, yaw: 0, vx: 0, vy: 0, vz: 0, swimming: false,
+    onRaft: true, leapingOutOfWater: false, posture: 'stand', moving: false, sprinting: false });
+  const move = { forward: 0, strafe: 1, jumpHeld: false, crouchActive: false, sprintRequested: false };
+  const standing = makeClient();
+  for (let i = 0; i < 150; i++) stepPlayerPhysics(standing, move, 1 / 60, raft);
+  assert.ok(standing.x < -.6 && standing.x > -.7, 'walking stays blocked by the roof');
+  assert.ok(Math.abs(getRaftHeadroom(raft, { ...feet, x: 0 }) - 1) < 1e-8);
+  const client = makeClient();
+  const server = Object.assign(new PlayerRoomState(), feet);
+  let released = false;
+  let returned = false;
+  const stances = new Set();
+  for (let frame = 1; frame <= 270 && client.x < 2; frame++) {
+    if (client.x > -.35) released = true;
+    stepPlayerPhysics(client, { ...move, crouchActive: !released, jumpHeld: released && client.x < .4 }, 1 / 60, raft);
+    stances.add(client.posture);
+    if (client.x > -.3 && client.x < .4) {
+      assert.equal(client.posture, 'crouch-low', 'low headroom suppresses stand and jump even on release');
+      assert.equal(client.y, RAFT_DECK_TOP_Y);
+    }
+    if (client.x > .85 && client.posture === 'stand') returned = true;
+    if (frame % 3 !== 0) continue;
+    applyValidatedMovement(server, { ...client, pitch: 0, seq: frame }, .05, raft);
+    assert.ok(Math.abs(server.x - client.x) < .015);
+    if (client.x > -.3 && client.x < .4) assert.equal(server.posture, 'crouch-low');
+  }
+  assert.deepEqual([...stances], ['crouch', 'crouch-low', 'stand']);
+  assert.ok(returned, 'normal height returns after leaving the obstruction');
+  raft.blocks['0,1,0'].typeId = 'foundation';
+  const tooLow = makeClient();
+  for (let i = 0; i < 160; i++) stepPlayerPhysics(tooLow, { ...move, crouchActive: true }, 1 / 60, raft);
+  assert.ok(tooLow.x <= -.8, 'the .8 m gap is below minimum even while ducking');
 });

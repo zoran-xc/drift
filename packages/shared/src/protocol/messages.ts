@@ -4,7 +4,7 @@ import type { RoomClockState } from '../world/room-clock.js';
 
 export const WORLD_ROOM_NAME = 'world' as const;
 
-export type PlayerPosture = 'stand' | 'crouch' | 'jump' | 'swim';
+export type PlayerPosture = 'stand' | 'crouch' | 'crouch-low' | 'jump' | 'swim';
 
 /** 客户端 -> 服务端消息 */
 export const ClientMessage = {

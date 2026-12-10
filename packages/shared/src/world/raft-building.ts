@@ -1,8 +1,9 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import { getBlockDef, OLD_WOOD_DECK } from '../registries/blocks.js';
 import { getItemDef } from '../registries/items.js';
+import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
-import { getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
+import { getPlayerEyeHeight, getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
 import { isShipCoreCell, isShipFlagReservedCell } from './ship-core.js';
 
 export const RAFT_HAMMER_ITEM = 'tool_hammer';
@@ -99,12 +100,12 @@ export interface AimedRaftBlock { block: BlockData; gx: number; gy: number; gz: 
 
 /** Pick the first solid collision shape, including furniture that sits above the deck. */
 export function getAimedRaftBlock(
-  raft: ConstructData, player: Vec3 & { yaw: number; pitch: number },
+  raft: ConstructData, player: Vec3 & { yaw: number; pitch: number; posture?: PlayerPosture },
 ): AimedRaftBlock | null {
   if (![player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite)) return null;
   const size = getConstructGridSize(raft), c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
   const dx = player.x - raft.origin.x, dz = player.z - raft.origin.z;
-  const origin = [dx * c - dz * s, player.y + GAME_CONFIG.PLAYER_EYE_HEIGHT - raft.origin.y, dx * s + dz * c];
+  const origin = [dx * c - dz * s, player.y + getPlayerEyeHeight(player.posture) - raft.origin.y, dx * s + dz * c];
   const h = Math.cos(player.pitch), fx = -Math.sin(player.yaw) * h, fz = -Math.cos(player.yaw) * h;
   const direction = [fx * c - fz * s, Math.sin(player.pitch), fx * s + fz * c];
   let distance = 5.5, result: AimedRaftBlock | null = null;
@@ -137,7 +138,7 @@ export function getAimedRaftBlock(
 
 /** Geometric aim stays available when the action fails, for the invalid silhouette. */
 export function getAimedRaftBuildTarget(
-  raft: ConstructData, player: Vec3 & { yaw: number; pitch: number }, kind: RaftBuildKind,
+  raft: ConstructData, player: Vec3 & { yaw: number; pitch: number; posture?: PlayerPosture }, kind: RaftBuildKind,
   rotation: RaftBuildRotation = 0,
 ): RaftBuildTarget | null {
   if (kind === 'repair' || kind === 'upgrade') {
@@ -146,7 +147,7 @@ export function getAimedRaftBuildTarget(
   }
   const down = -Math.sin(player.pitch);
   if (down < .16) return null;
-  const distance = (player.y + GAME_CONFIG.PLAYER_EYE_HEIGHT - raft.origin.y - RAFT_DECK_TOP_Y) / down;
+  const distance = (player.y + getPlayerEyeHeight(player.posture) - raft.origin.y - RAFT_DECK_TOP_Y) / down;
   if (!Number.isFinite(distance) || distance <= 0 || distance > 5.5) return null;
   const flat = Math.cos(player.pitch) * distance;
   const relX = player.x - Math.sin(player.yaw) * flat - raft.origin.x;

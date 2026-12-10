@@ -30,6 +30,7 @@ import {
   createInitialPlayerSave,
   getRaftSpawnPoint,
   isPositionOverRaft,
+  isCrouching,
   RAFT_DECK_TOP_Y,
   sampleOceanCurrent,
   getTerrainHeight,
@@ -496,7 +497,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (impact) {
         this.lastRaftImpact.set(sender.userId, now);
         const riders = [...this.state.players.values()].filter(p =>
-          (p.posture === 'stand' || p.posture === 'crouch') && Math.abs(p.y - raft.origin.y - RAFT_DECK_TOP_Y) < .12
+          (p.posture === 'stand' || isCrouching(p.posture)) && Math.abs(p.y - raft.origin.y - RAFT_DECK_TOP_Y) < .12
           && isPositionOverRaft(raft, p.x, p.z, .06)).length;
         this.raftReaction.hit(raft, before, impact, riders);
       }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Euler, PerspectiveCamera, Quaternion, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { createServer } from 'vite';
-import { DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS } from '@drift/shared';
+import { createStarterShipConstruct, DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS, RAFT_DECK_TOP_Y } from '@drift/shared';
 
 test('the local body uses player DNA and locomotion without head geometry or camera intersections', async (t) => {
   const vite = await createServer({
@@ -54,12 +54,15 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   const params = { dtSec: 1 / 60, timeSec: 1, phaseOffset: 0, moving: true,
     sprinting: false, facingYaw: 0.7 + Math.PI };
   const eye = () => getPlayerHeadPivot(body.group).localToWorld(new Vector3(0, 0.132, 0.098));
-  for (const posture of ['stand', 'crouch', 'jump', 'swim', 'stand']) {
+  for (const posture of ['stand', 'crouch', 'crouch-low', 'jump', 'swim', 'stand']) {
     for (let i = 0; i < 60; i++) {
       body.update(feet, { ...params, posture, onRaft: posture !== 'jump' }, null, wave);
-      assert.ok(camera.position.distanceTo(eye()) < 1e-7, posture);
+      const socket = eye();
+      assert.ok(Math.hypot(camera.position.x - socket.x, camera.position.z - socket.z) < 1e-7, posture);
     }
     assert.equal(body.group.visible, posture !== 'swim');
+    if (posture === 'crouch') assert.ok(Math.abs(camera.position.y - feet.y - 1.15) < .01);
+    if (posture === 'crouch-low') assert.ok(Math.abs(camera.position.y - feet.y - .81) < .01);
     if (posture === 'swim') {
       assert.equal(getPlayerAnimDebug(body.group).state, 'swim_move');
       assert.ok(Math.abs(camera.position.y - (feet.y + 1.22)) < 1e-5);
@@ -67,6 +70,20 @@ test('the local body uses player DNA and locomotion without head geometry or cam
       assert.ok(behind.dot(new Vector3(Math.sin(0.7), 0, Math.cos(0.7))) > 0.45);
     }
   }
+  const raft = createStarterShipConstruct();
+  raft.blocks['0,1,0'] = { typeId: 'crate', rotation: 0, hp: 100 };
+  const low = { ...params, posture: 'crouch-low', onRaft: true, moving: false };
+  body.update({ x: 0, y: RAFT_DECK_TOP_Y, z: 0 }, low, raft, wave);
+  const under = camera.position.y;
+  assert.ok(under < RAFT_DECK_TOP_Y + .94, 'first frame never moves the camera through the ceiling');
+  for (let i = 0; i < 45; i++) body.update({ x: 0, y: RAFT_DECK_TOP_Y, z: 0 }, low, raft, wave);
+  assert.ok(getPlayerHeadPivot(body.group).localToWorld(new Vector3(0, .214, 0)).y < RAFT_DECK_TOP_Y + 1,
+    'the tall avatar bends at the waist and knees sufficiently to fit');
+  const lowEye = camera.position.y;
+  body.update({ x: 1, y: RAFT_DECK_TOP_Y, z: 0 }, { ...low, posture: 'crouch' }, raft, wave);
+  assert.ok(camera.position.y > lowEye && camera.position.y < RAFT_DECK_TOP_Y + 1.15, 'eye rises gradually beyond the roof');
+  for (let i = 0; i < 90; i++) body.update(feet, { ...params, posture: 'stand', onRaft: true }, null, wave);
+
   const stand = { ...params, posture: 'stand', dtSec: 0 };
   body.update(feet, stand, null, wave, 0);
   const neutralEye = camera.position.clone();

@@ -1,4 +1,4 @@
-import { GAME_CONFIG, isPositionOverRaft, RAFT_DECK_TOP_Y, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
+import { GAME_CONFIG, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, isPositionOverRaft, RAFT_DECK_TOP_Y, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
 const MIN_PITCH = -1.52;
@@ -12,6 +12,7 @@ const STEP_GRACE_METERS = 2.5;
 const VALID_POSTURES: ReadonlySet<string> = new Set<PlayerPosture>([
   'stand',
   'crouch',
+  'crouch-low',
   'jump',
   'swim',
 ]);
@@ -102,7 +103,7 @@ export function applyValidatedMovement(
   }
 
   // Offset network lag on deck without changing world-space swim or jump poses.
-  const raftOrigin = payload.posture === 'stand' || payload.posture === 'crouch' ? payload.raftOrigin : undefined;
+  const raftOrigin = (payload.posture === 'stand' || isCrouching(payload.posture)) ? payload.raftOrigin : undefined;
   const lagX = construct && raftOrigin ? construct.origin.x - raftOrigin.x : 0;
   const lagZ = construct && raftOrigin ? construct.origin.z - raftOrigin.z : 0;
   const rebase = !!(construct && raftOrigin && Math.hypot(lagX, lagZ) <= 1 &&
@@ -133,15 +134,18 @@ export function applyValidatedMovement(
     nextZ = clamp(player.z + dz * scale, MIN_HORIZ_COORD, MAX_HORIZ_COORD);
   }
 
-  const next = resolveRaftMovement(construct, player, { x: nextX, y: nextY, z: nextZ });
+  const onDeck = payload.posture === 'stand' || isCrouching(payload.posture);
+  const target = { x: nextX, y: nextY, z: nextZ };
+  const stance = onDeck ? getRaftGroundPosture(construct, player, { ...target, y: player.y }, isCrouching(payload.posture)) : payload.posture;
+  const next = resolveRaftMovement(construct, player, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
   player.x = next.x;
   player.y = next.y;
   player.z = next.z;
   player.yaw = payload.yaw;
   player.pitch = clampedPitch;
-  player.posture = payload.posture;
+  player.posture = stance;
   player.moving = payload.moving;
-  player.sprinting = payload.sprinting;
+  player.sprinting = payload.sprinting && !isCrouching(stance);
 
   return true;
 }

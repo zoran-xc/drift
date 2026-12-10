@@ -93,7 +93,7 @@ function parseAvatarDnaJson(raw: unknown): AvatarDNA | undefined {
 }
 
 function parsePosture(raw: unknown): PlayerPosture {
-  if (raw === 'crouch' || raw === 'jump' || raw === 'swim') {
+  if (raw === 'crouch' || raw === 'crouch-low' || raw === 'jump' || raw === 'swim') {
     return raw;
   }
   return 'stand';

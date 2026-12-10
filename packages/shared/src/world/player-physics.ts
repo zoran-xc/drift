@@ -2,7 +2,7 @@ import { GAME_CONFIG, WORLD_GRAVITY_MPS2 } from '../config/game-config.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import { getBuoyancyRatio } from './buoyancy.js';
-import { RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
+import { getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
 
 /** Player-foot thresholds, not the rendered ocean height. */
 export const WATER_SURFACE_Y = GAME_CONFIG.SEA_LEVEL - 0.04;
@@ -122,12 +122,14 @@ export function stepPlayerPhysics(
 ): void {
   const inputLength = Math.hypot(input.forward, input.strafe);
   const hasInput = inputLength > 0.01;
-  const sprinting = input.sprintRequested && hasInput && !input.crouchActive;
   const grounded = state.onRaft;
+  const initialStance = grounded ? getRaftGroundPosture(construct, state, state, input.crouchActive) : 'stand';
+  const crouched = grounded && isCrouching(initialStance);
+  const sprinting = input.sprintRequested && hasInput && !input.crouchActive && !crouched;
   const speed = state.swimming
     ? GAME_CONFIG.SWIM_SPEED * (sprinting ? 1.25 : 1)
-    : grounded && input.crouchActive
-      ? GAME_CONFIG.WALK_SPEED * 0.55
+    : crouched
+      ? GAME_CONFIG.WALK_SPEED * (initialStance === 'crouch-low' ? .38 : .55)
       : grounded && sprinting ? GAME_CONFIG.SPRINT_SPEED : GAME_CONFIG.WALK_SPEED;
   const forward = input.forward / Math.max(1, inputLength);
   const strafe = input.strafe / Math.max(1, inputLength);
@@ -163,7 +165,7 @@ export function stepPlayerPhysics(
     } else {
       updateSwimVertical(state, input, dt, aimedVelocityY);
     }
-  } else if (grounded && input.jumpHeld && !state.climbNeedsRelease) {
+  } else if (grounded && !crouched && input.jumpHeld && !state.climbNeedsRelease) {
     state.vy = GAME_CONFIG.JUMP_VELOCITY;
   } else {
     state.vy -= GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * dt;
@@ -179,7 +181,8 @@ export function stepPlayerPhysics(
     targetY = boundedY;
   }
   const target = { x: state.x + state.vx * dt, y: targetY, z: state.z + state.vz * dt };
-  const next = resolveRaftMovement(construct, state, target);
+  const stance = grounded ? getRaftGroundPosture(construct, state, { ...target, y: state.y }, input.crouchActive) : 'stand';
+  const next = resolveRaftMovement(construct, state, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
   const cx = (target.x - next.x) / dt, cy = Math.max(0, (target.y - next.y) / dt), cz = (target.z - next.z) / dt;
   state.raftContact = state.swimming && Math.hypot(cx, cy, cz) > .20 ? { x: cx, y: cy, z: cz } : undefined;
   state.onRaft = next.y > targetY && !state.swimming;
@@ -207,5 +210,5 @@ export function stepPlayerPhysics(
 
   state.moving = Math.hypot(state.vx, state.vz) > 0.08 || (aim && Math.abs(state.vy) > 0.08);
   state.sprinting = sprinting && state.moving;
-  state.posture = state.swimming ? 'swim' : !state.onRaft ? 'jump' : input.crouchActive ? 'crouch' : 'stand';
+  state.posture = state.swimming ? 'swim' : !state.onRaft ? 'jump' : stance;
 }

@@ -1,5 +1,5 @@
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
-import { GAME_CONFIG, getRaftDeckOffset, isPositionOverRaft,
+import { GAME_CONFIG, getPlayerEyeHeight, getRaftDeckOffset, getRaftHeadroom, isCrouching, isPositionOverRaft,
   type ConstructData, type RaftWaveTransform, type AvatarDNA } from '@drift/shared';
 import {
   applyAvatarDNA,
@@ -24,6 +24,7 @@ export class FirstPersonBody {
   public readonly group = createStylizedPlayerMesh({ firstPerson: true });
   private readonly head = getPlayerHeadPivot(this.group);
   private swimBlend = 0;
+  private crouchEye: number | undefined;
 
   public constructor(private readonly camera: PerspectiveCamera) {
     this.group.name = 'first-person-body';
@@ -78,6 +79,21 @@ export class FirstPersonBody {
         .sub(this.neutralEye).multiplyScalar(this.swimBlend);
       this.group.position.add(this.rootOffset);
       this.eye.add(this.rootOffset);
+    }
+    if (!swimming && this.swimBlend < .01) {
+      const rootY = this.group.position.y;
+      const headEye = this.eye.y - rootY;
+      const crouching = isCrouching(params.posture);
+      const desired = crouching ? getPlayerEyeHeight(params.posture) : headEye;
+      if (crouching || this.crouchEye !== undefined) {
+        const limit = getRaftHeadroom(construct, feet) - .09;
+        this.crouchEye = Math.min(limit, MathUtils.damp(this.crouchEye ?? headEye, desired,
+          desired < (this.crouchEye ?? headEye) ? 19 : 12, dt));
+        this.eye.y = rootY + this.crouchEye;
+        if (!crouching && Math.abs(this.crouchEye - headEye) < .004) this.crouchEye = undefined;
+      }
+    } else {
+      this.crouchEye = undefined;
     }
     this.camera.position.copy(this.eye);
     // Leave only hands/held items in the local swim view, including while changing strokes.

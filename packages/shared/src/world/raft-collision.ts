@@ -1,11 +1,20 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY, OLD_WOOD_DECK } from '../registries/blocks.js';
+import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
 /** 木筏甲板顶部局部高度（与客户端木筏渲染几何对齐） */
 export const RAFT_DECK_TOP_Y = 0.11;
 const FOUNDATION_BOTTOM_Y = -0.09;
 const CONTACT_EPSILON = 0.0000001;
+const CROUCH_HEIGHT = 1.25;
+const LOW_CROUCH_HEIGHT = .97;
+
+export const isCrouching = (p: PlayerPosture | undefined): p is 'crouch' | 'crouch-low' => p === 'crouch' || p === 'crouch-low';
+export const getPlayerCollisionHeight = (p?: PlayerPosture) =>
+  p === 'crouch-low' ? LOW_CROUCH_HEIGHT : p === 'crouch' ? CROUCH_HEIGHT : GAME_CONFIG.PLAYER_HEIGHT;
+export const getPlayerEyeHeight = (p?: PlayerPosture) =>
+  p === 'crouch-low' ? .81 : p === 'crouch' ? 1.15 : GAME_CONFIG.PLAYER_EYE_HEIGHT;
 
 export function isRaftFoundation(typeId: string): boolean {
   return typeId === OLD_WOOD_DECK || typeId === 'wood_foundation' || typeId === 'foundation';
@@ -82,6 +91,44 @@ export function isPositionOverRaft(
     }
   }
   return false;
+}
+
+/** Lowest solid underside above the feet inside the player's horizontal footprint. */
+export function getRaftHeadroom(construct: ConstructData | null | undefined, feet: Vec3, padding = 0): number {
+  if (!construct) return Infinity;
+  const size = getConstructGridSize(construct);
+  const dx = feet.x - construct.origin.x, dz = feet.z - construct.origin.z;
+  const x = dx * Math.cos(construct.yaw) - dz * Math.sin(construct.yaw);
+  const z = dx * Math.sin(construct.yaw) + dz * Math.cos(construct.yaw);
+  const y = feet.y - construct.origin.y;
+  const radius = GAME_CONFIG.PLAYER_RADIUS + padding;
+  const minX = Math.floor((x - radius) / size + .5), maxX = Math.floor((x + radius) / size + .5);
+  const minZ = Math.floor((z - radius) / size + .5), maxZ = Math.floor((z + radius) / size + .5);
+  let headroom = Infinity;
+  for (let gx = minX; gx <= maxX; gx++) for (let gz = minZ; gz <= maxZ; gz++) {
+    for (let gy = Math.floor(y / size) - 1; gy <= Math.ceil((y + GAME_CONFIG.PLAYER_HEIGHT) / size); gy++) {
+      const block = construct.blocks[`${gx},${gy},${gz}`];
+      if (!block || BLOCK_REGISTRY[block.typeId]?.solid === false) continue;
+      const { width, bottom } = getRaftBlockDimensions(block.typeId, size);
+      const gap = getRaftBlockGridOffsetY(gy, size, block) + bottom - y;
+      if (gap <= .05 || gap >= headroom) continue; // A wall or the floor isn't a ceiling.
+      const half = width / 2;
+      const nx = distanceToInterval(x, gx * size - half, gx * size + half);
+      const nz = distanceToInterval(z, gz * size - half, gz * size + half);
+      if (nx * nx + nz * nz < radius * radius - CONTACT_EPSILON) headroom = gap;
+    }
+  }
+  return headroom;
+}
+
+export function getRaftGroundPosture(
+  raft: ConstructData | null | undefined, feet: Vec3, destination: Vec3, crouchRequested: boolean,
+): 'stand' | 'crouch' | 'crouch-low' {
+  const here = getRaftHeadroom(raft, feet);
+  if (!crouchRequested && here >= GAME_CONFIG.PLAYER_HEIGHT) return 'stand';
+  const ahead = crouchRequested ? getRaftHeadroom(raft, destination, .17) : here;
+  const gap = Math.min(here, ahead);
+  return gap < CROUCH_HEIGHT && (here < CROUCH_HEIGHT || gap >= LOW_CROUCH_HEIGHT) ? 'crouch-low' : 'crouch';
 }
 
 /** Sweep a vertical cylinder against the solid volumes in the raft's unpitched local grid. */

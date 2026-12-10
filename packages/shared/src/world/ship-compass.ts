@@ -2,7 +2,7 @@ import { GAME_CONFIG } from '../config/game-config.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import { getShipFlagAnchor } from './flotsam-spawn.js';
-import { getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY } from './raft-collision.js';
+import { getPlayerEyeHeight, getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY } from './raft-collision.js';
 
 export const SHIP_COMPASS_ITEM = 'tool_compass';
 export const COMPASS_BIND_DISTANCE = 4.8;
@@ -62,7 +62,7 @@ function isFlagOccluded(raft: ConstructData, eye: Vec3, target: Vec3): boolean {
 /** Returns the nearest flag actually under the crosshair; independent of room client claims. */
 export function findAimedShipFlag(rafts: readonly ConstructData[], observer: CompassObserver): ConstructData | null {
   if (![observer.x, observer.y, observer.z, observer.yaw, observer.pitch].every(Number.isFinite)) return null;
-  const eye = { x: observer.x, y: observer.y + GAME_CONFIG.PLAYER_EYE_HEIGHT - (observer.posture === 'crouch' ? .34 : 0), z: observer.z };
+  const eye = { x: observer.x, y: observer.y + getPlayerEyeHeight(observer.posture), z: observer.z };
   const cp = Math.cos(observer.pitch);
   const fx = -Math.sin(observer.yaw) * cp, fy = Math.sin(observer.pitch), fz = -Math.cos(observer.yaw) * cp;
   let nearest: ConstructData | null = null;

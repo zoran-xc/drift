@@ -1,4 +1,4 @@
-import { GAME_CONFIG, getConstructBuoyancy, getTerrainHeight, sampleOceanCurrent, isPositionOverRaft, isRaftFoundation, RAFT_DECK_TOP_Y, RAFT_WEIGHT,
+import { isCrouching, GAME_CONFIG, getConstructBuoyancy, getTerrainHeight, sampleOceanCurrent, isPositionOverRaft, isRaftFoundation, RAFT_DECK_TOP_Y, RAFT_WEIGHT,
   resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture, type RaftMotion, type Vec3 } from '@drift/shared';
 
 import { followCurrent, hullResponse } from './surface-drift-system.js';
@@ -8,7 +8,7 @@ type Kick = { x: number; y: number; z: number; speed: number; kind: 'jump' | 'he
 const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
 
 function onDeck(raft: ConstructData, p: Pose): boolean {
-  return (p.posture === 'stand' || p.posture === 'crouch') &&
+  return (p.posture === 'stand' || isCrouching(p.posture)) &&
     Math.abs(p.y - raft.origin.y - RAFT_DECK_TOP_Y) <= .12 && isPositionOverRaft(raft, p.x, p.z, .06);
 }
 
