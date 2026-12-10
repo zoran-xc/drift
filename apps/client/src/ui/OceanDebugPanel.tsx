@@ -13,7 +13,7 @@ export interface OceanDebugState {
 }
 
 export const DEFAULT_OCEAN_DEBUG: OceanDebugState = {
-  controls: { sea: 1, sky: 1, hour: 15.4, playing: true, precipitation: null },
+  controls: { sea: 1, sky: 1, hour: 15.4, playing: true, precipitation: null, fog: null },
   closeup: false,
   probe: false,
   drop: null,
@@ -89,6 +89,19 @@ export function OceanDebugPanel({ state, onChange }: {
                 { value: '0.86', label: t("风雨") },
               ]} />
           </div>
+          <div className="dx-select-field">
+            <label htmlFor="ocean-fog">{t("海雾")}</label>
+            <DxSelect id="ocean-fog" label={t("海雾")} value={String(controls.fog ?? 'auto')}
+              onChange={(value) => update({ fog: value === 'auto' ? null : +value })}
+              options={[
+                { value: 'auto', label: t("跟随天气") },
+                { value: '0', label: t("无雾") },
+                { value: '0.42', label: t("薄雾") },
+                { value: '0.92', label: t("浓雾") },
+              ]} />
+          </div>
+        </div>
+        <div className="studio-ocean-pair">
           <div className="dx-select-field">
             <label htmlFor="ocean-quality">{t("画质")}</label>
             <DxSelect<typeof quality> id="ocean-quality" label={t("画质")} value={quality}

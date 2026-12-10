@@ -17,6 +17,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunDirection;
   uniform vec3 uMoonDirection;
   uniform vec3 uHorizonColor;
+  uniform vec3 uMistColor;
+  uniform float uSeaFog;
   uniform float uUseHorizonColor;
   uniform float uDaylight;
   uniform float uCloudCover;
@@ -113,6 +115,9 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     if (dir.y < 0.0) sky = mix(sky, horizon, smoothstep(0.0, 0.05, -dir.y));
+    // A low maritime layer obscures the horizon, leaving the upper cloud deck distinct.
+    float mistLayer = 1.0 - smoothstep(.008, mix(.10, .35, uSeaFog), max(0.0, dir.y));
+    sky = mix(sky, uMistColor, mistLayer * smoothstep(0.0, .23, uSeaFog));
     gl_FragColor = vec4(max(sky, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -127,6 +132,8 @@ export interface SkyAtmosphere {
   moonDirection: THREE.Vector3;
   daylight: number;
   horizonColor?: THREE.Color;
+  fogColor?: THREE.Color;
+  seaFog?: number;
   cloudWind?: THREE.Vector2;
 }
 
@@ -146,6 +153,8 @@ export class SkyDome {
     uCloudNoise: { value: this.cloudNoise },
     uMoonDirection: { value: new THREE.Vector3(-0.55, -0.42, 0.72).normalize() },
     uHorizonColor: { value: new THREE.Color() },
+    uMistColor: { value: new THREE.Color() },
+    uSeaFog: { value: 0 },
     uUseHorizonColor: { value: 0 },
     uDaylight: { value: 1 },
     uCloudCover: { value: 0.42 },
@@ -191,6 +200,8 @@ export class SkyDome {
     this.uniforms.uStorm.value = state.storm;
     this.uniforms.uUseHorizonColor.value = state.horizonColor ? 1 : 0;
     if (state.horizonColor) this.uniforms.uHorizonColor.value.copy(state.horizonColor);
+    this.uniforms.uSeaFog.value = state.seaFog ?? 0;
+    if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
     this.hasCloudWind = Boolean(state.cloudWind);
     if (state.cloudWind) this.cloudWind.copy(state.cloudWind);
   }

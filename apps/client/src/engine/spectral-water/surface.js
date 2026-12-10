@@ -98,6 +98,7 @@ uniform sampler2D uDisp0, uDisp1, uDisp2, uSlope0, uSlope1, uSlope2, uSlope3;
 uniform vec4 uLength;
 uniform vec3 uHorizon, uSunColor, uLightDirection;
 uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
+uniform vec3 uFogColor;
 ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample;
@@ -165,7 +166,7 @@ void main() {
     color = undersideColor(-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }
   float a = uFogDensity * depth;
-  if (gl_FrontFacing) color = mix(color, uHorizon, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
+  if (gl_FrontFacing) color = mix(color, uFogColor, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

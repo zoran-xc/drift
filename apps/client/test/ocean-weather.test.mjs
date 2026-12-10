@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { PerspectiveCamera } from 'three';
+import { createServer } from 'vite';
+
+test('rain and sea fog can be previewed independently and vary independently in the world', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { OceanAtmosphere } = await vite.ssrLoadModule('/src/engine/ocean-atmosphere.ts');
+  const air = new OceanAtmosphere();
+  let clearDensity;
+  for (const fog of [0, .92]) {
+    for (const precipitation of [0, .86]) {
+      air.preview = { sea: 'calm', sky: 'clear', hour: 15.4, playing: false, fog, precipitation };
+      air.update(0, 0, false);
+      assert.equal(air.seaFog, fog);
+      assert.equal(air.precipitation, precipitation);
+      if (!fog) {
+        clearDensity ??= air.fogDensity;
+        assert.equal(air.fogDensity, clearDensity);
+      } else assert.ok(air.fogDensity > clearDensity * 5);
+    }
+  }
+  air.preview = null;
+  air.seed = 881;
+  const states = new Set();
+  for (let sec = 0; sec < 1800; sec += 2) {
+    air.update(2, 0, true, Date.UTC(2026, 0, 1) + sec * 1000);
+    states.add(`${air.precipitation > .1}/${air.seaFog > .15}`);
+  }
+  assert.equal(states.size, 4);
+
+  const { RainImpacts } = await vite.ssrLoadModule('/src/engine/rain-impacts.ts');
+  const impacts = new RainImpacts();
+  t.after(() => impacts.dispose());
+  const camera = new PerspectiveCamera();
+  camera.position.set(7, 2, 9);
+  camera.lookAt(7, 0, 0);
+  air.precipitation = .86;
+  for (let i = 0; i < 20; i++) {
+    impacts.update(.05, air, camera, 'high', () => 1.25, true);
+  }
+  const drops = impacts.mesh.geometry.getAttribute('aDrop');
+  assert.ok(impacts.mesh.visible && drops.count === impacts.mesh.geometry.instanceCount);
+  const falling = [], splashes = [];
+  for (let i = 0; i < drops.count; i++) {
+    const age = drops.getW(i);
+    if (age < 0) falling.push(i);
+    else if (age < .47) splashes.push(i);
+  }
+  assert.ok(falling.length > 0 && splashes.length > 0);
+  assert.ok([...falling, ...splashes].every((i) => drops.getY(i) === 1.25));
+  impacts.update(.05, air, camera, 'low', () => 1.25, true);
+  assert.ok(impacts.mesh.geometry.instanceCount < drops.count);
+  impacts.update(.05, air, camera, 'low', () => 1.25, false);
+  assert.ok(!impacts.mesh.visible);
+  assert.ok([...falling, ...splashes].every((i) => drops.getW(i) >= .47));
+});

@@ -291,8 +291,9 @@ export class DriftSceneManager {
     this.raftRenderer = new RaftRenderer();
     this.scene.add(this.raftRenderer.group);
     this.contactEffects = new OceanContactEffects(this.quality);
-    this.scene.add(this.contactEffects.group, this.weatherEffects.rain);
-    this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry, this.weatherEffects.rain];
+    this.scene.add(this.contactEffects.group, this.weatherEffects.rain, this.weatherEffects.impacts.mesh);
+    this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry,
+      this.weatherEffects.rain, this.weatherEffects.impacts.mesh];
     this.weatherEffects.addCloudShadowsTo(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
     this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
@@ -784,7 +785,9 @@ export class DriftSceneManager {
           this.oceanProbe.position.x = this.raftRenderer.group.position.x;
           this.oceanProbe.position.z = this.raftRenderer.group.position.z;
         }
-        this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
+        const waterVisible = this.oceanRenderer.mesh.visible || this.oceanExperiment?.mesh?.visible === true;
+        this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater,
+          this.sampleDebrisWater, waterVisible);
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
           this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
@@ -794,11 +797,13 @@ export class DriftSceneManager {
         else this.oceanExperiment?.setCurrent?.(flow?.x ?? 0, flow?.z ?? 0);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
         this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
-        if (this.mode === 'room' && !worldFrozen) {
+        const rainNeedsSurface = this.weatherEffects.impacts.mesh.visible;
+        if (rainNeedsSurface || (this.mode === 'room' && !worldFrozen)) {
           const eye = this.camera.position;
           const nearby = (p: { x: number; z: number }) =>
             Math.abs(p.x - eye.x) < 16 && Math.abs(p.z - eye.z) < 16;
-          if (nearby(this.raftRenderer.group.position) || this.flotsamAmbience.group.children.some((item) => item.visible && nearby(item.position)) ||
+          if (rainNeedsSurface || nearby(this.raftRenderer.group.position) ||
+              this.flotsamAmbience.group.children.some((item) => item.visible && nearby(item.position)) ||
               this.contactDrops.some((drop) => drop.phase === 'floating' && nearby(drop))) {
             this.renderedWater ??= new RenderedWaterSampler(this.renderer);
             this.renderedWater.request(this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh,
@@ -879,7 +884,7 @@ export class DriftSceneManager {
     if (!worldFrozen) this.elapsedSec += visualDt;
     sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs, this.mode === 'menu' ? this.menuWorldTimeMs : null);
     this.updateExposure();
-    this.skyFogColor.copy(sky.horizonColor);
+    this.skyFogColor.copy(sky.fogColor);
     this.skyBgColor.copy(sky.horizonColor);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(this.skyFogColor);
@@ -893,6 +898,8 @@ export class DriftSceneManager {
       moonDirection: sky.moonDirection,
       daylight: sky.daylight,
       horizonColor: sky.horizonColor,
+      fogColor: sky.fogColor,
+      seaFog: sky.seaFog,
       cloudWind: sky.cloudWind,
     });
     this.skyDome.update(visualDt);

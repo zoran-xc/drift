@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
+import { RainImpacts } from './rain-impacts.js';
 
 const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
 const RAIN_WIDTH = 27;
@@ -17,7 +18,7 @@ const rainVertex = /* glsl */ `
   uniform float uWidth;
   uniform float uHeight;
   uniform float uSea;
-  uniform float uRain;
+  uniform float uRain, uFogDensity;
   varying float vFade;
   void main() {
     vec2 group = fract(aRain.xy + uTravel - uCenter / uWidth);
@@ -30,7 +31,8 @@ const rainVertex = /* glsl */ `
     vec4 mv = viewMatrix * vec4(mix(head, tail, aRain.w), 1.0);
     float distanceToEye = length(head - cameraPosition);
     float edge = 1.0 - smoothstep(0.36, 0.49, max(abs(group.x - 0.5), abs(group.y - 0.5)));
-    vFade = smoothstep(0.55, 2.2, distanceToEye)
+    float fog = uFogDensity * max(0., -mv.z);
+    vFade = exp(-fog * fog) * smoothstep(0.55, 2.2, distanceToEye)
       * (1.0 - smoothstep(8.0, 16.0, distanceToEye))
       * smoothstep(0.0, 0.075, fall) * (1.0 - smoothstep(0.92, 1.0, fall))
       * smoothstep(0.04, 1.5, -mv.z) * edge * mix(0.96, 0.16, aRain.w);
@@ -76,6 +78,7 @@ interface MaterialPatch {
 /** Client-only precipitation and world-space attenuation of direct lighting by moving cloud cover. */
 export class WeatherEffects {
   public readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  public readonly impacts = new RainImpacts();
   private readonly roots = new Set<THREE.Object3D>();
   private readonly patched = new Map<THREE.Material, MaterialPatch>();
   private readonly scanned = new Set<THREE.Material>();
@@ -113,6 +116,7 @@ export class WeatherEffects {
         uHeight: { value: RAIN_HEIGHT },
         uSea: { value: GAME_CONFIG.SEA_LEVEL },
         uRain: { value: 0 },
+        uFogDensity: { value: 0 },
         uColor: { value: this.rainColor.clone() },
         uOpacity: { value: 0 },
       },
@@ -134,9 +138,10 @@ export class WeatherEffects {
   }
 
   public update(dt: number, atmosphere: OceanAtmosphere, camera: THREE.Camera, quality: GraphicsQuality,
-    underwater = false): void {
+    underwater: boolean, water: (x: number, z: number) => number, waterVisible: boolean): void {
     const rain = atmosphere.precipitation;
     this.rain.visible = !underwater && rain > 0.025;
+    this.impacts.update(dt, atmosphere, camera, quality, water, this.rain.visible && waterVisible);
     if (this.rain.visible) {
       const u = this.rain.material.uniforms;
       const fallSpeed = THREE.MathUtils.lerp(6.5, 15.5, rain);
@@ -152,6 +157,7 @@ export class WeatherEffects {
       this.fall = (this.fall + fallSpeed * dt / RAIN_HEIGHT) % 10;
       u.uFall!.value = this.fall;
       u.uRain!.value = rain;
+      u.uFogDensity!.value = atmosphere.fogDensity;
       u.uOpacity!.value = 0.20 + 0.45 * rain;
       this.rain.geometry.setDrawRange(0, Math.round(RAIN_LIMIT[quality] * Math.sqrt(rain)) * 2);
     }
@@ -240,6 +246,7 @@ export class WeatherEffects {
   }
 
   public dispose(): void {
+    this.impacts.dispose();
     this.rain.removeFromParent();
     this.rain.geometry.dispose();
     this.rain.material.dispose();

@@ -67,6 +67,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uDaylight: { value: 1 },
     uReflection: { value: 0.9 },
     uFogDensity: { value: 0.007 },
+    uFogColor: { value: new THREE.Color() },
     uFoam: { value: 0 },
     uChop: { value: 0 },
   };
@@ -104,6 +105,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         u.uDaylight.value = environment.daylight;
         u.uReflection.value = environment.reflectionStrength;
         u.uFogDensity.value = environment.fogDensity;
+        u.uFogColor.value.copy(environment.fogColor);
       }
       u.uSurfaceClock.value = waveTime;
       u.uWaveScale.value = scale;

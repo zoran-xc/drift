@@ -10,6 +10,7 @@ export interface OceanPreviewControls {
   hour: number | null;
   playing: boolean;
   precipitation?: number | null;
+  fog?: number | null;
 }
 
 const DAY_HORIZON = new THREE.Color(0xa9d7eb);
@@ -25,6 +26,8 @@ const CLOUD_LIGHT = new THREE.Color(0xc6d3e4);
 const FILL_DAY = new THREE.Color(0x9bdcff);
 const FILL_NIGHT = new THREE.Color(0x92a9e4);
 const FILL_OVERCAST = new THREE.Color(0xb5c8dc);
+const MIST_DAY = new THREE.Color(0xb0c0c5);
+const MIST_NIGHT = new THREE.Color(0x29364d);
 const MENU_HOUR = 15.4;
 
 export class OceanAtmosphere {
@@ -33,6 +36,8 @@ export class OceanAtmosphere {
   public readonly lightDirection = new THREE.Vector3();
   public readonly sunColor = new THREE.Color();
   public readonly horizonColor = new THREE.Color();
+  public readonly fogColor = new THREE.Color();
+  public seaFog = 0;
   public readonly groundColor = new THREE.Color();
   public readonly fillColor = new THREE.Color();
   public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
@@ -105,9 +110,17 @@ export class OceanAtmosphere {
       ? autoRain
       : THREE.MathUtils.clamp(p.precipitation, 0, 1);
     this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain, ease);
+    // Maritime fog has its own seeded cycle; neither overcast nor rain forces it on.
+    const fogPhase = autoTime / 333 + Math.abs((world ? this.seed : 0) % 563) / 563;
+    const mist = 0.5 - 0.5 * Math.cos(fogPhase * 2 * Math.PI);
+    const autoFog = world || p ? smoothStep(.64, .96, mist) * .82 : 0;
+    const fog = p?.fog == null || !Number.isFinite(p.fog) ? autoFog : THREE.MathUtils.clamp(p.fog, 0, 1);
+    this.seaFog = THREE.MathUtils.lerp(this.seaFog, fog, ease);
     this.horizonColor.copy(NIGHT_HORIZON).lerp(DAY_HORIZON, this.daylight)
       .lerp(SUNSET_HORIZON, twilight * 0.76)
       .lerp(STORM_HORIZON, storm * (0.10 + this.daylight * 0.85));
+    this.fogColor.copy(MIST_NIGHT).lerp(MIST_DAY, this.daylight)
+      .lerp(this.horizonColor, 1 - .76 * this.seaFog);
     this.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, this.daylight);
     const overcast = smoothStep(0.3, 0.94, Math.max(storm, cover * 0.74));
     this.sunColor.copy(MOON_TINT).lerp(SUN_DAY, this.daylight)
@@ -127,7 +140,6 @@ export class OceanAtmosphere {
     this.shadowRadius = 0.9 + overcast * 2.6;
     this.shadowStrength = horizonFade * (0.15 + this.daylight * 0.85)
       * smoothStep(0.02, 0.27, cover) * (1 - smoothStep(0.68, 0.99, cover)) * 0.48;
-    this.fogDensity = 0.0043 + 0.0098 * storm + 0.0032 * this.precipitation
-      + 0.001 * (1 - this.daylight);
+    this.fogDensity = 0.0043 + 0.001 * (1 - this.daylight) + .060 * this.seaFog;
   }
 }
