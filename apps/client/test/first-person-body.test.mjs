@@ -17,6 +17,7 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   const { createStylizedPlayerMesh, getPlayerAnimDebug, getPlayerHeadPivot, disposePlayerMesh } =
     await vite.ssrLoadModule('/src/engine/player-asset.ts');
 
+  const { BASE_POSE_Y } = await vite.ssrLoadModule('/src/engine/humanoid-anatomy.ts');
   const camera = new PerspectiveCamera();
   camera.position.set(4, 2, 5);
   camera.rotation.set(-1.45, 0.7, 0, 'YXZ');
@@ -29,6 +30,10 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   for (const local of meshes(body.group)) {
     const full = meshes(normalAvatar).find((mesh) => mesh.name === local.name);
     assert.ok(local.geometry.getAttribute('position').count < full.geometry.getAttribute('position').count);
+    local.geometry.computeBoundingBox();
+    full.geometry.computeBoundingBox();
+    assert.ok(local.geometry.boundingBox.max.y <= BASE_POSE_Y + 0.42 + 1e-6, local.name);
+    assert.ok(full.geometry.boundingBox.max.y > BASE_POSE_Y + 0.7, full.name);
     assert.deepEqual(full.material[0].clippingPlanes, null);
   }
 

@@ -417,8 +417,9 @@ function addSculptedHand(
 export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false): THREE.BufferGeometry {
   const acc = createAccumulator();
 
-  // 1. 一体化骨盆 + 躯干 + 颈部连续蒙皮曲面（24 边高顺滑圆周）
-  addLoftedPart(acc, spec.torsoRings, 24, 0, BASE_POSE_Y, 0, 1, false, true, true);
+  // Leave the first-person cut open below the collarbones so there is no visible stump.
+  const torsoRings = firstPerson ? spec.torsoRings.filter((ring) => ring.pos <= 0.42) : spec.torsoRings;
+  addLoftedPart(acc, torsoRings, 24, 0, BASE_POSE_Y, 0, 1, false, true, !firstPerson);
 
   if (!firstPerson) {
     // 2. 解剖学写实头部（颅顶 + 眉弓 + 颧骨 + 下颌线）
@@ -462,7 +463,7 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   }
 
   // 2c. 女性白色小背心贴身肩带（从 U 形前领肩峰自然过渡至工字后背，直接烤进 SPINE 骨骼，0 穿模）
-  if (spec.hasTankStraps) {
+  if (!firstPerson && spec.hasTankStraps) {
     for (const side of [1, -1] as const) {
       const strap = new THREE.TorusGeometry(0.068, 0.0095, 8, 20, Math.PI * 1.18);
       strap.rotateZ(-Math.PI * 0.09);
