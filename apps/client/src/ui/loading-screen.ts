@@ -1,4 +1,4 @@
-import { t } from '../i18n/language.js';
+import { getLanguage, t } from '../i18n/language.js';
 
 const tips = [
   '木板和木桶会随洋流漂过，靠近后就能拾取。',
@@ -21,19 +21,20 @@ export function showLoadingScreen(initial: string) {
   title.textContent = t('浮木');
   const footer = element('div', 'boot-footer');
   const tip = element('p', 'boot-tip');
-  tip.textContent = t(tips[Math.floor(Math.random() * tips.length)]!);
+  const prefix = getLanguage() === 'zh-CN' ? 'tips：' : 'tips: ';
+  tip.textContent = prefix + t(tips[Math.floor(Math.random() * tips.length)]!);
   const status = element('p', 'boot-status');
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   status.textContent = initial;
-  const detail = element('p', 'boot-detail');
-  detail.hidden = true;
   const actions = element('div', 'boot-actions');
   actions.hidden = true;
   const progress = element('div', 'boot-track');
   progress.setAttribute('role', 'progressbar');
   progress.setAttribute('aria-label', t('游戏加载'));
-  footer.append(tip, status, detail, actions, progress);
+  const line = element('div', 'boot-line');
+  line.append(status, actions);
+  footer.append(tip, line, progress);
   shell.append(title, footer);
   document.body.append(shell);
   function setActions(choices: LoadingAction[]) {
@@ -51,14 +52,13 @@ export function showLoadingScreen(initial: string) {
     phase(text: string, ...choices: LoadingAction[]) {
       status.textContent = text;
       progress.hidden = false;
-      detail.hidden = true;
+      status.removeAttribute('title');
       setActions(choices);
     },
     prompt(text: string, caption: string, ...choices: LoadingAction[]) {
-      status.textContent = text;
-      detail.textContent = caption;
+      status.textContent = caption ? `${text} · ${caption}` : text;
+      status.title = status.textContent;
       progress.hidden = true;
-      detail.hidden = false;
       setActions(choices);
     },
     dismiss() {

@@ -4,7 +4,7 @@ html, body, #root {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #09141c;
+  background: #090b0d;
   color: #f4f0e5;
   font-family: 'PingFang SC', 'Hiragino Sans GB', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -20,23 +20,10 @@ html, body, #root {
   justify-content: space-between;
   padding: clamp(22px, 5vw, 76px);
   color: #f4f0e5;
-  background:
-    linear-gradient(180deg, rgb(5 13 20 / .92) 0%, rgb(10 27 39 / .72) 48%, rgb(5 13 20 / .97) 100%),
-    radial-gradient(ellipse at 75% 45%, #83a8b1 0%, #204350 46%, #08151e 76%);
+  background: rgb(9 11 13 / .96);
   backdrop-filter: blur(8px);
   transition: opacity 280ms ease;
   animation: drift-load-enter 220ms ease both;
-}
-.boot-shell::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  inset: 44% 0 12%;
-  background:
-    linear-gradient(to bottom, transparent 0%, rgb(173 199 200 / .20) 20%, transparent 22%),
-    repeating-linear-gradient(170deg, transparent 0% 4%, rgb(142 190 192 / .12) 4.3%, transparent 5.2% 8%);
-  mask-image: linear-gradient(180deg, transparent, black 20%, transparent 95%);
 }
 @keyframes drift-load-enter { from { opacity: 0; } to { opacity: 1; } }
 .boot-shell--fade { opacity: 0; pointer-events: none; animation: none; }
@@ -57,7 +44,19 @@ html, body, #root {
   line-height: 1.5;
 }
 .boot-status { margin: 0; font-size: 14px; color: #e7c990; line-height: 1.5; }
-.boot-detail { max-width: 44ch; margin: 0; color: #d6e4e7; font-size: 14px; line-height: 1.6; }
+.boot-line {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.boot-line .boot-status {
+  flex: 1 0 7ch;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .boot-track {
   position: relative;
   height: 3px;
@@ -74,9 +73,11 @@ html, body, #root {
   animation: drift-load-sweep 1.5s ease-in-out infinite;
 }
 @keyframes drift-load-sweep { from { transform: translateX(-105%); } to { transform: translateX(310%); } }
-.boot-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.boot-actions { display: flex; min-width: 0; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
 .boot-actions[hidden], .boot-track[hidden] { display: none; }
 .boot-action {
+  flex: none;
+  white-space: nowrap;
   border: 1px solid rgb(226 207 166 / .42);
   border-radius: 4px;
   padding: 8px 14px;
