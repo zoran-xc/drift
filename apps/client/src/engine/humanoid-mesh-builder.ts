@@ -3,6 +3,8 @@ import {
   ANKLE_HEIGHT,
   BASE_POSE_Y,
   BONE_IDX,
+  FOREARM_JOIN_SIDES,
+  forearmJoinRing,
   LOWER_LEG_LEN,
   UPPER_LEG_LEN,
   type CrossSectionRing,
@@ -459,12 +461,10 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   if (!firstPerson) {
     // 3. 左右双臂连续蒙皮到手腕，独立手部共用第一人称模型。
     const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
-    // Match the imported wrist's slimmer, slightly palm-offset cross-section.
-    const armRings = spec.armRings.map((ring, i) => i === spec.armRings.length - 1
-      ? { ...ring, rx: ring.rx * .75, rz: ring.rz * .88, xOffset: -.003 }
-      : ring);
-    addLoftedPart(acc, armRings, 16, spec.shoulderX, shoulderWorldY, 0, 1, false, true, true);
-    addLoftedPart(acc, armRings, 16, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, true);
+    const join = forearmJoinRing(spec);
+    const armRings = [...spec.armRings.filter(ring => ring.pos > join.pos), join];
+    addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, spec.shoulderX, shoulderWorldY, 0, 1, false, true, false);
+    addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, false);
 
   }
 

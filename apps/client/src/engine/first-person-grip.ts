@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { AvatarDNA, AvatarGender } from '@drift/shared';
+import type { AvatarDNA } from '@drift/shared';
 import handUrl from '../assets/first-person-right-hand.glb?url';
+import { createWristSleeve, readWristProfile, updateWristSleeve, type WristProfile } from './wrist-sleeve.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY, HAND_LENGTH_M, type GenderAnatomySpec } from './humanoid-anatomy.js';
 
 export type FirstPersonGripPose = 'relaxed' | 'power' | 'pinch' | 'support';
@@ -34,6 +35,15 @@ const WRIST = new THREE.Vector3(...VIEW_WRIST_OFFSET);
 // Empty hand shows the palm; holding poses keep their item-facing orientation.
 const OVERLAY_ROLL = { relaxed: -.20, power: Math.PI, pinch: Math.PI - .10, support: Math.PI + .08 } as const;
 
+// Invert the view-model wrist roll to express the same contact and item
+// orientation in the canonical hand frame used by the third-person skeleton.
+export function alignGripSocket(socket: THREE.Group, itemId: string | null, spec: GenderAnatomySpec): void {
+  const [width, length, depth] = spec.handScale;
+  socket.rotation.set(-OVERLAY_ROLL[gripPoseForItem(itemId)], 0, 0);
+  socket.position.copy(WRIST).negate().applyQuaternion(socket.quaternion);
+  socket.position.set(socket.position.x * length, socket.position.y * width, socket.position.z * depth);
+}
+
 const FINGERS = ['index', 'middle', 'ring', 'pinky'] as const;
 const THUMB = 'thumb';
 const JOINTS = [1, 2, 3] as const;
@@ -50,6 +60,7 @@ interface HandAsset {
   scene: THREE.Group;
   clone: typeof import('three/addons/utils/SkeletonUtils.js').clone;
   alignment: THREE.Matrix4;
+  wristProfile: WristProfile;
 }
 
 let source: Promise<HandAsset> | undefined;
@@ -91,51 +102,27 @@ function loadHand(): Promise<HandAsset> {
     const scale = HAND_LENGTH_M / length;
     // Canonical actual RIGHT hand: fingers -X, thumb +Y; the palm is +Z.
     alignment.premultiply(new THREE.Matrix4().makeScale(scale, scale, scale * palmSide));
-    return { scene, clone, alignment };
+    let wristProfile: WristProfile | undefined;
+    scene.traverse(node => {
+      if (node instanceof THREE.SkinnedMesh) wristProfile = readWristProfile(node, alignment);
+    });
+    if (!wristProfile) throw new Error('Right hand asset has no wrist section');
+    return { scene, clone, alignment, wristProfile };
   }).catch((error: unknown) => {
     source = undefined;
     throw error;
   });
 }
 
-// The licensed mesh stops at the wrist. This is only the forearm extension
-// toward the lower-right viewport edge; it contains no palm or finger geometry.
-function forearmGeometry(spec: GenderAnatomySpec): THREE.BufferGeometry {
-  const wristY = -(spec.upperArmLen + spec.forearmLen);
-  const sections = spec.armRings
-    .filter(ring => ring.pos <= -spec.upperArmLen + 1e-7)
-    .map(ring => [ring.pos - wristY, ring.rx, ring.rz] as const)
-    .reverse();
-  const first = sections[0]!;
-  // A short hidden taper overlaps the licensed mesh’s cut wrist edge.
-  sections.unshift([-.030, first[1] * .90, first[2] * .63]);
-  const direction = new THREE.Vector3(.20, -.18, .145).normalize();
-  const sides = 24;
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (const [i, [distance, width, depth]] of sections.entries()) {
-    const { x, y, z } = WRIST.clone().addScaledVector(direction, distance);
-    for (let j = 0; j < sides; j++) {
-      const angle = j * Math.PI * 2 / sides;
-      positions.push(x, y + width * Math.cos(angle), z + depth * Math.sin(angle));
-      if (i === 0) continue;
-      const p = (i - 1) * sides, c = i * sides, next = (j + 1) % sides;
-      indices.push(p + j, p + next, c + next, p + j, c + next, c + j);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 export class FirstPersonGrip {
   public readonly group = new THREE.Group();
-  private readonly material = new THREE.MeshStandardMaterial({ color: 0xeec6aa, roughness: .76 });
-  private readonly forearm: THREE.Mesh | null;
-  private readonly armGeometry = new Map<AvatarGender, THREE.BufferGeometry>();
-  private readonly wristMount = new THREE.Group();
+  private readonly material = new THREE.MeshStandardMaterial({ color: 0xeec6aa, roughness: .68 });
+  private readonly forearmBone = new THREE.Bone();
+  private readonly wristMount = new THREE.Bone();
+  private skinSleeve?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private wristProfile?: WristProfile;
+  private anatomy: GenderAnatomySpec = MALE_ANATOMY;
+  private height = 1;
   private readonly bind = new Map<string, { bone: THREE.Bone; rotation: THREE.Quaternion }>();
   private readonly skeletons = new Set<THREE.Skeleton>();
   private pose: FirstPersonGripPose = 'relaxed';
@@ -143,10 +130,12 @@ export class FirstPersonGrip {
 
   public constructor(private readonly overlay = true, private readonly mirrorLeft = false) {
     this.group.name = overlay ? 'first-person-grip' : 'avatar-rigged-hand';
-    this.forearm = overlay ? new THREE.Mesh(this.getArmGeometry(MALE_ANATOMY), this.material) : null;
-    if (this.forearm) this.forearm.name = 'first-person-forearm-extension';
+    this.forearmBone.name = 'hand-forearm-root';
+    this.wristMount.name = 'hand-wrist-joint';
+    this.forearmBone.add(this.wristMount);
+    this.group.add(this.forearmBone);
     if (overlay) this.wristMount.position.copy(WRIST);
-    void loadHand().then(({ scene, clone, alignment }) => {
+    void loadHand().then(({ scene, clone, alignment, wristProfile }) => {
       if (this.disposed) return;
       const hand = clone(scene);
       const mount = new THREE.Group();
@@ -169,8 +158,11 @@ export class FirstPersonGrip {
       });
       mount.add(hand);
       this.wristMount.add(mount);
-      if (this.forearm) this.group.add(this.forearm);
-      this.group.add(this.wristMount);
+      this.wristProfile = wristProfile;
+      this.skinSleeve = new THREE.Mesh(createWristSleeve(this.overlay, this.mirrorLeft), this.material);
+      this.skinSleeve.name = this.overlay ? 'first-person-forearm-extension' : 'avatar-wrist-transition';
+      this.skinSleeve.frustumCulled = false;
+      this.forearmBone.add(this.skinSleeve);
       this.applyPose();
     }).catch((error: unknown) => console.warn('Unable to load first-person right hand', error));
   }
@@ -183,6 +175,7 @@ export class FirstPersonGrip {
 
   private applyPose(): void {
     if (this.overlay) this.wristMount.rotation.x = OVERLAY_ROLL[this.pose];
+    this.updateSleeve();
     if (this.bind.size === 0) return;
     const { fingers, outerCurl, thumb } = POSES[this.pose];
     for (const { bone, rotation } of this.bind.values()) bone.quaternion.copy(rotation);
@@ -199,35 +192,26 @@ export class FirstPersonGrip {
     this.bind.get('thumb_02_r')!.bone.rotateZ(deg(thumb[3]));
   }
 
-  private getArmGeometry(spec: GenderAnatomySpec): THREE.BufferGeometry {
-    let geometry = this.armGeometry.get(spec.gender);
-    if (!geometry) {
-      geometry = forearmGeometry(spec);
-      this.armGeometry.set(spec.gender, geometry);
-    }
-    return geometry;
+  private updateSleeve(): void {
+    if (!this.skinSleeve || !this.wristProfile) return;
+    updateWristSleeve(this.skinSleeve.geometry, this.wristProfile, this.anatomy, this.wristMount, this.height,
+      this.overlay, this.mirrorLeft);
   }
 
   public applyDNA(dna: AvatarDNA): void {
-    const spec = dna.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY;
-    const [width, length, depth] = spec.handScale;
+    this.anatomy = dna.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY;
+    const [width, length, depth] = this.anatomy.handScale;
     this.material.color.set(dna.face.skinTone);
-    const height = this.overlay ? dna.proportions.heightScale : 1;
-    this.wristMount.scale.set(length * height, width * height, depth * height);
-    if (this.forearm) {
-      // Keep the visible arm length on the same skeleton calibration as third person.
-      this.forearm.geometry = this.getArmGeometry(spec);
-      this.forearm.scale.setScalar(height);
-      this.forearm.position.copy(WRIST).multiplyScalar(1 - height);
-    }
+    this.height = this.overlay ? dna.proportions.heightScale : 1;
+    this.wristMount.scale.set(length * this.height, width * this.height, depth * this.height);
+    this.updateSleeve();
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.group.clear();
-    for (const geometry of this.armGeometry.values()) geometry.dispose();
-    this.armGeometry.clear();
+    this.skinSleeve?.geometry.dispose();
     this.material.dispose();
     for (const skeleton of this.skeletons) skeleton.dispose();
     this.skeletons.clear();

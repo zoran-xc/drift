@@ -20,7 +20,10 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
 
   // The Node test exercises pivots, not texture painting; native Chrome covers real canvas/WebGL.
   const previousDocument = globalThis.document;
-  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }),
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+  }) }) };
   t.after(() => { if (previousDocument) globalThis.document = previousDocument; else delete globalThis.document; });
 
   const originalFetch = globalThis.fetch;
@@ -52,7 +55,6 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   const camera = new PerspectiveCamera(75, 1.6, 0.1, 100);
   const hand = new FirstPersonHand(camera);
   camera.add(hand.group);
-  hand.group.visible = true;
   const grip = hand.group.getObjectByName('first-person-grip');
   const frame = hand.group.getObjectByName('first-person-grip-frame');
   hand.setHeldItem('plank'); // Poses requested before the model has loaded still take effect.
@@ -72,9 +74,14 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     assert.equal(grip.getObjectByName(`${digit}_02_r`).parent.name, `${digit}_01_r`);
     assert.equal(grip.getObjectByName(`${digit}_03_r`).parent.name, `${digit}_02_r`);
   }
+  hand.group.visible = true;
+  const settledItem = (id) => {
+    hand.setHeldItem(id);
+    for (let i = 0; i < 6; i++) hand.update(.05, 0, false, false, false);
+  };
   const shape = () => skin.skeleton.bones.flatMap((bone) => bone.quaternion.toArray());
   const queuedSupport = shape();
-  hand.setHeldItem(null);
+  settledItem(null);
   assert.notDeepEqual(shape(), queuedSupport);
   const before = shape();
   function render(view) {
@@ -104,7 +111,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   }
   hand.applyDNA({ ...DEFAULT_AVATAR_DNA, face: { ...DEFAULT_AVATAR_DNA.face, skinTone: '#ac7444' } });
   assert.equal(skin.material.color.getHexString(), 'ac7444');
-  hand.setHeldItem('plank');
+  settledItem('plank');
   assert.notDeepEqual(shape(), before);
   assert.deepEqual(shape(), queuedSupport);
   assert.ok(palmFacingCamera() < 0, 'item grip keeps its original roll');
@@ -114,12 +121,36 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   const item = frame.children.find((object) => object !== grip).children[0];
   assert.ok(item.localToWorld(new Vector3(0.057, -0.116, -0.117))
     .distanceTo(frame.getWorldPosition(new Vector3())) < 1e-7);
-  hand.setHeldItem(null);
+  settledItem(null);
   assert.equal(item.parent, null);
   assert.deepEqual(shape(), before);
+  // Across the real animation poses the wrist's first ring tracks the actual
+  // joint, and a visible item's contact follows the same transform every frame.
+  const sleeve = grip.getObjectByName('first-person-forearm-extension');
+  assert.equal(wristMount.parent, sleeve.parent);
+  assert.equal(wristMount.isBone, true);
+  const palmPoint = new Vector3();
+  const relativeRingX = () => {
+    camera.updateMatrixWorld(true);
+    const edge = palmPoint.fromBufferAttribute(sleeve.geometry.getAttribute('position'), 0);
+    return wristMount.worldToLocal(sleeve.localToWorld(edge)).x;
+  };
+  const emptyRingX = relativeRingX();
+  const itemMount = frame.children.find((object) => object !== grip);
+  hand.setHeldItem('tool_hammer');
+  for (let i = 0; i < 16; i++) {
+    hand.update(1 / 60, 0, false, false, false);
+    assert.ok(Math.abs(relativeRingX() - emptyRingX) < .000001);
+    const held = itemMount.children[0];
+    if (held) {
+      assert.ok(held.localToWorld(new Vector3(.012, -.01, -.056))
+        .distanceTo(frame.getWorldPosition(new Vector3())) < 1e-7);
+    }
+  }
+  assert.equal(itemMount.children.length, 1);
   const styles = new Set();
   for (const held of [null, 'plank', 'plastic', 'tool_hammer']) {
-    hand.setHeldItem(held);
+    settledItem(held);
     styles.add(JSON.stringify(shape()));
     camera.updateMatrixWorld(true);
     grip.traverse((object) => {

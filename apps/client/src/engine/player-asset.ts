@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
-import { FirstPersonGrip, gripAnchorForItem, gripPoseForItem } from './first-person-grip.js';
+import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, gripPoseForItem } from './first-person-grip.js';
 import {
   FEMALE_ANATOMY,
   MALE_ANATOMY,
@@ -88,14 +88,10 @@ function syncPivotsToAnatomy(refs: AvatarRigRefs, spec: GenderAnatomySpec, shoul
   refs.rightForearmPivot.position.set(0, -spec.upperArmLen, 0);
   refs.leftLegPivot.position.set(spec.hipX, 0, 0);
   refs.rightLegPivot.position.set(-spec.hipX, 0, 0);
-  // Sink the wrist cap slightly into the fully forearm-weighted end ring.
-  const wristRing = spec.armRings.at(-1)!;
-  const wristY = spec.upperArmLen + wristRing.pos + 0.023;
+  const wristY = -spec.forearmLen;
   refs.leftHand?.group.position.set(0, wristY, 0);
   refs.rightHand?.group.position.set(0, wristY, 0);
-  // Shared grip contact in the right body wrist frame: -X becomes down,
-  // +Z becomes inward. Keep the model in its existing forearm space.
-  refs.handSocket.position.set(.029 * spec.handScale[2], wristY - .091 * spec.handScale[1], 0);
+  if (!refs.rightHand) refs.handSocket.position.set(.029 * spec.handScale[2], wristY - .091 * spec.handScale[1], 0);
 
   // spineBone 为 bodyPivot 的独立叶节点：仅微调胸廓宽度，绝不拉伸手臂或头部
   refs.spineBone.scale.set(1 + (shoulderScale - 1) * 0.55, 1, 1);
@@ -289,6 +285,7 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
 
   const leftHand = firstPerson ? undefined : mountAvatarHand(lForearmBone, true);
   const rightHand = firstPerson ? undefined : mountAvatarHand(rForearmBone, false);
+  rightHand?.group.add(handSocket);
   const refs: AvatarRigRefs = {
     skinMat,
     maleMesh,
@@ -374,7 +371,10 @@ function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderSc
   refs.maleMesh.visible = !isFemale;
   refs.femaleMesh.visible = isFemale;
 
-  syncPivotsToAnatomy(refs, isFemale ? FEMALE_ANATOMY : MALE_ANATOMY, shoulderScale);
+  const spec = isFemale ? FEMALE_ANATOMY : MALE_ANATOMY;
+  syncPivotsToAnatomy(refs, spec, shoulderScale);
+  const state = mesh.userData['heldItemState'] as HeldItemSlotState;
+  if (refs.rightHand) alignGripSocket(refs.handSocket, state.itemId, spec);
 }
 
 /**
@@ -405,7 +405,11 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
     state.dispose = null;
   }
   state.itemId = itemId;
-  PLAYER_REFS_MAP.get(mesh)?.rightHand?.setPose(gripPoseForItem(itemId));
+  const refs = PLAYER_REFS_MAP.get(mesh);
+  if (refs?.rightHand) {
+    refs.rightHand.setPose(gripPoseForItem(itemId));
+    alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
+  }
 
   if (itemId) {
     const visual = createHeldItemVisual(itemId, true);

@@ -105,6 +105,19 @@ export interface GenderAnatomySpec {
   hasTankStraps: boolean;
 }
 
+// Both body forearms terminate at this exact ring, where the articulated
+// hand's sleeve starts. The join is fully weighted to the forearm bone.
+export const FOREARM_JOIN_DEPTH = .060;
+export const FOREARM_JOIN_SIDES = 32;
+
+export function forearmJoinRing(spec: GenderAnatomySpec): CrossSectionRing {
+  const pos = -(spec.upperArmLen + spec.forearmLen) + FOREARM_JOIN_DEPTH;
+  const a = spec.armRings.at(-3)!;
+  const b = spec.armRings.at(-2)!;
+  const t = (pos - a.pos) / (b.pos - a.pos);
+  return { ...b, pos, rx: a.rx + (b.rx - a.rx) * t, rz: a.rz + (b.rz - a.rz) * t };
+}
+
 /**
  * 男性写实 FPS 素体（使命召唤精悍战术体格）：
  * - 总高 1.74m（约 7.65 头身），肩关节 X = ±0.168m（外肩宽 ~0.432m，健硕但不夸张）

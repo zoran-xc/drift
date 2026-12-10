@@ -3,7 +3,7 @@ import type { AvatarDNA } from '@drift/shared';
 import { FirstPersonGrip, gripAnchorForItem, gripPoseForItem, VIEW_WRIST_OFFSET } from './first-person-grip.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
 
-const EQUIP_DURATION_SEC = 0.16;
+const EQUIP_DURATION_SEC = 0.24;
 
 const REFERENCE_TAN_FOV = Math.tan((75 * Math.PI) / 360);
 const REFERENCE_ASPECT = 1.6;
@@ -23,6 +23,7 @@ export class FirstPersonHand {
   private readonly wristShift = new THREE.Vector3();
 
   private currentItemId: string | null = null;
+  private requestedItemId: string | null = null;
   private activeVisual: HeldItemVisual | null = null;
   private equipTimer = EQUIP_DURATION_SEC;
   private bobPhase = 0;
@@ -55,7 +56,19 @@ export class FirstPersonHand {
   }
 
   public setHeldItem(itemId: string | null): void {
-    if (this.disposed || this.currentItemId === itemId) return;
+    if (this.disposed || this.requestedItemId === itemId) return;
+    this.requestedItemId = itemId;
+    if (!this.group.visible) {
+      this.swapHeldItem(itemId);
+      this.equipTimer = EQUIP_DURATION_SEC;
+    } else if (this.equipTimer >= EQUIP_DURATION_SEC / 2) {
+      // Reverse a raise into a lower without jumping to another arm position.
+      this.equipTimer = EQUIP_DURATION_SEC - this.equipTimer;
+    }
+  }
+
+  private swapHeldItem(itemId: string | null): void {
+    if (this.currentItemId === itemId) return;
     this.currentItemId = itemId;
 
     if (this.activeVisual) {
@@ -72,8 +85,6 @@ export class FirstPersonHand {
       this.itemMount.add(visual.group);
     }
     this.setGripPose(Boolean(itemId));
-
-    this.equipTimer = 0;
   }
 
   public syncProjection(): void {
@@ -118,9 +129,12 @@ export class FirstPersonHand {
       this.equipTimer = Math.min(EQUIP_DURATION_SEC, this.equipTimer + clampedDt);
     }
     const t = this.equipTimer / EQUIP_DURATION_SEC;
-    const easeOut = 1 - (1 - t) * (1 - t);
-    const equipDropY = this.activeVisual ? (1 - easeOut) * -0.22 : 0;
-    const equipTiltX = this.activeVisual ? (1 - easeOut) * -0.32 : 0;
+    // Swap the hand pose and item together at the bottom, below the viewport.
+    // The shared parent carries the whole arm and the grip contact up together.
+    if (t >= .5) this.swapHeldItem(this.requestedItemId);
+    const lowering = Math.sin(Math.PI * t) ** 2;
+    const equipDropY = lowering * -.42;
+    const equipTiltX = lowering * -.27;
 
     this.motionRoot.position.set(bobX, idleBreathY - bobY + equipDropY, 0);
     this.motionRoot.rotation.set(equipTiltX, 0, idleBreathRot - bobX * 1.1);

@@ -87,6 +87,19 @@ test('full-body avatar uses two independent authored hands mounted on the forear
   assert.ok(rightThumb.quaternion.angleTo(rightRest) > 0.1);
   const { gripAnchorForItem } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
   const socket = player.userData.playerRig.handSocket;
+  assert.equal(socket.parent, right, 'held item follows the same forearm and wrist frame as the fingers');
+  const sleeve = right.getObjectByName('avatar-wrist-transition');
+  assert.ok(sleeve?.geometry);
+  assert.equal(sleeve.parent, right.getObjectByName('hand-wrist-joint').parent);
+  const { FOREARM_JOIN_DEPTH, FOREARM_JOIN_SIDES, MALE_ANATOMY, forearmJoinRing } =
+    await vite.ssrLoadModule('/src/engine/humanoid-anatomy.ts');
+  const join = forearmJoinRing(MALE_ANATOMY);
+  const section = sleeve.geometry.getAttribute('position');
+  for (let i = section.count - FOREARM_JOIN_SIDES; i < section.count; i++) {
+    const v = new Vector3().fromBufferAttribute(section, i);
+    assert.ok(Math.abs(v.x - FOREARM_JOIN_DEPTH) < 1e-6);
+    assert.ok(Math.abs((v.y / join.rz) ** 2 + (v.z / join.rx) ** 2 - 1) < 1e-6);
+  }
   const itemGrip = socket.children[0].localToWorld(new Vector3(...gripAnchorForItem('tool_hammer')));
   assert.ok(itemGrip.distanceTo(socket.getWorldPosition(new Vector3())) < 1e-7);
   setPlayerHeldItem(player, null);
