@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import {
-  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, FLOTSAM_SEEDS, FLOTSAM_SPAWN_CONFIG, getFlotsamSpawnZone, createInitialPlayerSave, STARTER_FLOTSAM_PENDING, getFlotsamPickupId, getShipFlagAnchor, sampleOceanCurrent, getRaftSpawnPoint, createInitialWorldSnapshot,
+  APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, WORLD_DROP_HALF_HEIGHT, FLOTSAM_SEEDS, FLOTSAM_SPAWN_CONFIG, getFlotsamSpawnZone, createInitialPlayerSave, STARTER_FLOTSAM_PENDING, getFlotsamPickupId, getShipFlagAnchor, sampleOceanCurrent, getRaftSpawnPoint, createInitialWorldSnapshot, getOceanDay, getOceanTimeSec, getRoomTimeMs,
 } from '@drift/shared';
 
 const { Client } = createRequire(new URL('../../client/package.json', import.meta.url))('colyseus.js');
@@ -80,6 +80,9 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   await waitFor(() => lastMotion && Math.hypot(lastMotion.x, lastMotion.z) > 0.001, 'unsailed raft never drifted');
   host.send(ClientMessage.SET_WORLD_PAUSED, true);
   await waitFor(() => latestClock?.pausedAtMs != null, 'host pause was not acknowledged');
+  const startingHour = getOceanDay(getOceanTimeSec(getRoomTimeMs(latestClock, Date.now())),
+    snapshot.worldSeed, latestClock.dayOffsetSec) * 24;
+  assert.ok(startingHour >= 9 && startingHour < 9.1, `new room opened at ${startingHour}h`);
   await sleep(110);
   const frozenX = readX();
   const frozenRaft = lastMotion;

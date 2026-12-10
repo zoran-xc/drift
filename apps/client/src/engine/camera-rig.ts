@@ -71,7 +71,8 @@ export class CameraRig {
     dtSec: number,
     elapsedSec: number,
   ): void {
-    const angle = 0.7 + Math.sin(elapsedSec * 0.25) * 0.07;
+    // Keep the starter flag and the opposite deck tile separated in the portrait.
+    const angle = 0.26 + Math.sin(elapsedSec * 0.25) * 0.07;
     const distance = Math.max(5.8, radius * 2.7) * Math.max(1, 1.35 / camera.aspect);
     const sin = Math.sin(angle);
     const cos = Math.cos(angle);

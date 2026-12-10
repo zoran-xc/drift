@@ -156,6 +156,8 @@ export class SolarGlare {
 
   private hasSolidHit(camera: THREE.PerspectiveCamera, occluders: readonly THREE.Object3D[]): boolean {
     this.ray.set(this.origin, this.direction);
+    // Three.js uses the camera to intersect nested sprites before filtering out non-solids.
+    this.ray.camera = camera;
     this.ray.near = camera.near;
     this.ray.far = Math.min(camera.far, VISIBLE_DISTANCE);
     this.ray.layers.mask = camera.layers.mask;
