@@ -12,7 +12,7 @@ export const english: Readonly<Record<string, string>> = {
   "上身": "Body",
   "背部": "Back",
   "松开丢弃": "Release to drop",
-  "拖出面板丢弃整组": "Drag outside to drop the stack",
+  "拖到物品栏外丢弃整组": "Drag outside the inventory to drop the stack",
   "选择空格放入一半": "Choose an empty slot to place half",
   "关闭合成": "Close crafting",
   "打开 / 关闭合成": "Open / close crafting",

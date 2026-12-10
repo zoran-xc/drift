@@ -128,8 +128,8 @@ export function InventoryModal({ onClose, crafting, vitals }: { onClose: () => v
         }}
       >
         {keyLabel && <span className="inventory-slot-key">{keyLabel}</span>}
-        {holding ? <><ItemBadge itemId={holding.itemId} size={30} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
-          : gear ? <svg viewBox="0 0 24 24" width="20" height="20" className="inventory-gear-icon" aria-hidden="true"><path d={gearPaths[gear]} /></svg> : null}
+        {holding ? <><ItemBadge itemId={holding.itemId} size={48} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
+          : gear ? <svg viewBox="0 0 24 24" width="25" height="25" className="inventory-gear-icon" aria-hidden="true"><path d={gearPaths[gear]} /></svg> : null}
       </button>
     );
   }
@@ -137,13 +137,14 @@ export function InventoryModal({ onClose, crafting, vitals }: { onClose: () => v
   return (
     <div className={`inventory-layer${crafting ? ' has-crafting' : ''}${ghost?.outside ? ' is-dropping' : ''}`}>
       <div className="inventory-workspace" role="dialog" aria-modal="true" aria-labelledby="inventory-title">
-        {crafting && <div className="inventory-craft-dock" data-inventory-safe><CraftingPanel inventory={inventory} onCraft={sendCraftRecipe} /></div>}
-        <section className="inventory-panel dx-panel" data-inventory-safe>
-          <header className="inventory-header"><h2 id="inventory-title" className="dx-title">{t('物品栏')}</h2>
-            <button type="button" className="inventory-close" aria-label={t('关闭背包')} onClick={onClose}><CloseIcon size={19} /></button>
-          </header>
+        <header className="inventory-header" data-inventory-safe>
+          <h2 id="inventory-title" className="dx-title">{t('物品栏')}</h2>
+          <button type="button" className="inventory-close" aria-label={t('关闭背包')} onClick={onClose}><CloseIcon size={23} /></button>
+        </header>
+        <div className="inventory-content" data-inventory-safe>
+          {crafting && <div className="inventory-craft-dock" data-inventory-safe><CraftingPanel inventory={inventory} onCraft={sendCraftRecipe} /></div>}
           <div className="inventory-layout">
-            <section className="inventory-player">
+            <section className="inventory-player dx-panel" data-inventory-safe>
               <h3>{username === '本地海员' || !username ? t('本地海员') : username}</h3>
               <div className="inventory-character"><InventoryPortrait dna={avatar} />
                 <div className="inventory-equipment" role="group" aria-label={t('装备')}>
@@ -156,7 +157,7 @@ export function InventoryModal({ onClose, crafting, vitals }: { onClose: () => v
                 <VitalBar kind="hunger" value={vitals.hunger} labeled />
               </div>
             </section>
-            <section className="inventory-items">
+            <section className="inventory-items dx-panel" data-inventory-safe>
               <h3 className="dx-label">{t('随身物品')}</h3>
               <div className="inventory-grid" aria-label={t('随身物品')}>
                 {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
@@ -167,15 +168,15 @@ export function InventoryModal({ onClose, crafting, vitals }: { onClose: () => v
               </div>
             </section>
           </div>
-          <footer className="inventory-footer">
+        </div>
+        <footer className="inventory-footer" data-inventory-safe>
             {split !== null ? <span>{t('选择空格放入一半')}</span> :
-              <span>{t('拖出面板丢弃整组')}</span>}
+              <span>{t('拖到物品栏外丢弃整组')}</span>}
             <DxHints items={[[keys.toggleCrafting, t(crafting ? '关闭合成' : '合成')], ['Escape', t('关闭')]]} />
-          </footer>
-        </section>
+        </footer>
       </div>
       {ghost && <div className="inventory-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
-        <ItemBadge itemId={ghost.item.itemId} size={34} />
+        <ItemBadge itemId={ghost.item.itemId} size={43} />
         {ghost.item.count > 1 && <strong>×{ghost.item.count}</strong>}
         {ghost.outside && <span>{t('松开丢弃')}</span>}
       </div>}

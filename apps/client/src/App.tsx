@@ -155,7 +155,7 @@ export function App() {
 
       {/* 右上角轻提示 Toast */}
       {(error || notice) && (
-        <div className="toast-stack" role="status" aria-live="polite">
+        <div className="toast-stack" data-inventory-safe role="status" aria-live="polite">
           {error && (
             <div className="toast toast--error">
               <span>{error}</span>
