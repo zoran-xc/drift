@@ -28,7 +28,7 @@ export const english: Readonly<Record<string, string>> = {
   "建造分类": "Building categories",
   "结构": "Structure",
   "维护": "Maintenance",
-  "保持右键，左键选择": "Hold right mouse, left-click to select",
+  "左键选择，右键保持按住": "Left-click to select; keep the right button held",
 
   "合成": "Crafting",
   "全部": "All",
