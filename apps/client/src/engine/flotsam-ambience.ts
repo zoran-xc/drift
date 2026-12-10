@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   FLOTSAM_SEEDS, FLOTSAM_VARIANTS, getFloatingCenterOffset, getFlotsamPickupId, getFlotsamPhysicalShape, getFlotsamVisualIndex, getWaveHeight,
-  sampleOceanCurrent, type FlotsamBody, type FlotsamKind, type WorldDropData,
+  sampleDebrisDrift, type FlotsamBody, type FlotsamKind, type WorldDropData,
 } from '@drift/shared';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { createFlotsamModel } from './flotsam-models.js';
@@ -131,7 +131,7 @@ export class FlotsamAmbience {
         z = continuous ? pos.z + (room.z - pos.z) * blend : room.z;
         item.hasRoomPosition = true;
       } else {
-        const current = sampleOceanCurrent(0, target.x, target.z);
+        const current = sampleDebrisDrift(0, target.x, target.z);
         const drift = Math.sin(elapsedSec * .12 + i) / .12;
         x = target.x + current.x * drift;
         z = target.z + current.z * drift;

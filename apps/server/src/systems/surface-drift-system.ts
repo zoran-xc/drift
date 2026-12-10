@@ -2,11 +2,11 @@ import type { OceanCurrent, SurfaceDriftVelocity } from '@drift/shared';
 
 /** Approach the speed of surrounding water; heavier loads respond more slowly. */
 export function followCurrent(
-  body: SurfaceDriftVelocity, current: OceanCurrent, response: number, dt: number, coupling = 1,
+  body: SurfaceDriftVelocity, current: OceanCurrent, response: number, dt: number,
 ): void {
   const drag = -Math.expm1(-response * dt);
-  body.vx += (current.x * coupling - body.vx) * drag;
-  body.vz += (current.z * coupling - body.vz) * drag;
+  body.vx += (current.x - body.vx) * drag;
+  body.vz += (current.z - body.vz) * drag;
 }
 
 /** Drag scales with exposed area, and inertia with mass. */

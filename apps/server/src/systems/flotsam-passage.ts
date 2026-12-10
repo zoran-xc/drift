@@ -4,7 +4,7 @@ import {
 } from '@drift/shared';
 
 export const PASSAGE = {
-  entryNear: 42,
+  entryNear: 46,
   entryFar: 63,
   downstreamLimit: 55,
   maxPerShip: 17,
@@ -19,17 +19,15 @@ export interface FlotsamPassage {
   cross: FlotsamPosition;
   sideMin: number;
   sideMax: number;
-  velocity: Readonly<FlotsamPosition>;
 }
 
-export function createFlotsamPassage(ship: ConstructData, seed: number, hullVelocity?: FlotsamPosition): FlotsamPassage | null {
+export function createFlotsamPassage(ship: ConstructData, seed: number, seasonSec = 0): FlotsamPassage | null {
   const center = getShipFlagAnchor(ship);
   if (!center) return null;
-  // A stable surface drift axis lets upstream pieces actually reach the boat; the ambient
-  // current still controls ordinary/rare debris, drops and the boat itself.
-  const breeze = sampleOceanCurrent(seed, 0, 0);
-  const magnitude = Math.hypot(breeze.x, breeze.z);
-  const direction = { x: breeze.x / magnitude, z: breeze.z / magnitude };
+  // The lane is only a spawn corridor. The raft moves toward the negative end.
+  const flow = sampleOceanCurrent(seed, center.x, center.z, seasonSec);
+  const magnitude = Math.hypot(flow.x, flow.z);
+  const direction = { x: -flow.x / magnitude, z: -flow.z / magnitude };
   const cross = { x: -direction.z, z: direction.x };
   const cos = Math.cos(ship.yaw), sin = Math.sin(ship.yaw), grid = getConstructGridSize(ship);
   const extent = (Math.abs(cross.x * cos - cross.z * sin) + Math.abs(cross.x * sin + cross.z * cos)) * grid * .5;
@@ -44,11 +42,7 @@ export function createFlotsamPassage(ship: ConstructData, seed: number, hullVelo
     sideMin = Math.min(sideMin, side - extent);
     sideMax = Math.max(sideMax, side + extent);
   }
-  const speed = .65;
-  const vx = hullVelocity?.x ?? ship.driftVelocity?.vx ?? 0;
-  const vz = hullVelocity?.z ?? ship.driftVelocity?.vz ?? 0;
-  return { shipId: ship.id, center, direction, cross, sideMin, sideMax,
-    velocity: { x: vx + direction.x * speed, z: vz + direction.z * speed } };
+  return { shipId: ship.id, center, direction, cross, sideMin, sideMax };
 }
 
 export function passageLongitudinal(lane: FlotsamPassage, point: FlotsamPosition): number {

@@ -17,6 +17,7 @@ import {
   resolveLighting,
   RUNNING_ROOM_CLOCK,
   sampleOceanCurrent,
+  getOceanTimeSec,
   type AvatarDNA,
   type ConstructData,
   type FlotsamBody,
@@ -920,7 +921,8 @@ export class DriftSceneManager {
         const flow = sky.preview?.currentSpeed != null
           ? { x: sky.previewCurrent.x, z: sky.previewCurrent.y }
           : this.mode === 'room' && sky.sea.chop > .30
-            ? sampleOceanCurrent(sky.seed, this.camera.position.x, this.camera.position.z) : null;
+            ? sampleOceanCurrent(sky.seed, this.camera.position.x, this.camera.position.z,
+              getOceanTimeSec(worldTimeMs) - (this.worldClock.seasonEpochSec ?? 0)) : null;
         if (this.oceanRenderer.mesh.visible) this.oceanRenderer.setCurrent(flow?.x ?? 0, flow?.z ?? 0);
         else this.oceanExperiment?.setCurrent?.(flow?.x ?? 0, flow?.z ?? 0);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);

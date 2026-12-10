@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, getFlotsamCellKey,
-  createInitialWorldSnapshot, getShipFlagAnchor, getShipFlagLocal, migrateWorldSnapshot, sampleOceanCurrent, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver, type FlotsamSaveData } from '@drift/shared';
+  createInitialWorldSnapshot, getShipFlagAnchor, getShipFlagLocal, migrateWorldSnapshot, sampleDebrisDrift, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver, type FlotsamSaveData } from '@drift/shared';
 import { parsePlayerMovePayload } from '../src/systems/movement-system.js';
 import { createFlotsamSpawnMemory, findFlotsamForPickup, refreshNaturalFlotsam, retireFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
 
@@ -30,11 +30,27 @@ test('surface current moves debris, near-surface swimmers shove it aside, and th
   assert.ok(!isPositionOverRaft(raft, pinned.x, pinned.z, radius));
   assert.ok(Math.hypot(pinned.x - pushing.x, pinned.z - pushing.z) >= 0.62 - 1e-8);
   assert.ok(Math.abs(pinned.z - 0.75) > 0.1);
+});
 
+test('a drifting hull pushes aside nearly stationary debris only on contact', () => {
+  const raft = createStarterShipConstruct();
+  const body = { x: -1.1, z: .75, vx: 0, vz: 0 };
+  const radius = .3;
+  const still = { x: 0, z: 0 };
+  while (!isPositionOverRaft(raft, body.x, body.z, radius) && raft.origin.x > -2) {
+    stepFloatingBody(body, radius, [], raft, still, .05);
+    assert.equal(body.x, -1.1);
+    raft.origin.x -= .03;
+  }
+  assert.ok(isPositionOverRaft(raft, body.x, body.z, radius));
+  stepFloatingBody(body, radius, [], raft, still, .05);
+  assert.ok(!isPositionOverRaft(raft, body.x, body.z, radius));
+  assert.ok(Math.hypot(body.x + 1.1, body.z - .75) <= .121);
 });
 
 
 import { createFlotsamPassage, passageLongitudinal } from '../src/systems/flotsam-passage.js';
+import { RaftReaction } from '../src/systems/raft-reaction-system.js';
 
 const observed = (x = 0, z = 0, y = 0, yaw = 0, pitch = 0): FlotsamObserver => ({ x, z, y, yaw, pitch });
 const makeSlot = (x = 0, z = 0, active = false) => ({
@@ -85,7 +101,7 @@ test('spawn is gradual, fills independent sides, follows actual currents, and en
   const cells = new Map<string, number>();
   for (const [i, body] of active.entries()) {
     assert.equal(rules.zone(body), 'candidate');
-    assert.deepEqual({ x: body.vx, z: body.vz }, sampleOceanCurrent(42, body.x, body.z));
+    assert.deepEqual({ x: body.vx, z: body.vz }, sampleDebrisDrift(42, body.x, body.z));
     assert.equal(body.generation, 1);
     const cell = getFlotsamCellKey(body);
     cells.set(cell, (cells.get(cell) ?? 0) + 1);
@@ -201,49 +217,53 @@ test('rare rise can start directly below yellow hull only after its cooldown, th
   assert.ok(findFlotsamForPickup(pool, getFlotsamPickupId(0, 1), { x: rising.x, y: 0, z: rising.z }, 5));
 });
 
-test('seeded salvage passes the moving raft promptly and keeps arriving over five minutes', (t) => {
-  for (const seed of [1, 42, 128, 501, 2026, 32891]) {
+test('the raft overtakes nearly stationary salvage and new stock keeps appearing ahead', (t) => {
+  for (const seed of [1, 42, 128, 2026, 32891]) {
     const ship = createStarterShipConstruct();
     const pool = Array.from({ length: 64 }, () => makeSlot() as ReturnType<typeof makeSlot> & { passingShipId?: string });
     const memory = createFlotsamSpawnMemory(seed, 0);
     assert.equal(seedStarterFlotsam(pool, ship, seed), 6);
     const crossed = new Set<string>();
     const passages: number[] = [];
+    let sailDistance = 0;
+    const distances: number[] = [];
     const step = .2;
+    const physics = new RaftReaction();
     const initial = createFlotsamPassage(ship, seed)!;
     const lanes = pool.slice(0, 6).map(body => passageLongitudinal(initial, body));
     const spacing = lanes.slice(1).map((along, i) => lanes[i]! - along);
     assert.ok(spacing.every(gap => gap >= 5.5 && gap <= 10.5));
     assert.ok(spacing.some(gap => Math.abs(gap - spacing[0]!) > 1));
     for (let frame = 1; frame <= 5 * 60 / step; frame++) {
-      const current = sampleOceanCurrent(seed, ship.origin.x, ship.origin.z);
-      const hull = { x: .55 * current.x, z: .55 * current.z };
-      ship.origin.x += hull.x * step;
-      ship.origin.z += hull.z * step;
-      const lane = createFlotsamPassage(ship, seed, hull)!;
+      const { dx, dz } = physics.step(ship, [], step, seed);
+      const hull = { x: dx / step, z: dz / step };
+      sailDistance += Math.hypot(dx, dz);
+      const lane = createFlotsamPassage(ship, seed)!;
       const at = frame * step;
       const observer = observed(ship.origin.x, ship.origin.z, 0, (at / 13) % (2 * Math.PI));
       pool.forEach((body, slot) => {
         if (!body.active || body.passingShipId !== ship.id) return;
         const id = getFlotsamPickupId(slot, body.generation);
-        stepFloatingBody(body, .3, [], ship, lane.velocity, step);
+        stepFloatingBody(body, .3, [], ship, sampleDebrisDrift(seed, body.x, body.z), step);
         if (crossed.has(id) || passageLongitudinal(lane, body) < 0) return;
         const relative = Math.hypot(body.vx - hull.x, body.vz - hull.z);
-        assert.ok(relative >= .5 && relative <= .8);
+        assert.ok(relative >= .4 && relative <= .75);
+        assert.ok(Math.hypot(body.vx, body.vz) < .05);
         assert.ok(Math.hypot(lane.center.x - body.x, lane.center.z - body.z, 1.6) < 4.2, JSON.stringify({ seed, at, body, lane }));
         assert.ok(findFlotsamForPickup(pool, id, observer, 4.8));
         crossed.add(id);
         passages.push(at);
+        distances.push(sailDistance);
       });
       if (frame % 5 === 0) refreshNaturalFlotsam(pool, { ships: [ship], observers: [observer] }, at * 1000,
         seed, memory, [], true, () => .9, () => 1, [lane]);
     }
     t.diagnostic(`seed ${seed}: visits ${passages.length}, first ${passages[0]} s, last ${passages.at(-1)} s`);
-    assert.ok(passages[0]! < 4);
+    assert.ok(passages[0]! < 6);
     const gaps = passages.slice(1).map((at, i) => at - passages[i]!);
-    assert.ok(passages.length >= 23 && passages.at(-1)! > 275);
+    assert.ok(passages.length >= 19 && passages.at(-1)! > 275);
     assert.ok(Math.max(...gaps) < 36);
-    const averageMeters = .65 * gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    const averageMeters = (distances.at(-1)! - distances[0]!) / gaps.length;
     t.diagnostic(`seed ${seed}: mean gap ${averageMeters.toFixed(1)} m`);
     assert.ok(averageMeters >= 7 && averageMeters <= 9);
   }

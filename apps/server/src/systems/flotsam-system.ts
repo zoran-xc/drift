@@ -10,6 +10,7 @@ import {
   type FlotsamBody,
   getTerrainHeight,
   sampleOceanCurrent,
+  sampleDebrisDrift,
   isPositionOverRaft,
   type ConstructData,
   type FlotsamPosition,
@@ -120,6 +121,20 @@ export function stepFloatingBody(
   if (contact && (blockedX || blockedZ)) {
     slidePinnedBody(body, contact, contactDistance, blockedX, blocked);
   }
+  if (isPositionOverRaft(construct, body.x, body.z, radius)
+    || otherHulls.some(hull => isPositionOverRaft(hull, body.x, body.z, radius))) {
+    for (const clearance of [.06, .12, .24]) {
+      for (let edge = 0; edge < 8; edge++) {
+        const angle = edge * Math.PI / 4;
+        const x = body.x + Math.cos(angle) * clearance;
+        const z = body.z + Math.sin(angle) * clearance;
+        if (blocked(x, z)) continue;
+        body.x = x;
+        body.z = z;
+        return;
+      }
+    }
+  }
 }
 
 function slidePinnedBody(
@@ -179,11 +194,11 @@ type NaturalPool = ArrayLike<CollectableFlotsam | undefined>;
 const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function activate(
-  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage,
+  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage, seasonSec = 0,
 ): void {
   const generation = body.generation + 1;
   const kind = FLOTSAM_SEEDS[(index + generation - 1) % FLOTSAM_SEEDS.length]!.kind;
-  const current = lane?.velocity ?? sampleOceanCurrent(seed, at.x, at.z);
+  const current = (surfaceOffset < 0 ? sampleOceanCurrent : sampleDebrisDrift)(seed, at.x, at.z, seasonSec);
   Object.assign(body, {
     x: at.x, z: at.z, vx: current.x, vz: current.z, active: true, respawnAt: 0,
     kind, generation, passingShipId: lane?.shipId, outsideSince: undefined, surfaceOffset, emerging: surfaceOffset < 0,
@@ -192,9 +207,9 @@ function activate(
 
 /** Starter debris is never replenished by this path; the room clears the saved marker at creation. */
 export function seedStarterFlotsam(
-  bodies: NaturalPool, ship: ConstructData, seed: number, manualFloating: readonly FlotsamPosition[] = [],
+  bodies: NaturalPool, ship: ConstructData, seed: number, manualFloating: readonly FlotsamPosition[] = [], seasonSec = 0,
 ): number {
-  const lane = createFlotsamPassage(ship, seed);
+  const lane = createFlotsamPassage(ship, seed, seasonSec);
   if (!lane) return 0;
   const memory = createFlotsamSpawnMemory(seed, 0);
   const random = () => nextPassing(memory);
@@ -211,7 +226,7 @@ export function seedStarterFlotsam(
           || isPositionOverRaft(ship, point.x, point.z, .70)) continue;
       const body = bodies[count];
       if (!body || body.active) break;
-      activate(body, count, point, seed, 0, lane);
+      activate(body, count, point, seed, 0, lane, seasonSec);
       occupied.push(point);
       count++;
       break;
@@ -223,14 +238,14 @@ export function seedStarterFlotsam(
 
 /** Keep rising debris below submerged supports; only cross the surface once clear of all hulls. */
 export function stepEmergingFlotsam(
-  body: CollectableFlotsam, radius: number, ships: readonly ConstructData[], seed: number, dt: number, response: number,
+  body: CollectableFlotsam, radius: number, ships: readonly ConstructData[], seed: number, dt: number, response: number, seasonSec = 0,
 ): void {
   let offset = body.surfaceOffset ?? 0;
   const hullClearance = 1.05 + radius;
   const nearHull = () => ships.some(ship => isPositionOverRaft(ship, body.x, body.z, radius + .65));
   const underHull = () => ships.some(ship => isPositionOverRaft(ship, body.x, body.z, radius + .28));
   const canFloatAt = (x: number, z: number) => getTerrainHeight(seed, x, z) < GAME_CONFIG.SEA_LEVEL + offset - radius;
-  const current = sampleOceanCurrent(seed, body.x, body.z);
+  const current = sampleOceanCurrent(seed, body.x, body.z, seasonSec);
   // Deep bodies freely cross beneath the wood; shallow bodies slide along it, never crossing it.
   const blockers = offset > -hullClearance ? ships : [];
   stepFloatingBody(body, radius + .28, [], blockers[0], current, dt, response, canFloatAt, blockers.slice(1));
@@ -240,14 +255,19 @@ export function stepEmergingFlotsam(
     offset = Math.min(ceiling, offset + dt * .52);
   }
   body.surfaceOffset = offset;
-  if (offset >= 0) body.emerging = false;
+  if (offset >= 0) {
+    body.emerging = false;
+    const drift = sampleDebrisDrift(seed, body.x, body.z, seasonSec);
+    body.vx = drift.x;
+    body.vz = drift.z;
+  }
 }
 
 /** Every observation of an exact candidate resets the continuous unseen timer. */
 export function refreshNaturalFlotsam(
   bodies: NaturalPool, context: FlotsamSpawnContext, now: number, seed: number, memory: FlotsamSpawnMemory,
   manualFloating: readonly FlotsamPosition[] = [], spawnAllowed = true, random = Math.random,
-  emergenceRandom = () => nextChance(memory), lanes: readonly FlotsamPassage[] = [],
+  emergenceRandom = () => nextChance(memory), lanes: readonly FlotsamPassage[] = [], seasonSec = 0,
 ): void {
   const cfg = FLOTSAM_SPAWN_CONFIG;
   const rules = createFlotsamSpawnRules(context);
@@ -318,14 +338,14 @@ export function refreshNaturalFlotsam(
         if (!rules.inRange(point) || !available(point)) continue;
         const offset = Math.max(-18, getTerrainHeight(seed, point.x, point.z) - GAME_CONFIG.SEA_LEVEL + 1.0);
         if (offset >= -1.7) continue;
-        activate(slot, slotIndex, point, seed, offset);
+        activate(slot, slotIndex, point, seed, offset, undefined, seasonSec);
         memory.nextEmergenceAt = now + cfg.emergenceCooldownMs;
         return;
       }
     }
   }
 
-  if (refreshPassingLane(lanes, memory, active, available, rules, now, slot, slotIndex, seed)) return;
+  if (refreshPassingLane(lanes, memory, active, available, rules, now, slot, slotIndex, seed, seasonSec)) return;
   // Distant co-op observers can fill the ambient pool before an unseen entry matures.
   const passingReserve = Math.max(0, Math.min(12, lanes.length * 6) - active.filter(body => body.passingShipId).length);
   if (occupied.length + passingReserve >= cfg.roomCap) return;
@@ -340,7 +360,7 @@ export function refreshNaturalFlotsam(
     const ready = memory.probes.findIndex(probe => !probe.passingShipId && probe.unseenSince !== null
       && now - probe.unseenSince >= cfg.normalUnseenMs && distance(anchor, probe) <= radius);
     if (ready >= 0) {
-      activate(slot, slotIndex, memory.probes[ready]!, seed);
+      activate(slot, slotIndex, memory.probes[ready]!, seed, 0, undefined, seasonSec);
       memory.probes.splice(ready, 1);
       return;
     }
@@ -367,7 +387,7 @@ export function refreshNaturalFlotsam(
 function refreshPassingLane(
   lanes: readonly FlotsamPassage[], memory: FlotsamSpawnMemory, active: readonly CollectableFlotsam[],
   available: (point: FlotsamPosition) => boolean, rules: ReturnType<typeof createFlotsamSpawnRules>,
-  now: number, slot: CollectableFlotsam, index: number, seed: number,
+  now: number, slot: CollectableFlotsam, index: number, seed: number, seasonSec: number,
 ): boolean {
   const routes = lanes.map(lane => ({
     lane, occupied: active.filter(body => body.passingShipId === lane.shipId).map(body => passageLongitudinal(lane, body)),
@@ -376,7 +396,7 @@ function refreshPassingLane(
     if (!probe.passingShipId) return true;
     const route = routes.find(({ lane }) => lane.shipId === probe.passingShipId);
     return route && route.occupied.length < PASSAGE.maxPerShip
-      && passageLongitudinal(route.lane, probe) < -PASSAGE.entryNear + 2;
+      && passageLongitudinal(route.lane, probe) < -PASSAGE.entryNear + 5;
   });
   const random = () => nextPassing(memory);
   for (const { lane, occupied } of routes) {
@@ -387,7 +407,7 @@ function refreshPassingLane(
         memory.probes.splice(memory.probes.indexOf(pending), 1);
         const along = passageLongitudinal(lane, pending);
         if (available(pending) && occupied.every(d => Math.abs(d - along) >= PASSAGE.minLongitudinalSpacing)) {
-          activate(slot, index, pending, seed, 0, lane);
+          activate(slot, index, pending, seed, 0, lane, seasonSec);
           return true;
         }
       }
@@ -395,22 +415,13 @@ function refreshPassingLane(
     }
     const upstream = occupied.filter(along => along < -25);
     const farthest = Math.min(-PASSAGE.entryNear + 6, ...upstream);
-    // The previous piece keeps moving while this exact point must remain unseen.
-    // Count that travel toward the requested gap at birth instead of spacing twice.
-    const alongSpeed = lane.velocity.x * lane.direction.x + lane.velocity.z * lane.direction.z;
-    const duringDwell = Math.max(0, alongSpeed) * FLOTSAM_SPAWN_CONFIG.normalUnseenMs / 1000;
-    const reach = farthest - Math.max(2, 5.2 + random() * 4.8 - duringDwell);
+    const reach = farthest - (6.6 + random() * 4.8);
     if (reach < -PASSAGE.entryFar) continue;
     for (let attempt = 0; attempt < 8; attempt++) {
       const along = Math.min(-PASSAGE.entryNear, reach - attempt * .85);
       if (along < -PASSAGE.entryFar) break;
       const point = samplePassagePoint(lane, along, random);
-      // Predict lateral hull movement during the unseen dwell, without steering debris after birth.
-      const crossTravel = (lane.velocity.x * lane.cross.x + lane.velocity.z * lane.cross.z)
-        * FLOTSAM_SPAWN_CONFIG.normalUnseenMs / 1000;
-      point.x += lane.cross.x * crossTravel;
-      point.z += lane.cross.z * crossTravel;
-      if (rules.zone(point) !== 'candidate' || getTerrainHeight(seed, point.x, point.z) >= GAME_CONFIG.SEA_LEVEL) continue;
+      if (rules.zone(point) !== 'candidate' || !available(point)) continue;
       memory.probes.push({ ...point, unseenSince: now, passingShipId: lane.shipId });
       break;
     }

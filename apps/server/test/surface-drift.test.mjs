@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   createInitialWorldSnapshot, createStarterShipConstruct, FLOTSAM_SEEDS, FLOTSAM_VARIANTS,
-  getItemWaterBody, getRaftSpawnPoint, migrateWorldSnapshot, sampleOceanCurrent,
+  getItemWaterBody, getRaftSpawnPoint, getTerrainHeight, migrateWorldSnapshot, sampleOceanCurrent,
 } from '@drift/shared';
 import { RaftReaction } from '../dist/systems/raft-reaction-system.js';
 import { floatingResponse, followCurrent, hullResponse } from '../dist/systems/surface-drift-system.js';
@@ -67,4 +67,15 @@ test('rebuilding a hull refreshes its cached drag without losing its momentum', 
   const next = reaction.step(raft, [], .05, 42);
   const fresh = new RaftReaction().step(copy, [], .05, 42);
   assert.deepEqual([next.dx, next.dz, raft.driftVelocity], [fresh.dx, fresh.dz, copy.driftVelocity]);
+});
+
+test('an unsailed raft slides around the shore instead of sticking or crossing dry land', () => {
+  const seed = 501;
+  const raft = createStarterShipConstruct();
+  const reaction = new RaftReaction();
+  for (let i = 0; i < 1500; i++) {
+    reaction.step(raft, [], .2, seed);
+    assert.ok(getTerrainHeight(seed, raft.origin.x, raft.origin.z) < 0);
+  }
+  assert.ok(Math.hypot(raft.origin.x, raft.origin.z) > 55);
 });

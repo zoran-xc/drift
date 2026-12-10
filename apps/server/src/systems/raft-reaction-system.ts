@@ -66,7 +66,7 @@ export class RaftReaction {
     this.pitchV = clamp(this.pitchV + force.y * power * pitchArm - force.z * power * .11, .32);
   }
 
-  public step<T extends Pose>(raft: ConstructData, players: T[], dt: number, worldSeed?: number): { motion: RaftMotion | null; dx: number; dz: number; riders: T[] } {
+  public step<T extends Pose>(raft: ConstructData, players: T[], dt: number, worldSeed?: number, seasonSec = 0): { motion: RaftMotion | null; dx: number; dz: number; riders: T[] } {
     const riders = players.filter(p => onDeck(raft, p));
     let currentX = 0, currentZ = 0;
     if (worldSeed !== undefined && raft.kind === 'ship') {
@@ -80,21 +80,35 @@ export class RaftReaction {
           ? raft.driftVelocity : (raft.driftVelocity = { vx: 0, vz: 0 });
         if (!Number.isFinite(v.vx) || Math.abs(v.vx) > 1) v.vx = 0;
         if (!Number.isFinite(v.vz) || Math.abs(v.vz) > 1) v.vz = 0;
-        followCurrent(v, sampleOceanCurrent(worldSeed, raft.origin.x, raft.origin.z),
-          hullResponse(massKg + riders.length * RAFT_WEIGHT.riderKg, supportKg), dt, 0.55);
+        followCurrent(v, sampleOceanCurrent(worldSeed, raft.origin.x, raft.origin.z, seasonSec),
+          hullResponse(massKg + riders.length * RAFT_WEIGHT.riderKg, supportKg), dt);
         currentX = v.vx;
         currentZ = v.vz;
       }
     }
     let dx = (this.vx + currentX) * dt, dz = (this.vz + currentZ) * dt;
     if (worldSeed !== undefined && (dx || dz)) {
-      if (getTerrainHeight(worldSeed, raft.origin.x + dx, raft.origin.z) >= GAME_CONFIG.SEA_LEVEL) {
-        dx = 0; this.vx = 0;
-        if (raft.driftVelocity) raft.driftVelocity.vx = 0;
-      }
-      if (getTerrainHeight(worldSeed, raft.origin.x + dx, raft.origin.z + dz) >= GAME_CONFIG.SEA_LEVEL) {
-        dz = 0; this.vz = 0;
-        if (raft.driftVelocity) raft.driftVelocity.vz = 0;
+      const { x, z } = raft.origin;
+      const height = (px: number, pz: number) => getTerrainHeight(worldSeed, px, pz);
+      if (height(x + dx, z + dz) >= GAME_CONFIG.SEA_LEVEL) {
+        // Deflect the current along a shallow bank rather than pinning against both world axes.
+        const nx = height(x + .5, z) - height(x - .5, z);
+        const nz = height(x, z + .5) - height(x, z - .5);
+        const grade = Math.hypot(nx, nz);
+        const tx = grade > 1e-6 ? -nz / grade : 0;
+        const tz = grade > 1e-6 ? nx / grade : 0;
+        const along = tx * dx + tz * dz;
+        const speed = Math.max(Math.abs(along), Math.hypot(dx, dz) * .45);
+        const side = Math.sign(along) || 1;
+        const offshore = grade > 1e-6 ? Math.hypot(dx, dz) * .08 / grade : 0;
+        const options = [
+          [tx * speed * side - nx * offshore, tz * speed * side - nz * offshore],
+          [-tx * speed * side - nx * offshore, -tz * speed * side - nz * offshore],
+          [dx, 0], [0, dz],
+        ];
+        const wet = options.find(([xStep = 0, zStep = 0]) =>
+          (xStep || zStep) && height(x + xStep, z + zStep) < GAME_CONFIG.SEA_LEVEL);
+        [dx = 0, dz = 0] = wet ?? [];
       }
     }
     const candidate = (dx || dz) ? { ...raft, origin: { ...raft.origin, x: raft.origin.x + dx, z: raft.origin.z + dz } } : raft;
