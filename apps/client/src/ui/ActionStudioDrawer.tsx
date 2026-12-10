@@ -126,10 +126,11 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
     }>
       <div className="dx-page-studio">
         <p className="studio-camera-hint">
-          <span><kbd>W A S D</kbd> {t('平移')}</span>
-          <span>{t('滚轮拉近 / 拉远')}</span>
-          <span>{t('左键 / 右键拖动绕拍')}</span>
-          <span><kbd>R</kbd> {t('复位镜头')}</span>
+          <span>{t('Alt / Option + 左键拖动：绕拍')}</span>
+          <span>{t('中键拖动：平移')}</span>
+          <span>{t('滚轮或 Alt / Option + 右键拖动：拉近 / 拉远')}</span>
+          <span>{t('按住右键：拖动观察，WASD / QE 飞行，滚轮调速')}</span>
+          <span>{t('方向键移动，Shift 加速，F 对焦')}</span>
         </p>
         {/* 顶栏常驻：男女素体一键切换，随时比对肩宽、手臂与体态 */}
         {tab !== 'ocean' && <div className="studio-gender-bar">

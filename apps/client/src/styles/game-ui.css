@@ -1133,11 +1133,11 @@
   display: inline-flex;
 }
 
-.game-viewport.is-orbit {
-  cursor: grab;
+.game-viewport.is-debug-camera:focus {
+  outline: none;
 }
 
-.game-viewport.is-orbit:active {
+.game-viewport[data-camera-drag] {
   cursor: grabbing;
 }
 

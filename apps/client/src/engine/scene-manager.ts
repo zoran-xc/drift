@@ -28,7 +28,7 @@ import {
   type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
-import { DebugCamera, isDebugMoveKey } from './debug-camera.js';
+import { DebugCamera, type DebugDragMode } from './debug-camera.js';
 import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
@@ -417,16 +417,31 @@ export class DriftSceneManager {
     return depth >= 1.5 && depth <= 32 ? depth : 9;
   }
 
-  public setDebugCameraKey(code: string, down: boolean): boolean {
-    if (!isDebugMoveKey(code)) return false;
-    this.debugCamera.key(code, down);
-    return true;
-  }
-
+  public setDebugCameraKey(code: string, down: boolean): void { this.debugCamera.key(code, down); }
   public releaseDebugCameraKeys(): void { this.debugCamera.releaseKeys(); }
   public resetDebugCamera(): void { this.debugCamera.reset(); }
-  public rotateDebugCamera(dx: number, dy: number): void { this.debugCamera.rotate(this.camera, this.getDebugFocusDistance(), dx, dy); }
-  public zoomDebugCamera(pixels: number): void { this.debugCamera.scroll(this.camera, this.getDebugFocusDistance(), pixels); }
+
+  public frameDebugCamera(): void {
+    const camera = this.camera;
+    if (this.mode === 'studio') {
+      this.menuPlayer.updateWorldMatrix(true, false);
+      const target = this.debugFocusPoint.set(0, 1.02, 0).applyMatrix4(this.menuPlayer.matrixWorld);
+      this.debugCamera.frame(camera, target, this.studioConfig.orbitDistance);
+      return;
+    }
+    const target = this.raftRenderer.group.localToWorld(this.raftRenderer.getLocalBoundsCenter(this.debugFocusPoint));
+    const fov = THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * .5;
+    const halfAngle = Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect));
+    this.debugCamera.frame(camera, target, 1.15 * this.raftRenderer.getBoundingRadius() / Math.sin(halfAngle));
+  }
+
+  public dragDebugCamera(mode: DebugDragMode, dx: number, dy: number, height: number, shift: boolean): void {
+    this.debugCamera.drag(this.camera, this.getDebugFocusDistance(), mode, dx, dy, height, shift);
+  }
+
+  public scrollDebugCamera(pixels: number, flying: boolean, x: number, y: number): void {
+    this.debugCamera.scroll(this.camera, this.getDebugFocusDistance(), pixels, flying, x, y);
+  }
 
   public setWorldClock(clock: RoomClockState | null): void {
     if (this.worldClock.pausedAtMs === null && clock?.pausedAtMs != null) {

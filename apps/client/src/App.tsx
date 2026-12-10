@@ -129,7 +129,7 @@ export function App() {
   return (
     <div className="game-shell">
       {/* 底层全屏 3D 动态海面与随浪起伏木筏 */}
-      <GameViewport previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
+      <GameViewport developerTab={developerTab} previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
         oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
       {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}

@@ -1,6 +1,6 @@
 import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
 import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
@@ -8,6 +8,7 @@ import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import type { OceanDebugState } from './OceanDebugPanel.js';
+import { bindDebugCamera } from './bind-debug-camera.js';
 
 /**
  * 全屏 100vw x 100vh Three.js 海洋、木筏与第一人称操控视口。
@@ -19,7 +20,7 @@ function syncOceanDebug(manager: DriftSceneManager, debug: OceanDebugState | nul
   manager.setOceanProbe(debug?.probe ?? false);
 }
 
-export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null; previewWorld?: WorldSnapshot | null }) {
+export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWorld = null }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null; developerTab: string; previewWorld?: WorldSnapshot | null }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const managerRef = useRef<DriftSceneManager | null>(null);
   const debugRef = useRef({ avatarDebug, oceanDebug });
@@ -30,7 +31,6 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
-  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const [fps, setFps] = useState<number>(60);
 
   const inRoom = useAppStore((s) => s.inRoom);
@@ -66,42 +66,8 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   const debugActive = studioActive || oceanDebug !== null;
   useEffect(() => {
     const view = containerRef.current;
-    if (!debugActive || !view) return;
-    const release = () => {
-      managerRef.current?.releaseDebugCameraKeys();
-      const drag = dragRef.current;
-      dragRef.current = null;
-      if (drag && view.hasPointerCapture(drag.id)) view.releasePointerCapture(drag.id);
-    };
-    const down = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
-          (e.target instanceof HTMLElement && (e.target.isContentEditable ||
-            e.target.closest('input, textarea, select, [role="textbox"], [role="combobox"]')))) return;
-      if (e.code === 'KeyR') {
-        if (!e.repeat) managerRef.current?.resetDebugCamera();
-        e.preventDefault();
-      } else if (managerRef.current?.setDebugCameraKey(e.code, true)) e.preventDefault();
-    };
-    const up = (e: KeyboardEvent) => { managerRef.current?.setDebugCameraKey(e.code, false); };
-    const wheel = (e: globalThis.WheelEvent) => {
-      if (e.ctrlKey || !e.deltaY) return;
-      e.preventDefault();
-      managerRef.current?.zoomDebugCamera(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1));
-    };
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', release);
-    document.addEventListener('visibilitychange', release);
-    view.addEventListener('wheel', wheel, { passive: false });
-    return () => {
-      release();
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', release);
-      document.removeEventListener('visibilitychange', release);
-      view.removeEventListener('wheel', wheel);
-    };
-  }, [debugActive, studioActive]);
+    if (debugActive && view) return bindDebugCamera(view, () => managerRef.current);
+  }, [debugActive, developerTab]);
   useEffect(() => {
     debugRef.current = { avatarDebug, oceanDebug };
     const manager = managerRef.current;
@@ -443,43 +409,13 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     }
   }
 
-  function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
-    if (!debugActive || dragRef.current ||
-        (event.button !== 0 && event.button !== 2)) return;
-    event.preventDefault();
-    if (document.activeElement instanceof HTMLElement &&
-        document.activeElement.closest('input, textarea, select, [contenteditable]')) document.activeElement.blur();
-    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function handlePointerMove(event: PointerEvent<HTMLDivElement>): void {
-    const drag = dragRef.current;
-    if (!debugActive || !drag || event.pointerId !== drag.id) return;
-    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
-    managerRef.current?.rotateDebugCamera(dx, dy);
-  }
-
-  function handlePointerEnd(event: PointerEvent<HTMLDivElement>): void {
-    if (dragRef.current?.id !== event.pointerId) return;
-    dragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  }
-
   return (
     <>
       <div
         ref={containerRef}
-        className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${debugActive ? 'is-orbit' : ''}`}
+        className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${debugActive ? 'is-debug-camera' : ''}`}
         onClick={handleCanvasClick}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onLostPointerCapture={handlePointerEnd}
-        onContextMenu={(event) => { if (debugActive) event.preventDefault(); }}
+        tabIndex={debugActive ? -1 : undefined}
       />
       <div className="viewport-vignette" aria-hidden="true" />
       {settings.graphics.showFps && <div className="fps-badge">{fps} FPS</div>}
