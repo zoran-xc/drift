@@ -61,6 +61,10 @@ function loadSettings(): UserSettings {
           typeof controls?.invertHotbarScroll === 'boolean'
             ? controls.invertHotbarScroll
             : DEFAULT_USER_SETTINGS.controls.invertHotbarScroll,
+        lockHorizon:
+          typeof controls?.lockHorizon === 'boolean'
+            ? controls.lockHorizon
+            : DEFAULT_USER_SETTINGS.controls.lockHorizon,
         toggleSprint:
           typeof controls?.toggleSprint === 'boolean'
             ? controls.toggleSprint

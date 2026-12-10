@@ -3,6 +3,7 @@ export interface ControlSettings {
   cursorSensitivity: number;
   lookSensitivity: number;
   invertHotbarScroll: boolean;
+  lockHorizon: boolean;
   toggleSprint: boolean;
   toggleCrouch: boolean;
 }
@@ -141,6 +142,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     cursorSensitivity: 1.0,
     lookSensitivity: 1.0,
     invertHotbarScroll: false,
+    lockHorizon: true,
     toggleSprint: false,
     toggleCrouch: false,
   },

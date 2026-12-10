@@ -273,6 +273,23 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
 
               <div className="setting-row">
                 <div className="setting-label">
+                  <span id="lock-horizon-label">锁定视野水平</span>
+                  <small>默认开启。关闭后，镜头会随脚下甲板倾斜。</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-labelledby="lock-horizon-label"
+                  aria-checked={settings.controls.lockHorizon}
+                  className={`toggle-btn ${settings.controls.lockHorizon ? 'is-on' : ''}`}
+                  onClick={() => updateControls({ lockHorizon: !settings.controls.lockHorizon })}
+                >
+                  {settings.controls.lockHorizon ? '开启' : '关闭'}
+                </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
                   <span>切换跑步</span>
                   <small>
                     {settings.controls.toggleSprint

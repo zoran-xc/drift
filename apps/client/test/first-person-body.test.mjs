@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PerspectiveCamera, SkinnedMesh, Vector3 } from 'three';
+import { Euler, PerspectiveCamera, Quaternion, SkinnedMesh, Vector3 } from 'three';
 import { createServer } from 'vite';
-import { DEFAULT_AVATAR_DNA } from '@drift/shared';
+import { DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS } from '@drift/shared';
 
 test('the local body uses player DNA and locomotion without head geometry or camera intersections', async (t) => {
   const vite = await createServer({
@@ -14,7 +14,7 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   });
   t.after(() => vite.close());
   const { FirstPersonBody } = await vite.ssrLoadModule('/src/engine/first-person-body.ts');
-  const { createStylizedPlayerMesh, getPlayerAnimDebug, disposePlayerMesh } =
+  const { createStylizedPlayerMesh, getPlayerAnimDebug, getPlayerHeadPivot, disposePlayerMesh } =
     await vite.ssrLoadModule('/src/engine/player-asset.ts');
 
   const camera = new PerspectiveCamera();
@@ -44,14 +44,64 @@ test('the local body uses player DNA and locomotion without head geometry or cam
   assert.equal(local.material[0].color.getHexString(), 'ab7956');
   assert.equal(body.group.scale.y, 1.15);
 
-  body.update(0.44, {
-    dtSec: 1 / 60, timeSec: 1, phaseOffset: 0, moving: true, sprinting: false, posture: 'swim',
-  });
-  assert.equal(getPlayerAnimDebug(body.group).state, 'swim_move');
-  assert.ok(body.group.position.y < 0.44 && body.group.position.y > 0.20);
-  assert.equal(body.group.rotation.y, camera.rotation.y + Math.PI);
+  const feet = { x: 4, y: 0.44, z: 5 };
+  const wave = { y: 0, roll: 0, pitch: 0 };
+  const params = { dtSec: 1 / 60, timeSec: 1, phaseOffset: 0, moving: true,
+    sprinting: false, facingYaw: 0.7 + Math.PI };
+  const eye = () => getPlayerHeadPivot(body.group).localToWorld(new Vector3(0, 0.132, 0.098));
+  for (const posture of ['stand', 'crouch', 'jump', 'swim', 'stand']) {
+    for (let i = 0; i < 60; i++) {
+      body.update(feet, { ...params, posture, onRaft: posture !== 'jump' }, null, wave);
+      assert.ok(camera.position.distanceTo(eye()) < 1e-7, posture);
+    }
+    assert.equal(body.group.visible, posture !== 'swim');
+    if (posture === 'swim') {
+      assert.equal(getPlayerAnimDebug(body.group).state, 'swim_move');
+      assert.ok(Math.abs(camera.position.y - (feet.y + 1.22)) < 1e-5);
+      const behind = body.group.userData.playerRig.posePivot.getWorldPosition(new Vector3()).sub(camera.position);
+      assert.ok(behind.dot(new Vector3(Math.sin(0.7), 0, Math.cos(0.7))) > 0.45);
+    }
+  }
+  body.updateClipPlane();
   const [plane] = local.material[0].clippingPlanes;
   assert.ok(plane.distanceToPoint(camera.position) < -0.19);
   const floorAhead = camera.getWorldDirection(new Vector3()).add(camera.position);
   assert.ok(plane.distanceToPoint(floorAhead) > 0.7);
+
+});
+
+test('camera levels the horizon by default and optionally follows the full platform tilt', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { FirstPersonController } = await vite.ssrLoadModule('/src/engine/player-controller.ts');
+  const previous = [globalThis.window, globalThis.document];
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  const camera = new PerspectiveCamera();
+  const controller = new FirstPersonController({}, camera, DEFAULT_USER_SETTINGS);
+  t.after(() => {
+    controller.dispose();
+    [globalThis.window, globalThis.document] = previous;
+  });
+  const tilt = new Quaternion().setFromEuler(new Euler(0.38, 0, 1.9));
+  const neutral = new Quaternion().setFromEuler(new Euler(-0.2, 0.9, 0, 'YXZ'));
+  controller.setPose({ x: 0, y: 0.44, z: 0, yaw: 0.9, pitch: -0.2 });
+  const eye = new Vector3(1, 2, 3);
+  camera.position.copy(eye);
+  controller.updateCamera(tilt, 0, 1);
+  assert.ok(camera.quaternion.angleTo(neutral) < 1e-7);
+  assert.deepEqual(camera.position.toArray(), eye.toArray());
+  controller.applySettings({ ...DEFAULT_USER_SETTINGS, controls: {
+    ...DEFAULT_USER_SETTINGS.controls, lockHorizon: false,
+  } });
+  controller.updateCamera(tilt, 0, 1);
+  assert.ok(camera.quaternion.angleTo(tilt.clone().multiply(neutral)) < 1e-7);
+  controller.applySettings(DEFAULT_USER_SETTINGS);
+  controller.updateCamera(tilt, 0, 1);
+  assert.ok(camera.quaternion.angleTo(neutral) < 1e-7);
 });

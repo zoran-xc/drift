@@ -1,24 +1,29 @@
-import { MathUtils, PerspectiveCamera, Plane } from 'three';
-import type { AvatarDNA } from '@drift/shared';
+import { Euler, MathUtils, PerspectiveCamera, Plane, Quaternion, Vector3 } from 'three';
+import { GAME_CONFIG, getRaftDeckOffset, isPositionOverRaft,
+  type ConstructData, type RaftWaveTransform, type AvatarDNA } from '@drift/shared';
 import {
   applyAvatarDNA,
   createStylizedPlayerMesh,
   disposePlayerMesh,
+  getPlayerHeadPivot,
   setPlayerHatVisible,
   updatePlayerLocomotionAnimation,
   type PlayerLocomotionParams,
 } from './player-asset.js';
 
 const EYE_CLEARANCE = 0.20;
-const BODY_BEHIND_EYES = 0.23;
-const CROUCH_BODY_BEHIND_EYES = 0.36;
-const SWIM_BODY_DROP = 0.34;
+const SWIM_EYE_HEIGHT = 1.22;
 
 export class FirstPersonBody {
   private readonly eyePlane = new Plane();
-  private setback = BODY_BEHIND_EYES;
-  private swimDrop = 0;
+  private readonly eye = new Vector3();
+  private readonly rootOffset = new Vector3();
+  private readonly yawRotation = new Quaternion();
+  private readonly platformEuler = new Euler(0, 0, 0, 'YXZ');
+  public readonly platformTilt = new Quaternion();
   public readonly group = createStylizedPlayerMesh({ firstPersonClipPlane: this.eyePlane });
+  private readonly head = getPlayerHeadPivot(this.group);
+  private swimBlend = 0;
 
   public constructor(private readonly camera: PerspectiveCamera) {
     this.group.name = 'first-person-body';
@@ -30,25 +35,53 @@ export class FirstPersonBody {
     setPlayerHatVisible(this.group, false);
   }
 
-  public update(feetY: number, params: PlayerLocomotionParams): void {
-    const camera = this.camera;
-    const yaw = camera.rotation.y;
+  public update(
+    feet: { x: number; y: number; z: number },
+    params: PlayerLocomotionParams,
+    construct: ConstructData | null,
+    wave: RaftWaveTransform,
+  ): void {
+    const yaw = params.facingYaw ?? Math.PI;
     const swimming = params.posture === 'swim';
-    const setback = swimming ? 0 : params.posture === 'crouch' ? CROUCH_BODY_BEHIND_EYES : BODY_BEHIND_EYES;
-    const dt = params.dtSec ?? 1 / 60;
-    // Lower the prone swim rig in the local view, and leave room for the low crouch eye.
-    this.setback = MathUtils.damp(this.setback, setback, 18, dt);
-    this.swimDrop = MathUtils.damp(this.swimDrop, swimming ? SWIM_BODY_DROP : 0, 18, dt);
-    this.group.position.set(
-      camera.position.x + Math.sin(yaw) * this.setback,
-      feetY - this.swimDrop,
-      camera.position.z + Math.cos(yaw) * this.setback,
-    );
-    this.group.rotation.y = yaw + Math.PI;
-    // Clip body fragments before they can cover the view at the near plane in crouch/swim.
-    camera.getWorldDirection(this.eyePlane.normal);
-    this.eyePlane.constant = -this.eyePlane.normal.dot(camera.position) - EYE_CLEARANCE;
+    this.group.position.set(feet.x, feet.y, feet.z);
+    this.platformTilt.identity();
+    if (construct && !swimming && isPositionOverRaft(
+      construct, feet.x, feet.z, GAME_CONFIG.PLAYER_RADIUS + 0.15,
+    )) {
+      this.group.position.y += getRaftDeckOffset(
+        feet.x, feet.z, construct.origin.x, construct.origin.z, construct.yaw,
+        feet.y - construct.origin.y, wave,
+      );
+      if (params.onRaft) {
+        this.platformEuler.set(wave.pitch, construct.yaw, wave.roll);
+        this.platformTilt.setFromEuler(this.platformEuler);
+        this.yawRotation.setFromEuler(this.platformEuler.set(0, -construct.yaw, 0));
+        this.platformTilt.multiply(this.yawRotation);
+      }
+    }
+    this.yawRotation.setFromEuler(this.platformEuler.set(0, yaw, 0));
+    this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
+
+    // The eyes are at the sculpted eye ring, measured from the animated neck pivot.
+    this.head.localToWorld(this.eye.set(0, 0.132, 0.098));
+    const dt = params.dtSec ?? 1 / 60;
+    this.swimBlend = MathUtils.damp(this.swimBlend, Number(swimming), 14, dt);
+    if (this.swimBlend > 0.001) {
+      // The physics capsule stays vertical; align the prone rig to its established swim waterline.
+      this.rootOffset.set(feet.x, feet.y + SWIM_EYE_HEIGHT, feet.z)
+        .sub(this.eye).multiplyScalar(this.swimBlend);
+      this.group.position.add(this.rootOffset);
+      this.eye.add(this.rootOffset);
+    }
+    this.camera.position.copy(this.eye);
+    // Leave only hands/held items in the local swim view, including while changing strokes.
+    this.group.visible = !swimming && this.swimBlend < 0.5;
+  }
+
+  public updateClipPlane(): void {
+    this.camera.getWorldDirection(this.eyePlane.normal);
+    this.eyePlane.constant = -this.eyePlane.normal.dot(this.camera.position) - EYE_CLEARANCE;
   }
 
   public dispose(): void {

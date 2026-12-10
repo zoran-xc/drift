@@ -376,6 +376,10 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
   }
 }
 
+export function getPlayerHeadPivot(mesh: THREE.Group): THREE.Group {
+  return (mesh.userData['playerRig'] as PlayerAnimRig).headPivot;
+}
+
 export function setPlayerHatVisible(mesh: THREE.Group, visible: boolean): void {
   const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
   if (rig) rig.hatMount.visible = visible;

@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG,
   getWaveHeight,
-  getRaftDeckOffset,
   resolveRaftMovement,
-  isPositionOverRaft,
   RAFT_DECK_TOP_Y,
   type ConstructData,
   type PlayerMovePayload,
   type PlayerPosture,
-  type RaftWaveTransform,
   type UserSettings,
   stepPlayerPhysics,
   WATER_SURFACE_Y,
@@ -24,13 +20,11 @@ export interface LocalPlayerHudState {
   x: number;
   y: number;
   z: number;
+  yaw: number;
 }
 
 const PITCH_LIMIT = 1.5;
 const MOUSE_BASE_SENS = 0.0022;
-const SWIM_EYE_HEIGHT = 1.22;
-const CROUCH_EYE_OFFSET = 0.44;
-const LAND_EYE_HEIGHT: number = GAME_CONFIG.PLAYER_EYE_HEIGHT;
 
 function clampPitch(pitch: number): number {
   return Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
@@ -78,8 +72,7 @@ export class FirstPersonController {
   private pitch = 0;
   private underwater = false;
   private seq = 0;
-  private currentEyeHeight = LAND_EYE_HEIGHT;
-  private currentCamRoll = 0;
+  private readonly look = new THREE.Euler(0, 0, 0, 'YXZ');
   private poseNeedsGroundCheck = true;
 
   private onPointerLockChangeCb: ((locked: boolean) => void) | null = null;
@@ -171,8 +164,6 @@ export class FirstPersonController {
     this.phys.onRaft = !this.phys.swimming && pose.y >= RAFT_DECK_TOP_Y - 0.08;
     this.phys.posture = this.phys.swimming ? 'swim' : this.phys.onRaft ? 'stand' : 'jump';
     this.pitch = clampPitch(pose.pitch);
-    this.currentEyeHeight = this.phys.swimming ? SWIM_EYE_HEIGHT : LAND_EYE_HEIGHT;
-    this.currentCamRoll = 0;
   }
 
   public getNetworkPose(): PlayerMovePayload {
@@ -195,20 +186,14 @@ export class FirstPersonController {
       posture: this.phys.posture,
       onRaft: this.phys.onRaft,
       underwater: this.underwater,
+      yaw: this.phys.yaw,
       x: this.phys.x,
       y: this.phys.y,
       z: this.phys.z,
     };
   }
 
-  public update(
-    dtSec: number,
-    elapsedSec: number,
-    construct: ConstructData | null,
-    waveTransform: RaftWaveTransform,
-    waveTime = elapsedSec,
-    waveScale = 1,
-  ): number {
+  public update(dtSec: number, construct: ConstructData | null): void {
     const dt = Math.min(0.05, Math.max(0.0001, dtSec));
     const kb = this.settings.keyBindings;
 
@@ -231,34 +216,16 @@ export class FirstPersonController {
       this.poseNeedsGroundCheck = false;
     }
     stepPlayerPhysics(this.phys, this.moveInput, dt, construct);
-    const deckOffset = construct && !this.phys.swimming && isPositionOverRaft(
-      construct, this.phys.x, this.phys.z, GAME_CONFIG.PLAYER_RADIUS + 0.15,
-    ) ? getRaftDeckOffset(
-      this.phys.x, this.phys.z, construct.origin.x, construct.origin.z, construct.yaw,
-      this.phys.y - construct.origin.y, waveTransform,
-    ) : 0;
+  }
 
-    const targetEyeHeight =
-      this.phys.posture === 'swim'
-        ? SWIM_EYE_HEIGHT
-        : this.phys.posture === 'crouch'
-          ? LAND_EYE_HEIGHT - CROUCH_EYE_OFFSET
-          : LAND_EYE_HEIGHT;
-    this.currentEyeHeight += (targetEyeHeight - this.currentEyeHeight) * (1 - Math.exp(-14 * dt));
+  public updateCamera(platformTilt: THREE.Quaternion, waveTime: number, waveScale: number): void {
+    this.look.set(this.pitch, this.phys.yaw, 0);
+    this.camera.quaternion.setFromEuler(this.look);
+    if (!this.settings.controls.lockHorizon) this.camera.quaternion.premultiply(platformTilt);
 
-    const targetRoll = this.phys.onRaft ? waveTransform.roll * 0.35 : 0;
-    this.currentCamRoll += (targetRoll - this.currentCamRoll) * (1 - Math.exp(-10 * dt));
-
-    const camY = this.phys.y + this.currentEyeHeight + deckOffset;
-    const surfaceY = getWaveHeight(this.phys.x, this.phys.z, waveTime, waveScale);
-    this.underwater = camY < surfaceY + (this.underwater ? 0.05 : -0.06);
-
-    this.camera.position.set(this.phys.x, camY, this.phys.z);
-    this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.y = this.phys.yaw;
-    this.camera.rotation.x = this.pitch;
-    this.camera.rotation.z = this.currentCamRoll;
-    return this.phys.y + deckOffset;
+    const eye = this.camera.position;
+    const surfaceY = getWaveHeight(eye.x, eye.z, waveTime, waveScale);
+    this.underwater = eye.y < surfaceY + (this.underwater ? 0.05 : -0.06);
   }
 
   private isSprintActive(): boolean {

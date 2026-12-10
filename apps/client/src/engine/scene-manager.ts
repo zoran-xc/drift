@@ -161,6 +161,7 @@ export class DriftSceneManager {
   private frozenSceneNeedsDraw = false;
   private restoreRoomViewAfterDebug = false;
   private readonly frozenCameraPosition = new THREE.Vector3();
+  private frozenBodyVisible = false;
   private readonly frozenCameraRotation = new THREE.Quaternion();
   private lastHudEmitMs = 0;
   private onHudUpdateCb: ((hud: LocalPlayerHudState) => void) | null = null;
@@ -360,6 +361,7 @@ export class DriftSceneManager {
     if (this.worldClock.pausedAtMs === null && clock?.pausedAtMs != null) {
       this.frozenCameraPosition.copy(this.camera.position);
       this.frozenCameraRotation.copy(this.camera.quaternion);
+      this.frozenBodyVisible = this.firstPersonBody.group.visible;
     }
     this.worldClock = clock ?? RUNNING_ROOM_CLOCK;
     this.frozenSceneNeedsDraw = true;
@@ -785,7 +787,7 @@ export class DriftSceneManager {
     if (worldFrozen) {
       // Local developer weather can keep animating without advancing the player.
       const closeup = Boolean(sky.preview && this.splashCloseup);
-      this.firstPersonBody.group.visible = !closeup;
+      this.firstPersonBody.group.visible = this.frozenBodyVisible && !closeup;
       this.firstPersonHand.group.visible = !closeup;
       if (closeup) this.aimAtWaterline();
       else {
@@ -797,24 +799,7 @@ export class DriftSceneManager {
     }
 
     const construct = this.raftRenderer.getCurrentConstruct();
-    const feetY = this.controller.update(
-      dtSec,
-      this.elapsedSec,
-      construct,
-      waveTransform,
-      sky.waveTime,
-      sky.sea.waveScale,
-    );
-    this.syncFocusedDrop(
-      this.dropsRenderer.update(
-        this.elapsedSec,
-        this.camera,
-        true,
-        sky.waveTime,
-        sky.sea.waveScale,
-      ),
-    );
-
+    this.controller.update(dtSec, construct);
     const hud = this.controller.getHudState();
     let localMoving = false;
     let localSprinting = false;
@@ -836,38 +821,38 @@ export class DriftSceneManager {
     this.prevLocalY = hud.y;
     this.prevLocalZ = hud.z;
 
-    this.firstPersonHand.update(
+    this.firstPersonBody.update(hud, {
       dtSec,
-      this.elapsedSec,
-      localMoving,
-      localSprinting,
-      hud.underwater,
+      timeSec: this.elapsedSec,
+      phaseOffset: 0,
+      moving: localMoving,
+      sprinting: localSprinting,
+      posture: hud.posture,
+      stepDistance,
+      moveDeltaX,
+      moveDeltaZ,
+      facingYaw: hud.yaw + Math.PI,
+      verticalVelocity,
+      onRaft: hud.onRaft,
+    }, construct, waveTransform);
+    this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
+    this.firstPersonBody.updateClipPlane();
+    const underwater = this.controller.getHudState().underwater;
+    this.syncFocusedDrop(
+      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale),
     );
+    this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);
     this.firstPersonHand.group.visible = !waterlineView;
-    this.firstPersonBody.group.visible = !waterlineView;
-    if (!waterlineView) {
-      this.firstPersonBody.update(feetY, {
-        dtSec,
-        timeSec: this.elapsedSec,
-        phaseOffset: 0,
-        moving: localMoving,
-        sprinting: localSprinting,
-        posture: hud.posture,
-        stepDistance,
-        moveDeltaX,
-        moveDeltaZ,
-        facingYaw: this.camera.rotation.y + Math.PI,
-        verticalVelocity,
-        onRaft: hud.onRaft,
-      });
+    if (waterlineView) {
+      this.firstPersonBody.group.visible = false;
+      this.aimAtWaterline();
     }
-    if (waterlineView) this.aimAtWaterline();
-    this.setUnderwaterFog(!waterlineView && hud.underwater);
+    this.setUnderwaterFog(!waterlineView && underwater);
     if (this.onHudUpdateCb && nowMs - this.lastHudEmitMs >= 100) {
       this.lastHudEmitMs = nowMs;
-      this.onHudUpdateCb(hud);
+      this.onHudUpdateCb({ ...hud, underwater });
     }
 
     this.remotePlayers.update(dtSec, this.elapsedSec, construct, waveTransform);
