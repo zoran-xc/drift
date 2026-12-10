@@ -12,4 +12,10 @@
 
 材料的固体密度、水花调色和湿面参数统一列在 `water-materials.ts`；空桶、木箱等有空腔的物体通过各自的质量和外形体积覆盖实心材料假设。首批实心金属块和石块仅从测试物品入口提供，不加入默认掉落。
 
+## 玩家进出水面
+
+脚底接触水时开始算浸没，保留入水速度；浸没越多，浮力和与速度相反的水阻越明显，不在某一帧把速度直接乘一个固定系数。空格和蹲键分别提供朝上、朝下的划水输入。接近约 54% 的碰撞体浸没时，上浮逐渐减速；到水面后松开空格会自动踩水，蹲键立刻打断。自动踩水是角色的主动划水，不是“人靠浮力就能露出半身”。只有朝可达的甲板边缘移动、有上方净空且有落脚点时，按住空格才会登筏；落筏后须松开再按才会跳。镜头折射与海浪渲染不改变上述条件。
+
+依据：[阿基米德原理（OpenStax）](https://openstax.org/books/university-physics-volume-1/pages/14-4-archimedes-principle-and-buoyancy)、[Unreal CharacterMovement 的浸没和游泳接口](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/GameFramework/UCharacterMovementComponent)、[Valve Source SDK 的游泳与出水判定](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/shared/gamemovement.cpp)。参考的是分层和判定，不复用这些引擎的参数。
+
 适用边界：没有封闭船舱积水、破损进水、可移动压舱物或多体流体模拟。

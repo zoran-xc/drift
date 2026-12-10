@@ -161,6 +161,8 @@ export class FirstPersonController {
     this.phys.vy = 0;
     this.phys.vz = 0;
     this.phys.leapingOutOfWater = false;
+    this.phys.surfaceTreading = false;
+    this.phys.climbNeedsRelease = false;
     this.phys.swimming = pose.y <= WATER_SURFACE_Y;
     this.phys.onRaft = !this.phys.swimming && pose.y >= RAFT_DECK_TOP_Y - 0.08;
     this.phys.posture = this.phys.swimming ? 'swim' : this.phys.onRaft ? 'stand' : 'jump';

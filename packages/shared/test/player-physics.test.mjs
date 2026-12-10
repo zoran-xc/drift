@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   GAME_CONFIG,
   RAFT_DECK_TOP_Y,
+  PLAYER_SWIM_SURFACE_Y,
   WATER_SURFACE_Y,
   createStarterShipConstruct,
   getRaftSpawnPoint,
@@ -47,21 +48,45 @@ test('ground accelerates and brakes while a jump retains momentum and can change
   assert.ok(state.vz < 0);
 });
 
-test('water slows entry and the passive descent, while swim and dive inputs still work', () => {
+test('water entry retains momentum and then adds opposing drag as the collider immerses', () => {
   const state = player({ y: WATER_SURFACE_Y + 0.05, vy: -5, onRaft: false });
   stepPlayerPhysics(state, neutral, dt, null);
   assert.equal(state.posture, 'swim');
-  assert.ok(state.vy > -2);
+  assert.equal(state.vy, -5 - GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * dt);
+  assert.ok(state.y < WATER_SURFACE_Y && state.y > -0.12);
   for (let i = 0; i < 30; i++) stepPlayerPhysics(state, neutral, dt, null);
-  const halfSecondVelocity = state.vy;
-  for (let i = 0; i < 30; i++) stepPlayerPhysics(state, neutral, dt, null);
-  assert.ok(state.y < WATER_SURFACE_Y - 0.5 && state.y > WATER_SURFACE_Y - 1);
-  assert.ok(state.vy > halfSecondVelocity + 0.15 && state.vy < -0.35);
-  for (let i = 0; i < 40; i++) stepPlayerPhysics(state, { ...neutral, jumpHeld: true }, dt, null);
-  assert.equal(state.y, WATER_SURFACE_Y);
-  assert.equal(state.posture, 'swim');
+  assert.ok(state.vy > -1.4 && state.vy < -0.8);
+  assert.ok(state.y < PLAYER_SWIM_SURFACE_Y && !state.surfaceTreading,
+    'a moving fall is not caught by the surface tread assist');
+});
+
+test('held Space coasts to the surface without overshoot, release treads, Ctrl immediately dives', () => {
+  const ascend = { ...neutral, jumpHeld: true };
+  const state = player({ y: -4, onRaft: false, swimming: true, posture: 'swim' });
+  let fastest = 0;
+  for (let i = 0; i < 360; i++) {
+    stepPlayerPhysics(state, ascend, dt, null);
+    assert.equal(state.posture, 'swim');
+    assert.equal(state.leapingOutOfWater, false);
+    assert.ok(state.y <= PLAYER_SWIM_SURFACE_Y + 1e-7);
+    fastest = Math.max(fastest, state.vy);
+  }
+  assert.ok(fastest > 2.5 && fastest < 3.5);
+  assert.ok(Math.abs(state.y - PLAYER_SWIM_SURFACE_Y) < 0.001 && Math.abs(state.vy) < 0.001);
+  assert.equal(state.surfaceTreading, true);
+
+  for (let i = 0; i < 180; i++) stepPlayerPhysics(state, { ...neutral, forward: 1 }, dt, null);
+  assert.ok(Math.abs(state.y - PLAYER_SWIM_SURFACE_Y) < 0.001);
+  assert.ok(state.z < -5, 'surface swimming retains full horizontal control');
+  stepPlayerPhysics(state, { ...ascend, crouchActive: true }, dt, null);
+  assert.equal(state.surfaceTreading, false);
+  assert.ok(state.vy < -0.4, 'Ctrl wins even if Space is still held');
   for (let i = 0; i < 40; i++) stepPlayerPhysics(state, { ...neutral, crouchActive: true }, dt, null);
-  assert.ok(state.y < WATER_SURFACE_Y - 1);
+  assert.ok(state.y < PLAYER_SWIM_SURFACE_Y - 1.4);
+  for (let i = 0; i < 2400; i++) stepPlayerPhysics(state, { ...neutral, crouchActive: true }, dt, null);
+  assert.equal(state.y, -24);
+  assert.equal(state.vy, 0);
+  assert.equal(state.posture, 'swim');
 });
 
 test('immersed volume reverses passive motion below equilibrium without breaking the surface', () => {
@@ -84,20 +109,21 @@ test('immersed volume reverses passive motion below equilibrium without breaking
   assert.ok(Math.abs(shallow.y - equilibriumY) < 0.01);
   assert.ok(Math.abs(deep.y - equilibriumY) < 0.01);
 
-  const strongUpwardMotion = player({ ...wet, y: WATER_SURFACE_Y - 0.03, vy: GAME_CONFIG.JUMP_VELOCITY });
-  stepPlayerPhysics(strongUpwardMotion, neutral, dt, null);
-  assert.equal(strongUpwardMotion.y, WATER_SURFACE_Y);
-  assert.equal(strongUpwardMotion.vy, 0);
-  assert.equal(strongUpwardMotion.leapingOutOfWater, false);
-  assert.equal(strongUpwardMotion.posture, 'swim');
+  const strongUpwardMotion = player({ ...wet, y: PLAYER_SWIM_SURFACE_Y, vy: GAME_CONFIG.JUMP_VELOCITY * 3 });
+  for (let i = 0; i < 6; i++) {
+    stepPlayerPhysics(strongUpwardMotion, { ...neutral, jumpHeld: true }, dt, null);
+    assert.ok(strongUpwardMotion.y < -GAME_CONFIG.PLAYER_HEIGHT * 0.38);
+    assert.equal(strongUpwardMotion.leapingOutOfWater, false);
+    assert.equal(strongUpwardMotion.posture, 'swim');
+  }
 });
 
 test('raft blocks sides and underside, supports landing, and allows swimming below the volume', () => {
   const edge = -GAME_CONFIG.BLOCK_SIZE / 2 - GAME_CONFIG.PLAYER_RADIUS;
-  const swim = player({ x: -2, y: WATER_SURFACE_Y, z: 0, onRaft: false, swimming: true });
+  const swim = player({ x: -2, y: PLAYER_SWIM_SURFACE_Y, z: 0, onRaft: false, swimming: true });
   for (let i = 0; i < 60; i++) stepPlayerPhysics(swim, { ...neutral, strafe: 1 }, dt, raft);
   assert.ok(Math.abs(swim.x - edge) < 1e-8);
-  assert.ok(swim.y < WATER_SURFACE_Y);
+  assert.ok(swim.y < 0);
 
   const fromAbove = { x: 0, y: 1, z: 0 };
   assert.equal(resolveRaftMovement(raft, fromAbove, { ...fromAbove, y: -1 }).y, RAFT_DECK_TOP_Y);
@@ -106,10 +132,43 @@ test('raft blocks sides and underside, supports landing, and allows swimming bel
   assert.ok(beneath.y < -GAME_CONFIG.PLAYER_HEIGHT);
   assert.equal(resolveRaftMovement(raft, { ...fromBelow, x: -2 }, fromBelow).x, 0);
 
-  const climber = player({ x: edge, y: WATER_SURFACE_Y, z: 0, onRaft: false, swimming: true });
-  for (let i = 0; i < 50; i++) stepPlayerPhysics(climber, { ...neutral, jumpHeld: i === 0, strafe: 1 }, dt, raft);
+});
+
+test('climb only occurs once at a valid edge; moving along/away or beneath the raft does not launch', () => {
+  const edge = -GAME_CONFIG.BLOCK_SIZE / 2 - GAME_CONFIG.PLAYER_RADIUS;
+  const nearEdge = { x: edge, y: PLAYER_SWIM_SURFACE_Y, z: 0, onRaft: false, swimming: true };
+  const climber = player(nearEdge);
+  let leaps = 0;
+  let inLeap = false;
+  for (let i = 0; i < 70; i++) {
+    stepPlayerPhysics(climber, { ...neutral, jumpHeld: true, strafe: i < 37 ? 1 : 0 }, dt, raft);
+    if (climber.leapingOutOfWater && !inLeap) leaps++;
+    inLeap = climber.leapingOutOfWater;
+  }
+  assert.equal(leaps, 1);
   assert.equal(climber.y, RAFT_DECK_TOP_Y);
   assert.equal(climber.onRaft, true);
+  stepPlayerPhysics(climber, neutral, dt, raft);
+  stepPlayerPhysics(climber, { ...neutral, jumpHeld: true }, dt, raft);
+  assert.equal(climber.posture, 'jump', 'normal jumps resume after the Space key is released');
+
+  const wall = { ...raft, blocks: {
+    ...raft.blocks, '0,1,0': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+    '0,0,0': { typeId: 'pillar', rotation: 0, hp: 100 },
+  } };
+  for (const [start, input, construct] of [
+    [nearEdge, neutral, raft],
+    [nearEdge, { ...neutral, strafe: -1 }, raft],
+    [{ ...nearEdge, x: -0.55, y: -2.25 }, neutral, raft],
+    [{ ...nearEdge, x: -0.46 }, { ...neutral, strafe: 1 }, wall],
+  ]) {
+    const blocked = player(start);
+    for (let i = 0; i < 240; i++) {
+      stepPlayerPhysics(blocked, { ...input, jumpHeld: true }, dt, construct);
+      assert.equal(blocked.leapingOutOfWater, false);
+      assert.equal(blocked.posture, 'swim');
+    }
+  }
 });
 
 test('solid block volumes respect the raft transform and match their narrow geometry', () => {
