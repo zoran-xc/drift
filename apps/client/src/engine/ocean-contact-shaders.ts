@@ -79,11 +79,12 @@ export const CONTACT_FRAGMENT = /* glsl */ `
 export const DROPLET_VERTEX = /* glsl */ `
   attribute vec3 aDrop;
   attribute vec3 aVelocity;
-  uniform float uPixelScale;
+  uniform float uPixelScale, uCssScale;
   varying vec3 vDrop;
   varying vec2 vAxis;
   varying float vStretch;
   varying float vBeadDetail;
+  varying float vClose;
   void main() {
     vec4 eye = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * eye;
@@ -94,7 +95,12 @@ export const DROPLET_VERTEX = /* glsl */ `
     float depth = projectionMatrix[2].w != 0.0 ? max(0.38,-eye.z) : 1.0;
     float pixels = aDrop.x * uPixelScale / depth;
     vBeadDetail = smoothstep(2.3, 7.0, pixels);
-    gl_PointSize = clamp(pixels, 1.0, 22.0);
+    float cssPixels = aDrop.x * uCssScale / depth;
+    vec2 offset = (modelMatrix * vec4(position, 1.0)).xz - cameraPosition.xz;
+    vClose = (1.0 - smoothstep(3.75*3.75, 5.75*5.75, dot(offset, offset)))
+      * smoothstep(6.0, 13.0, cssPixels);
+    // Trim the unused outer square of the tighter close silhouette.
+    gl_PointSize = clamp(pixels, 1.0, 22.0) * (1.0 - 0.12*vClose);
     vDrop = aDrop;
   }
 `;
@@ -104,16 +110,44 @@ export const DROPLET_FRAGMENT = /* glsl */ `
   varying vec2 vAxis;
   varying float vStretch;
   varying float vBeadDetail;
+  varying float vClose;
   void main() {
-    vec2 p = gl_PointCoord*2.0-1.0;
+    vec2 p = (gl_PointCoord*2.0-1.0) * (1.0 - 0.12*vClose);
     p = vec2(dot(p,vec2(vAxis.y,-vAxis.x)), dot(p,vAxis));
+    vec4 hero;
+    if (vClose > 0.01) {
+      // Leading liquid lens and drawn-out neck. Paint one offset satellite inside
+      // selected large sprites rather than adding another particle or draw pass.
+      float side = vDrop.z < 0.50 ? -1.0 : 1.0;
+      float primary = smoothstep(0.20, 0.86, vDrop.z);
+      vec2 q = (p - vec2(-0.10*side, 0.15)) * vec2(1.57, 1.17);
+      q.x *= 1.0 + max(-q.y, 0.0) * (0.49 + vStretch + primary * 0.35);
+      float body = length(q);
+      float aa = clamp(fwidth(body) * 0.49, 0.029, 0.15);
+      float lens = 1.0 - smoothstep(0.79-aa, 0.79+aa, body);
+      vec2 b = p - vec2(0.62*side, -0.42 - 0.10*primary);
+      b.y *= 0.86;
+      float satellite = (1.0-smoothstep(0.0085,0.038,dot(b,b)))
+        * smoothstep(0.57,0.69,vDrop.z) * smoothstep(0.55,0.95,vClose);
+      if (vClose >= 0.995 && max(lens,satellite)*vDrop.y < 0.018) discard;
+      vec2 gleam = (q-vec2(-0.29,0.34))*vec2(1.0,1.46);
+      float spec = 1.0-smoothstep(0.0064,0.0841,dot(gleam,gleam));
+      float rim = smoothstep(0.50,0.79,body) * smoothstep(-0.35,0.47,q.y+q.x*0.69);
+      vec2 bounce = (q-vec2(0.20,-0.32))*vec2(1.47,0.91);
+      float caustic = 1.0-smoothstep(0.0009,0.0784,dot(bounce,bounce));
+      float shine = max(spec * 0.92 + rim * 0.56 + caustic * 0.33, satellite * 0.84);
+      vec3 glass = mix(vec3(0.07,0.24,0.33),vec3(0.085,0.35,0.45),uDaylight);
+      vec3 sun = mix(vec3(0.38,0.61,0.72),vec3(0.94,1.0,0.97),uDaylight);
+      hero = vec4(mix(glass,sun,clamp(shine,0.0,1.0)),
+        max(lens * (0.75 + shine*0.25), satellite * 0.80) * vDrop.y);
+    }
     // Narrow pointed tail aligned to velocity, with a solid leading bead.
     p.y = (p.y+0.10*vStretch) * (1.22-0.23*vStretch);
     p.x *= 1.20 + max(0.0,-p.y) * (0.25 + vStretch);
     float r = length(p);
     float aa = clamp(fwidth(r)*mix(0.73,0.35,vBeadDetail), 0.018, 0.30);
     float alpha = (1.0-smoothstep(0.84-aa,0.84+aa,r)) * vDrop.y;
-    if (alpha < 0.018) discard;
+    if (alpha < 0.018 && vClose <= 0.01) discard;
     float glint = 0.0, edge = 0.0;
     if (vBeadDetail > 0.01) {
       glint = (1.0-smoothstep(0.13,0.39,length(p-vec2(-0.23,0.29))))*0.84*vBeadDetail;
@@ -121,7 +155,9 @@ export const DROPLET_FRAGMENT = /* glsl */ `
     }
     vec3 water = mix(vec3(0.12,0.33,0.43),vec3(0.21,0.64,0.75),uDaylight);
     vec3 top = mix(vec3(0.40,0.61,0.72),vec3(1.0,1.0,0.96),uDaylight);
-    gl_FragColor = vec4(mix(water,top,clamp(glint+edge+vDrop.z*0.17,0.0,1.0)),alpha);
+    vec4 base = vec4(mix(water,top,clamp(glint+edge+vDrop.z*0.17,0.0,1.0)),alpha);
+    gl_FragColor = vClose > 0.01 ? mix(base,hero,vClose) : base;
+    if (gl_FragColor.a < 0.018) discard;
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

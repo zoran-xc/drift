@@ -70,7 +70,7 @@ export class OceanContactEffects {
   private readonly particleGeometry = new THREE.BufferGeometry();
   private readonly contactGeometry = new THREE.PlaneGeometry(2, 2);
   private readonly particleMaterial = new THREE.ShaderMaterial({
-    uniforms: { uDaylight: { value: 1 }, uPixelScale: { value: 865 } },
+    uniforms: { uDaylight: { value: 1 }, uPixelScale: { value: 865 }, uCssScale: { value: 865 } },
     vertexShader: DROPLET_VERTEX, fragmentShader: DROPLET_FRAGMENT,
     transparent: true, depthWrite: false,
   });
@@ -129,6 +129,7 @@ export class OceanContactEffects {
     this.particlesMesh.renderOrder = 12;
     this.particlesMesh.onBeforeRender = (renderer) => {
       const viewportPixels = renderer.getCurrentViewport(this.viewport).w;
+      this.particleMaterial.uniforms['uCssScale']!.value = this.effectView.pixelsPerMeterAtUnitDepth;
       this.particleMaterial.uniforms['uPixelScale']!.value =
         this.effectView.pixelsPerMeterAtUnitDepth * (viewportPixels / this.viewCssHeight);
     };
