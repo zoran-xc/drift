@@ -72,6 +72,7 @@ export class OceanAtmosphere {
   public readonly cloudBands = new THREE.Vector3(1, 1, 1);
   public readonly cloudAltitudes = new THREE.Vector4(1, 1, 1, 1);
   public readonly cloudStructure = new THREE.Vector2();
+  public readonly cloudFront = new THREE.Vector4();
   public cloudLight = 1;
   public stormCeiling = 0;
   public hurricane = 0;
@@ -115,7 +116,7 @@ export class OceanAtmosphere {
   }
 
   public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null,
-    eyeX = 0, eyeZ = 0): void {
+    eyeX = 0, eyeZ = 0, dayOffsetSec = 0): void {
     const p = this.preview;
     if (p?.playing) {
       this.previewTime += dt;
@@ -126,7 +127,7 @@ export class OceanAtmosphere {
     const time = world ? getOceanTimeSec(saved ? savedTimeMs : worldTimeMs) : elapsed;
     const autoTime = p ? this.previewTime + 25 : time;
     const environmentSeed = world && !p ? this.seed : 0;
-    const env = getOceanEnvironment(autoTime, world ? this.seed : 0);
+    const env = getOceanEnvironment(autoTime, world ? this.seed : 0, dayOffsetSec);
     const seaBlend = typeof p?.sea === 'number' ? THREE.MathUtils.clamp(p.sea, 0, SEA_STATES.length - 1) : null;
     const skyBlend = typeof p?.sky === 'number' ? THREE.MathUtils.clamp(p.sky, 0, SKY_STATES.length - 1) : null;
     const sea = seaBlend !== null ? mixSea(SEA_STATES[Math.floor(seaBlend)]!, SEA_STATES[Math.ceil(seaBlend)]!, seaBlend % 1)
@@ -138,7 +139,13 @@ export class OceanAtmosphere {
     const ease = this.initialized && p?.playing !== false ? 1 - Math.exp(-2.5 * dt) : 1;
     this.initialized = true;
     this.sea = mixSea(this.sea, sea, ease);
-    const autoRain = smoothStep(.14, .84, (sky.storm * .86 + sky.cloudCover * .14) * .88);
+    const naturalWeather = (world && !p) || (p?.sky === 'auto' && p.precipitation == null);
+    const autoRain = naturalWeather ? env.weather.precipitation
+      : smoothStep(.14, .84, (sky.storm * .86 + sky.cloudCover * .14) * .88);
+    const approach = naturalWeather ? env.weather.approach : 0;
+    const strength = smoothStep(0, .19, approach) * (1 - smoothStep(.70, 1, approach));
+    this.cloudFront.set(Math.cos(env.weather.heading), Math.sin(env.weather.heading),
+      THREE.MathUtils.lerp(3.8, -.8, approach), strength);
     const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
       ? autoRain : THREE.MathUtils.clamp(p.precipitation, 0, 1);
     const cloud = marineCloudTarget(sky, rain, p?.cloudForm ?? 'auto');
@@ -225,11 +232,9 @@ export class OceanAtmosphere {
     // The visible column stays dry until enough cloud has formed overhead.
     const ready = smoothStep(.48, .82, this.sky.cloudCover);
     this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain * ready, ease);
-    // Rain haze rides above the independent sea-mist cycle. The manual
-    // visibility control can still suppress it to inspect distant swells.
-    const fogPhase = autoTime / 333 + Math.abs((world ? this.seed : 0) % 563) / 563;
-    const mist = 0.5 - 0.5 * Math.cos(fogPhase * 2 * Math.PI);
-    const backgroundMist = world || p ? smoothStep(.64, .96, mist) * .82 : 0;
+    // Thin dawn mist, instead of a repeating heavy fog pulse every few minutes.
+    const dawn = smoothStep(3.5, 5.5, this.hour) * (1 - smoothStep(6.1, 8.5, this.hour));
+    const backgroundMist = world || p ? dawn * (.13 + .20 * env.weather.clouds) : 0;
     const rainMist = smoothStep(.37, .94, this.precipitation) * .94;
     const autoFog = Math.max(backgroundMist, rainMist);
     const fog = p?.fog == null || !Number.isFinite(p.fog) ? autoFog : THREE.MathUtils.clamp(p.fog, 0, 1);

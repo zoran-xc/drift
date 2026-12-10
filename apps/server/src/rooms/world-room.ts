@@ -21,10 +21,11 @@ import {
   ROOM_RESUME_TICKET,
   type RoomResumeSeat,
   canPauseRoom,
-  getOceanEnvironment,
+  getOceanDay,
   getOceanTimeSec,
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
+  getSnapshotDayOffsetSec,
   setRoomClockPaused,
   createInitialPlayerSave,
   getRaftSpawnPoint,
@@ -163,7 +164,8 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
     this.hostedWorldKey = hostedWorldKey;
     hostedWorlds.set(hostedWorldKey, this.roomId);
-    this.worldClock = { pausedAtMs: null, pausedTotalMs: Date.now() - getSnapshotWorldTimeMs(this.snapshot) };
+    this.worldClock = { pausedAtMs: null, pausedTotalMs: Date.now() - getSnapshotWorldTimeMs(this.snapshot),
+      dayOffsetSec: getSnapshotDayOffsetSec(this.snapshot) };
 
     const roomCode = allocateRoomCode();
     const state = new WorldRoomState();
@@ -785,7 +787,8 @@ export class WorldRoom extends Room<WorldRoomState> {
       flotsam.push({ x, z, vx, vz, kind, active, generation, respawnAt, ...(emerging ? { emerging, surfaceOffset } : {}) }));
     this.snapshot.flotsam = flotsam;
     this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
-    const clockPhase = getOceanEnvironment(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed).day;
+    this.snapshot.dayOffsetSec = this.worldClock.dayOffsetSec ?? 0;
+    const clockPhase = getOceanDay(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed, this.snapshot.dayOffsetSec);
     this.snapshot.dayTime = (clockPhase + 0.75) % 1;
     const payload: SnapshotSyncPayload = {
       reason, roomGeneration: this.roomId, revision: ++this.snapshotRevision, requestId, snapshot: this.snapshot,

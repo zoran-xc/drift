@@ -132,7 +132,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
         vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette, cloudAnchor);
         sky = mix(sky, towers.rgb, towers.a * uCloudBands.x * (1. - uCloudStructure.x));
       }
-      if (uCloudCover > .34 && uCloudBands.x > .005) {
+      if ((uCloudCover > .34 || uCloudFront.w > .01) && uCloudBands.x > .005) {
         vec4 deck = marineDeck(dir, cloudMip, palette, cloudAnchor);
         sky = mix(sky, deck.rgb, deck.a * uCloudBands.x * (1. - .8 * uCloudStructure.y));
       }
@@ -171,6 +171,7 @@ export interface SkyAtmosphere {
   cloudBands?: THREE.Vector3;
   cloudAltitudes?: THREE.Vector4;
   cloudStructure?: THREE.Vector2;
+  cloudFront?: THREE.Vector4;
   cloudLight?: number;
   stormCeiling?: number;
 }
@@ -201,6 +202,7 @@ export class SkyDome {
     uCloudBands: { value: new THREE.Vector3(1, 1, 1) },
     uCloudAltitudes: { value: new THREE.Vector4(1, 1, 1, 1) },
     uCloudStructure: { value: new THREE.Vector2() },
+    uCloudFront: { value: new THREE.Vector4() },
     uCloudLight: { value: 1 },
     uCloudIndirect: { value: 0 },
     uStormCeiling: { value: 0 },
@@ -259,6 +261,8 @@ export class SkyDome {
     if (state.cloudBands) this.uniforms.uCloudBands.value.copy(state.cloudBands);
     if (state.cloudAltitudes) this.uniforms.uCloudAltitudes.value.copy(state.cloudAltitudes);
     if (state.cloudStructure) this.uniforms.uCloudStructure.value.copy(state.cloudStructure);
+    if (state.cloudFront) this.uniforms.uCloudFront.value.copy(state.cloudFront);
+    else this.uniforms.uCloudFront.value.set(0, 0, 0, 0);
     this.uniforms.uCloudLight.value = state.cloudLight ?? 1;
     this.uniforms.uStormCeiling.value = state.stormCeiling ?? 0;
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);

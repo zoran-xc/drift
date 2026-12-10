@@ -55,6 +55,7 @@ interface CloudFieldUniforms {
   uCloudBands: THREE.IUniform<THREE.Vector3>;
   uCloudAltitudes: THREE.IUniform<THREE.Vector4>;
   uCloudStructure: THREE.IUniform<THREE.Vector2>;
+  uCloudFront: THREE.IUniform<THREE.Vector4>;
   uCloudLight: THREE.IUniform<number>;
   uCloudIndirect: THREE.IUniform<number>;
   uCloudNoise: THREE.IUniform<THREE.Data3DTexture>;

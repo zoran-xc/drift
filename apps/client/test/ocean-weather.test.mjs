@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PerspectiveCamera } from 'three';
+import { DAY_LENGTH_SEC, getOceanWeather } from '@drift/shared';
 import { createServer } from 'vite';
 
 test('rain and sea fog can be previewed independently and vary independently in the world', async (t) => {
@@ -29,12 +30,25 @@ test('rain and sea fog can be previewed independently and vary independently in 
   }
   air.preview = null;
   air.seed = 881;
-  const states = new Set();
-  for (let sec = 0; sec < 1800; sec += 2) {
-    air.update(2, 0, true, Date.UTC(2026, 0, 1) + sec * 1000);
-    states.add(`${air.precipitation > .1}/${air.seaFog > .15}`);
+  const time = (sec) => Date.UTC(2026, 0, 1) + sec * 1000;
+  let incoming = 0;
+  for (let sec = 0; sec < 8 * DAY_LENGTH_SEC; sec += 5) {
+    const { approach } = getOceanWeather(sec, air.seed);
+    if (approach >= .49 && approach <= .56) { incoming = sec; break; }
   }
-  assert.equal(states.size, 4);
+  assert.ok(incoming > 0);
+  air.resetTransition();
+  air.update(0, 0, true, time(incoming));
+  assert.equal(air.precipitation, 0);
+  assert.ok(air.cloudFront.w > .5, 'the cloud bank renders before rain begins');
+  const heading = [...air.cloudFront.toArray().slice(0, 2)];
+  const edge = air.cloudFront.z;
+  air.update(1, 0, true, time(incoming + 45));
+  assert.deepEqual(air.cloudFront.toArray().slice(0, 2), heading);
+  assert.ok(air.cloudFront.z < edge && air.precipitation === 0, 'the bank approaches the overhead sky');
+  air.update(2, 0, true, time(incoming + 215));
+  assert.equal(air.cloudFront.w, 0);
+  assert.ok(air.precipitation > .1);
 
   const heldStorm = new OceanAtmosphere();
   heldStorm.preview = { sea: 'rough', sky: 'overcast', hour: 15, playing: true };

@@ -102,6 +102,8 @@ export interface WorldSnapshot {
   dayTime: number;
   /** Last saved authoritative environmental time, without offline elapsed time. */
   worldTimeMs?: number;
+  /** Keeps saved daylight phase independent of the world/simulation clock. */
+  dayOffsetSec?: number;
   constructs: ConstructData[];
   players: Record<string, PlayerSaveData>;
   /** Optional for older schema-v1 worlds. Coordinates and velocity are authoritative. */

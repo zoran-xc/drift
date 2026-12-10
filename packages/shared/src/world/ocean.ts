@@ -1,5 +1,7 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import type { WorldSnapshot } from '../types/world.js';
+import { DAY_LENGTH_SEC, getOceanDay, getOceanWeather } from './ocean-weather.js';
+export { DAY_LENGTH_SEC, getOceanDay, getOceanWeather, smoothStep } from './ocean-weather.js';
 export { getOceanCloudTravel, getWindWaveHeading, sampleOceanWind, type OceanWindField, type OceanWindVector } from './ocean-wind.js';
 
 export interface RaftWaveTransform {
@@ -35,8 +37,6 @@ export interface SkyState {
   storm: number;
 }
 
-const SEA_CYCLE = [1, 0, 1, 2, 3, 2] as const;
-export const DAY_LENGTH_SEC = 16 * 60;
 const OCEAN_EPOCH_MS = Date.UTC(2026, 0, 1);
 
 export function getOceanTimeSec(worldTimeMs: number): number {
@@ -55,13 +55,7 @@ export function getSnapshotWorldTimeMs(snapshot: Pick<WorldSnapshot, 'dayTime' |
   const cycle = Math.floor((getOceanTimeSec(saved) - target) / DAY_LENGTH_SEC);
   return OCEAN_EPOCH_MS + (cycle * DAY_LENGTH_SEC + target) * 1000;
 }
-const WEATHER_BEAT_SEC = 75;
 export const WAVE_PERIOD_SEC = 200 * Math.PI;
-
-export function smoothStep(lo: number, hi: number, v: number): number {
-  const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
-  return t * t * (3 - 2 * t);
-}
 
 export function mixSea(a: SeaState, b: SeaState, t: number): SeaState {
   return {
@@ -80,20 +74,27 @@ export function mixSky(a: SkyState, b: SkyState, t: number): SkyState {
   };
 }
 
-/** Deterministic environmental clock; no network traffic, save rewrite or per-user RNG. */
-export function getOceanEnvironment(timeSec: number, worldSeed = 0): {
-  sea: SeaState; sky: SkyState; day: number;
-} {
-  const seedPhase = Math.abs(worldSeed % 997);
-  const beat = ((timeSec + seedPhase) / WEATHER_BEAT_SEC) % SEA_CYCLE.length;
-  const index = Math.floor(beat);
-  const a = SEA_CYCLE[index] ?? 1;
-  const b = SEA_CYCLE[(index + 1) % SEA_CYCLE.length] ?? 1;
-  const blend = smoothStep(0.56, 1, beat - index);
+/** Upgrade daylight without changing the save clock used by drops, waves and cooldowns. */
+export function getSnapshotDayOffsetSec(snapshot: Pick<WorldSnapshot, 'dayTime' | 'worldSeed' | 'worldTimeMs' | 'dayOffsetSec'>): number {
+  if (typeof snapshot.dayOffsetSec === 'number' && Number.isFinite(snapshot.dayOffsetSec)) return snapshot.dayOffsetSec;
+  if (typeof snapshot.worldTimeMs !== 'number' || !Number.isFinite(snapshot.worldTimeMs)) return 0;
+  const savedPhase = ((snapshot.dayTime + .25) % 1 + 1) % 1;
+  return (savedPhase - getOceanDay(getOceanTimeSec(snapshot.worldTimeMs), snapshot.worldSeed)) * DAY_LENGTH_SEC;
+}
+
+/** Deterministic environmental clock; room, replay and save sample the same forecast. */
+export function getOceanEnvironment(timeSec: number, worldSeed = 0, dayOffsetSec = 0) {
+  const weather = getOceanWeather(timeSec, worldSeed);
+  const drySky = mixSky(SKY_STATES[0], SKY_STATES[1], .75);
+  const wetSky = { cloudCover: .93 + weather.thunder * .06, cloudLayers: .92 + weather.thunder * .08,
+    storm: .33 + weather.thunder * .61 };
+  const baseSea = mixSea(SEA_STATES[0], SEA_STATES[1], .39);
+  const nextSea = mixSea(SEA_STATES[1], SEA_STATES[3], weather.roughness * .69);
   return {
-    sea: mixSea(SEA_STATES[a], SEA_STATES[b], blend),
-    sky: mixSky(SKY_STATES[a], SKY_STATES[b], blend),
-    day: (((timeSec + seedPhase) % DAY_LENGTH_SEC + DAY_LENGTH_SEC) % DAY_LENGTH_SEC) / DAY_LENGTH_SEC,
+    sea: mixSea(baseSea, nextSea, weather.swell),
+    sky: mixSky(drySky, wetSky, weather.clouds),
+    day: getOceanDay(timeSec, worldSeed, dayOffsetSec),
+    weather,
   };
 }
 

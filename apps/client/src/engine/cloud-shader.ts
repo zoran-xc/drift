@@ -3,7 +3,7 @@ import { CONVECTIVE_GLSL } from './convective-volume.js';
 export const CLOUD_PARAMS_GLSL = /* glsl */ `
   uniform vec3 uSunDirection, uMoonDirection;
   uniform float uDaylight, uCloudCover, uCloudLayers, uStorm, uCloudLight, uStormCeiling, uCloudIndirect;
-  uniform vec4 uCloudDrift, uCloudAltitudes;
+  uniform vec4 uCloudDrift, uCloudAltitudes, uCloudFront;
   uniform vec2 uHighCloudDrift, uCloudStructure;
   uniform vec3 uCloudBands;
 `;
@@ -73,12 +73,16 @@ export const CLOUD_GLSL = /* glsl */ `
     vec2 uv = vec2(p.x + p.y * .20, p.y * 1.30) + uCloudDrift.xy + vec2(.26,.71);
     uv += vec2(.16,.27) * sin(dot(p,vec2(1.60,-.92))) + vec2(.21,-.11) * sin(dot(p,vec2(.70,1.81)));
     vec3 field = textureLod(uCloudNoise, vec3(uv, .56), max(0., mip - .08)).rgb;
-    float deck = max(uCloudStructure.x, smoothstep(.34, .85, uCloudCover));
+    // Catch the far side first; the bank sweeps from one horizon toward the zenith.
+    float frontProjection = dot(dir.xz, uCloudFront.xy) / (dir.y + .19);
+    float front = smoothstep(uCloudFront.z - .45, uCloudFront.z + .65,
+      frontProjection + (field.g - .5) * .74) * uCloudFront.w;
+    float deck = max(max(uCloudStructure.x, smoothstep(.34, .85, uCloudCover)), front * .85);
     float broken = (1. - uCloudStructure.x) * (1. - smoothstep(.14,.62,uStorm));
     float threshold = mix(.68, .35, deck) + broken * .075;
     float density = smoothstep(threshold, threshold + .17, mix(field.r, field.g, .30) + .11 * (field.b - .5));
     float horizonFade = smoothstep(.095,.26,dir.y);
-    float alpha = density * deck * horizonFade * mix(.55,.98,uStorm);
+    float alpha = density * deck * horizonFade * mix(.55,.98,max(uStorm, front * .7));
     alpha = mix(alpha, horizonFade * mix(.61,.97,density), uCloudStructure.x * uStorm);
     // A patchy deck changes the size of the gaps, not the opacity of every patch.
     float patches = (1. - exp(-2.4 * cloudExtinction(density))) * horizonFade;
@@ -142,7 +146,7 @@ export const CLOUD_GLSL = /* glsl */ `
       if (uCloudBands.x > .005 && uCloudStructure.x < .999)
         visibility *= 1. - convectiveClouds(light, bankProjection(light), SHADOW_LOD,
           light, unused, anchor).a * uCloudBands.x * (1. - uCloudStructure.x);
-      if (uCloudCover > .34 && uCloudBands.x > .005)
+      if ((uCloudCover > .34 || uCloudFront.w > .01) && uCloudBands.x > .005)
         visibility *= 1. - marineDeck(light, SHADOW_LOD, unused, anchor).a * uCloudBands.x * (1. - .8 * uCloudStructure.y);
     }
     return visibility * (1. - uStormCeiling * smoothstep(.001,.055,light.y));
