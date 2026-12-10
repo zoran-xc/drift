@@ -222,3 +222,34 @@ test('marine presets form rain-bearing clouds, then enable rainfall; preview ove
   assert.equal(air.waveDirection, 0);
   assert.ok(air.keyIntensity > 0);
 });
+
+test('downpours spend the extra streak budget without thickening drizzle', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { OceanAtmosphere } = await vite.ssrLoadModule('/src/engine/ocean-atmosphere.ts');
+  const { WeatherEffects } = await vite.ssrLoadModule('/src/engine/weather-effects.ts');
+  const weather = new WeatherEffects();
+  t.after(() => weather.dispose());
+  const sky = new OceanAtmosphere();
+  const camera = new PerspectiveCamera();
+  const count = (rate, quality) => {
+    sky.precipitation = rate;
+    weather.update(.016, sky, camera, quality, false, () => 0, false);
+    return weather.rain.geometry.drawRange.count / 2;
+  };
+  for (const [quality, original, cap] of [
+    ['low', 140, 430], ['medium', 360, 1250], ['high', 590, 2250],
+  ]) {
+    assert.equal(count(.24, quality), Math.ceil(original * Math.sqrt(.24)));
+    assert.equal(count(.52, quality), Math.ceil(original * Math.sqrt(.52)));
+    assert.ok(count(.76, quality) > 2.4 * original * Math.sqrt(.76));
+    assert.equal(count(1, quality), cap);
+  }
+  count(0, 'high');
+  assert.ok(!weather.rain.visible);
+});

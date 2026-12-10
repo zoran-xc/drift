@@ -4,6 +4,7 @@ import type { OceanAtmosphere } from './ocean-atmosphere.js';
 import { RainImpacts, rainRandom } from './rain-impacts.js';
 
 const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
+const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250 };
 const RAIN_WIDTH = 27;
 const RAIN_HEIGHT = 19;
 // Each speed is n / 32; 4096 falls advance an exact multiple of the 128 recycled seeds.
@@ -20,7 +21,7 @@ const rainVertex = /* glsl */ `
   uniform float uWidth;
   uniform float uHeight;
   uniform float uSea;
-  uniform float uDensity, uQuality, uRain, uFogDensity;
+  uniform float uDensity, uQuality, uRain, uDownpour, uFogDensity;
   varying float vFade;
   void main() {
     float clock = aRain.x + uFall * (25.0 + floor(aRain.y * 15.0)) / 32.0;
@@ -45,7 +46,7 @@ const rainVertex = /* glsl */ `
     float fog = uFogDensity * max(0., -mv.z);
     float activation = 1.0 - smoothstep(uDensity - .17, uDensity, aRain.z * uQuality);
     vFade = mix(.38, 1.0, spawn.z) * activation * exp(-fog * fog) * smoothstep(0.55, 2.2, distanceToEye)
-      * (1.0 - smoothstep(8.0, 16.0, distanceToEye))
+      * (1.0 - smoothstep(8.0 + 1.5 * uDownpour, 16.0 + 3.0 * uDownpour, distanceToEye))
       * smoothstep(0.0, 0.075, fall) * (1.0 - smoothstep(0.92, 1.0, fall))
       * smoothstep(0.04, 1.5, -mv.z) * edge * mix(0.96, 0.16, endpoint);
     gl_Position = projectionMatrix * mv;
@@ -106,11 +107,12 @@ export class WeatherEffects {
   private fall = 0;
 
   public constructor() {
-    const count = RAIN_LIMIT.high;
+    const count = DOWNPOUR_LIMIT.high;
     const seeds = new Float32Array(count * 6);
     const random = rainRandom(0x571a203);
     for (let drop = 0; drop < count; drop++) {
-      const phase = random(), speed = random(), rank = drop / count;
+      // Keep the original seed coordinates for the light-rain prefix of the buffer.
+      const phase = random(), speed = random(), rank = drop / RAIN_LIMIT.high;
       seeds.set([phase, speed, rank, phase, speed, rank], drop * 6);
     }
     const geometry = new THREE.BufferGeometry();
@@ -129,6 +131,7 @@ export class WeatherEffects {
         uDensity: { value: 0 },
         uQuality: { value: 1 },
         uRain: { value: 0 },
+        uDownpour: { value: 0 },
         uFogDensity: { value: 0 },
         uColor: { value: this.rainColor.clone() },
         uOpacity: { value: 0 },
@@ -171,9 +174,14 @@ export class WeatherEffects {
       u.uRain!.value = rain;
       u.uFogDensity!.value = atmosphere.fogDensity;
       u.uOpacity!.value = 0.20 + 0.45 * rain;
-      const count = RAIN_LIMIT[quality] * Math.sqrt(rain);
-      u.uDensity!.value = Math.sqrt(rain);
-      u.uQuality!.value = RAIN_LIMIT.high / RAIN_LIMIT[quality];
+      // Fade in extra streaks on the existing single draw; light rain keeps its original budget.
+      const downpour = THREE.MathUtils.smoothstep(rain, .52, .87);
+      const limit = THREE.MathUtils.lerp(RAIN_LIMIT[quality], DOWNPOUR_LIMIT[quality], downpour);
+      const density = Math.sqrt(rain);
+      const count = limit * density;
+      u.uDownpour!.value = downpour;
+      u.uDensity!.value = density;
+      u.uQuality!.value = RAIN_LIMIT.high / limit;
       this.rain.geometry.setDrawRange(0, Math.ceil(count) * 2);
     }
 
