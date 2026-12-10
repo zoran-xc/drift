@@ -174,7 +174,7 @@
     border-color 0.18s var(--hud-ease);
 }
 
-.dx-nav-item::before {
+:where(.dx-stage--title) .dx-nav-item::before {
   content: '';
   position: absolute;
   left: 0;
@@ -215,39 +215,47 @@
 }
 
 /* 主操作项默认提亮 */
-.dx-nav-item--primary {
+:where(.dx-stage--title) .dx-nav-item--primary {
   color: #ffffff;
   background: linear-gradient(to right, rgb(224 184 101 / 0.2), transparent 85%);
   border-left-color: var(--hud-accent-hot);
 }
-.dx-nav-item--primary .dx-nav-icon { color: var(--hud-accent-hot); opacity: 1; }
-.dx-nav-item--primary .dx-nav-text small { color: var(--hud-bone-dim); }
+:where(.dx-stage--title) .dx-nav-item--primary .dx-nav-icon { color: var(--hud-accent-hot); opacity: 1; }
+:where(.dx-stage--title) .dx-nav-item--primary .dx-nav-text small { color: var(--hud-bone-dim); }
 
-.dx-nav-item:hover:not(:disabled),
-.dx-nav-item:focus-visible {
+:where(.dx-stage--title) .dx-nav-item:hover:not(:disabled),
+:where(.dx-stage--title) .dx-nav-item:focus-visible {
   color: #ffffff;
   padding-left: 34px;
   border-left-color: var(--hud-accent-hot);
   background: linear-gradient(to right, rgb(224 184 101 / 0.28), transparent 88%);
   outline: none;
 }
-.dx-nav-item:hover:not(:disabled)::before,
-.dx-nav-item:focus-visible::before { width: 18px; }
-.dx-nav-item:hover:not(:disabled) .dx-nav-icon,
-.dx-nav-item:focus-visible .dx-nav-icon { color: var(--hud-accent-hot); opacity: 1; }
-.dx-nav-item:hover:not(:disabled) .dx-nav-text small,
-.dx-nav-item:focus-visible .dx-nav-text small { color: var(--hud-bone-dim); }
+:where(.dx-stage--title) .dx-nav-item:hover:not(:disabled)::before,
+:where(.dx-stage--title) .dx-nav-item:focus-visible::before { width: 18px; }
+:where(.dx-stage--title) .dx-nav-item:hover:not(:disabled) .dx-nav-icon,
+:where(.dx-stage--title) .dx-nav-item:focus-visible .dx-nav-icon { color: var(--hud-accent-hot); opacity: 1; }
+:where(.dx-stage--title) .dx-nav-item:hover:not(:disabled) .dx-nav-text small,
+:where(.dx-stage--title) .dx-nav-item:focus-visible .dx-nav-text small { color: var(--hud-bone-dim); }
 
-/* 危险项（退房） */
-.dx-nav-item--danger:hover:not(:disabled),
-.dx-nav-item--danger:focus-visible {
-  border-left-color: var(--hud-danger);
-  background: linear-gradient(to right, rgb(226 92 71 / 0.28), transparent 88%);
+/* 暂停菜单各行同等权重；悬浮不改变文字和图标的位置。 */
+.dx-stage--pause .dx-nav-item {
+  border-left: 0;
+  border-radius: 4px;
+  padding-left: 24px;
+  transition: background-color 0.16s var(--hud-ease), color 0.16s var(--hud-ease);
 }
-.dx-nav-item--danger:hover:not(:disabled)::before,
-.dx-nav-item--danger:focus-visible::before { background: var(--hud-danger); }
-.dx-nav-item--danger:hover:not(:disabled) .dx-nav-icon,
-.dx-nav-item--danger:focus-visible .dx-nav-icon { color: #ff9a88; }
+
+.dx-stage--pause .dx-nav-item:hover:not(:disabled),
+.dx-stage--pause .dx-nav-item:focus-visible {
+  background-color: rgb(255 255 255 / 0.09);
+  color: var(--hud-bone);
+}
+
+.dx-stage--pause .dx-nav-item:focus-visible {
+  outline: 1px solid var(--hud-accent-hot);
+  outline-offset: -1px;
+}
 
 .dx-nav-item:disabled { opacity: 0.45; cursor: not-allowed; }
 
@@ -409,6 +417,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dx-nav-item,
-  .dx-nav-item::before { transition: none; }
+  .dx-stage .dx-nav-item,
+  .dx-stage .dx-nav-item::before { transition: none; }
 }
