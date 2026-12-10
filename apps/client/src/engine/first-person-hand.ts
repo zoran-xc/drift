@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AvatarDNA } from '@drift/shared';
-import { FirstPersonGrip } from './first-person-grip.js';
+import { FirstPersonGrip, type FirstPersonGripPose } from './first-person-grip.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY } from './humanoid-anatomy.js';
 import { createHeldItemVisual, type HeldItemVisual } from './player-gear.js';
 
@@ -8,6 +8,7 @@ const EQUIP_DURATION_SEC = 0.16;
 
 // Contact point on the existing 3D item's surface, in its own model coordinates.
 const GRIP_POINTS: Readonly<Record<string, readonly [number, number, number]>> = {
+  tool_hammer: [0.012, -0.010, -0.056],
   plank: [0.057, -0.116, -0.117],
   plastic: [0.055, -0.020, -0.065],
   palm_leaf: [0.012, -0.035, -0.067],
@@ -16,6 +17,11 @@ const GRIP_POINTS: Readonly<Record<string, readonly [number, number, number]>> =
   pillar_block: [0.044, -0.042, -0.071],
 };
 const DEFAULT_GRIP_POINT = [0.012, -0.010, -0.056] as const;
+const GRIP_POSES: Readonly<Record<string, FirstPersonGripPose>> = {
+  tool_hammer: 'power', pillar_block: 'power',
+  plastic: 'pinch', palm_leaf: 'pinch',
+  plank: 'support', foundation_block: 'support', crate_block: 'support',
+};
 const REFERENCE_TAN_FOV = Math.tan((75 * Math.PI) / 360);
 const REFERENCE_ASPECT = 1.6;
 
@@ -55,11 +61,11 @@ export class FirstPersonHand {
     const spec = dna.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY;
     const breadth = spec.handScale[0] * Math.sqrt(dna.proportions.shoulderWidth);
     const reach = (spec.forearmLen / MALE_ANATOMY.forearmLen) * dna.proportions.heightScale;
-    this.grip.applySkin(dna.face.skinTone, breadth, reach);
+    this.grip.applyDNA(dna, breadth, reach);
   }
 
   private setGripPose(holding: boolean): void {
-    this.grip.setHolding(holding);
+    this.grip.setPose(this.currentItemId ? GRIP_POSES[this.currentItemId] ?? 'power' : 'relaxed');
     if (holding) {
       this.gripFrame.position.set(0.400, -0.257, -0.610);
       this.gripFrame.rotation.set(0.14, -0.46, 0.06);

@@ -27,7 +27,8 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   const palm = hand.group.getObjectByName('palm');
   const grip = hand.group.getObjectByName('first-person-grip');
   const frame = hand.group.getObjectByName('first-person-grip-frame');
-  const before = grip.getObjectByName('finger-1').position.toArray();
+  const shape = () => [...grip.getObjectByName('finger-1').geometry.getAttribute('position').array];
+  const before = shape();
   function render(view) {
     camera.fov = view;
     camera.updateProjectionMatrix();
@@ -44,7 +45,7 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   hand.applyDNA({ ...DEFAULT_AVATAR_DNA, face: { ...DEFAULT_AVATAR_DNA.face, skinTone: '#ac7444' } });
   assert.equal(palm.material.color.getHexString(), 'ac7444');
   hand.setHeldItem('plank');
-  assert.notDeepEqual(grip.getObjectByName('finger-1').position.toArray(), before);
+  assert.notDeepEqual(shape(), before);
   for (let i = 0; i < 4; i++) hand.update(0.05, 0, false, false, false);
   assert.ok(render(45).distanceTo(render(110)) < 0.001);
 
@@ -53,7 +54,19 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     .distanceTo(frame.getWorldPosition(new Vector3())) < 1e-7);
   hand.setHeldItem(null);
   assert.equal(item.parent, null);
-  assert.deepEqual(grip.getObjectByName('finger-1').position.toArray(), before);
+  assert.deepEqual(shape(), before);
+  const styles = new Set();
+  for (const held of [null, 'plank', 'plastic', 'tool_hammer']) {
+    hand.setHeldItem(held);
+    styles.add(JSON.stringify(shape()));
+    camera.updateMatrixWorld(true);
+    grip.traverse((object) => {
+      if (!object.isMesh) return;
+      assert.ok(object.geometry.getAttribute('normal').array.every(Number.isFinite), object.name);
+      assert.ok(new Box3().setFromObject(object, true).max.z < -0.1, object.name);
+    });
+  }
+  assert.equal(styles.size, 4);
 
   let disposed = false;
   palm.material.addEventListener('dispose', () => { disposed = true; });
