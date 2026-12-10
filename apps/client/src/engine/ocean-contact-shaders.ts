@@ -32,7 +32,9 @@ export const CONTACT_FRAGMENT = /* glsl */ `
     float edge = (1.0 - smoothstep(0.34, 0.98, r)) *
       (0.34 + 0.66 * smoothstep(0.36 - wet*0.08, 0.72, grain));
     // An irregular dry interior leaves only pieces of foam; never a filled white disk.
-    float clutch = edge * smoothstep(-0.98, -0.25, p.y) * wet;
+    // Older impact patches tear into flecks instead of fading as an intact line.
+    float scatter = mix(1.0, smoothstep(0.20,0.51,grain), smoothstep(0.11,0.86,age));
+    float clutch = edge * smoothstep(-0.98, -0.25, p.y) * wet * scatter;
     float ringAlpha = activeRing * mix(1.0, 0.70, age) * uRingGain;
     float alpha = mix(clutch * 0.65, ringAlpha, ring);
     if (alpha < 0.009) discard;
@@ -47,29 +49,42 @@ export const CONTACT_FRAGMENT = /* glsl */ `
 
 export const DROPLET_VERTEX = /* glsl */ `
   attribute vec3 aDrop;
+  attribute vec3 aVelocity;
   uniform float uPixelScale;
   varying vec3 vDrop;
+  varying vec2 vAxis;
+  varying float vStretch;
   void main() {
-    vec4 eye = modelViewMatrix * vec4(position,1.0);
+    vec4 eye = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * eye;
-    gl_PointSize = clamp(aDrop.x * uPixelScale/max(1.0,-eye.z), 1.0, 18.0);
+    vec4 travel = projectionMatrix * (modelViewMatrix * vec4(aVelocity, 0.0));
+    vec2 screen = (travel.xy - gl_Position.xy * travel.w / max(0.5, gl_Position.w)) * vec2(1.0,-1.0);
+    vAxis = length(screen) > 0.004 ? normalize(screen) : vec2(0.0, 1.0);
+    vStretch = clamp(length(aVelocity) * 0.075, 0.0, 0.50);
+    gl_PointSize = clamp(aDrop.x * uPixelScale / max(1.0,-eye.z), 1.6, 22.0);
     vDrop = aDrop;
   }
 `;
 export const DROPLET_FRAGMENT = /* glsl */ `
   uniform float uDaylight;
   varying vec3 vDrop;
+  varying vec2 vAxis;
+  varying float vStretch;
   void main() {
     vec2 p = gl_PointCoord*2.0-1.0;
-    float angle = vDrop.z * 6.283185;
-    p = mat2(cos(angle), -sin(angle), sin(angle), cos(angle))*p;
-    float r = length(vec2(p.x*1.23, p.y*0.86));
-    float alpha = (1.0-smoothstep(0.47,0.95,r))*vDrop.y;
-    if (alpha < 0.01) discard;
-    float glint = (1.0-smoothstep(0.1,0.89,length(p+vec2(.29,.27))))*0.65;
-    vec3 water = mix(vec3(0.13,0.35,0.45),vec3(0.53,0.80,0.83),uDaylight);
-    vec3 top = mix(vec3(0.29,0.56,0.69),vec3(0.96,0.99,0.93),uDaylight);
-    gl_FragColor = vec4(mix(water,top,glint), alpha);
+    p = vec2(dot(p,vec2(vAxis.y,-vAxis.x)), dot(p,vAxis));
+    // Narrow pointed tail aligned to velocity, with a solid leading bead.
+    p.y = (p.y+0.10*vStretch) * (1.22-0.23*vStretch);
+    p.x *= 1.20 + max(0.0,-p.y) * (0.25 + vStretch);
+    float r = length(p);
+    float aa = clamp(fwidth(r)*0.35, 0.018, 0.18);
+    float alpha = (1.0-smoothstep(0.84-aa,0.84+aa,r)) * vDrop.y;
+    if (alpha < 0.018) discard;
+    float glint = (1.0-smoothstep(0.13,0.39,length(p-vec2(-0.23,0.29))))*0.84;
+    float edge = smoothstep(0.47,0.81,r) * smoothstep(-0.28,0.61,p.y) * 0.34;
+    vec3 water = mix(vec3(0.12,0.33,0.43),vec3(0.21,0.64,0.75),uDaylight);
+    vec3 top = mix(vec3(0.40,0.61,0.72),vec3(1.0,1.0,0.96),uDaylight);
+    gl_FragColor = vec4(mix(water,top,clamp(glint+edge+vDrop.z*0.17,0.0,1.0)),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

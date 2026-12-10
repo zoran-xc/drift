@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getItemDef, getWaveHeight, type ItemCategory, type WorldDropData } from '@drift/shared';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
+import { getWaterImpactMaterial, WATER_IMPACT_PROFILES, type WaterImpactMaterial } from './water-impact-profile.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
 const MAX_FOCUS_DISTANCE_SQ = MAX_FOCUS_DISTANCE * MAX_FOCUS_DISTANCE;
@@ -15,10 +16,22 @@ const HIGHLIGHT_BAR_THICKNESS = 0.044;
 const HIGHLIGHT_OUTER_SIZE = HIGHLIGHT_FRAME_HALF * 2 + HIGHLIGHT_BAR_THICKNESS;
 const HIGHLIGHT_INNER_SPAN = HIGHLIGHT_OUTER_SIZE - HIGHLIGHT_BAR_THICKNESS * 2;
 
+type StandardMaterial = THREE.MeshStandardMaterial;
+type DropMaterial = StandardMaterial | StandardMaterial[];
+interface WetSurface {
+  mesh: THREE.Mesh<THREE.BufferGeometry, DropMaterial>;
+  original: DropMaterial;
+}
+const WET_LEVELS = 3;
+
 interface DropEntry {
   data: WorldDropData;
   group: THREE.Group;
   phaseOffset: number;
+  surfaceKind: WaterImpactMaterial;
+  surfaces: WetSurface[];
+  wetness: number;
+  wetStage: number;
 }
 
 function hashDropPhase(id: string): number {
@@ -41,6 +54,7 @@ export class DropsRenderer {
   private readonly entries = new Map<string, DropEntry>();
   private readonly itemMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly itemDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
+  private readonly wetMaterials = new Map<DropMaterial, Map<string, DropMaterial>>();
 
   private readonly blockCubeGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
   private readonly foundationSlabGeo = new THREE.BoxGeometry(0.28, 0.11, 0.28);
@@ -50,8 +64,8 @@ export class DropsRenderer {
   private readonly crateMaterial: THREE.MeshStandardMaterial;
   private readonly plankBlockMaterial: THREE.MeshStandardMaterial;
   private readonly logBarkMaterial: THREE.MeshStandardMaterial;
-  private readonly foundationFaceMaterials: THREE.Material[];
-  private readonly pillarFaceMaterials: THREE.Material[];
+  private readonly foundationFaceMaterials: StandardMaterial[];
+  private readonly pillarFaceMaterials: StandardMaterial[];
 
   private readonly highlightBarHGeo = new THREE.PlaneGeometry(
     HIGHLIGHT_OUTER_SIZE,
@@ -169,10 +183,18 @@ export class DropsRenderer {
       group.position.set(drop.x, drop.y, drop.z);
       const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
       targetParent.add(group);
+      const surfaces: WetSurface[] = [];
+      for (const child of group.children) {
+        if (!(child instanceof THREE.Mesh)) continue;
+        const original = child.material as DropMaterial;
+        surfaces.push({ mesh: child, original });
+      }
       this.entries.set(drop.id, {
         data: drop,
         group,
         phaseOffset: hashDropPhase(drop.id),
+        surfaceKind: getWaterImpactMaterial(drop.itemId),
+        surfaces, wetness: drop.onRaft ? 0 : 1, wetStage: 0,
       });
     }
 
@@ -195,9 +217,11 @@ export class DropsRenderer {
       this.lastElapsedSec >= 0
         ? Math.min(0.05, Math.max(0.001, elapsedSec - this.lastElapsedSec))
         : 0.016;
+    const wetDt = this.lastElapsedSec < 0 ? 0 : Math.max(0, elapsedSec - this.lastElapsedSec);
     this.lastElapsedSec = elapsedSec;
 
     for (const entry of this.entries.values()) {
+      this.updateWetSurface(entry, wetDt);
       const spin = (elapsedSec * 0.95 + entry.phaseOffset) % (Math.PI * 2);
       const bob = Math.sin(elapsedSec * 2.1 + entry.phaseOffset) * 0.032;
       if (entry.data.onRaft) {
@@ -289,6 +313,41 @@ export class DropsRenderer {
     return focusedEntry.data;
   }
 
+  private updateWetSurface(entry: DropEntry, dt: number): void {
+    const profile = WATER_IMPACT_PROFILES[entry.surfaceKind];
+    entry.wetness = entry.data.onRaft ? Math.max(0, entry.wetness - dt / profile.wetSeconds)
+      : Math.min(1, entry.wetness + dt * 5);
+    const stage = Math.round(entry.wetness * WET_LEVELS);
+    if (stage === entry.wetStage) return;
+    entry.wetStage = stage;
+    for (const { mesh, original } of entry.surfaces) {
+      mesh.material = stage === 0 ? original : this.wetVariant(original, entry.surfaceKind, stage);
+    }
+  }
+
+  private wetVariant(original: DropMaterial, kind: WaterImpactMaterial, stage: number): DropMaterial {
+    let variants = this.wetMaterials.get(original);
+    if (!variants) {
+      variants = new Map();
+      this.wetMaterials.set(original, variants);
+    }
+    const key = `${kind}:${stage}`;
+    const existing = variants.get(key);
+    if (existing) return existing;
+    const profile = WATER_IMPACT_PROFILES[kind];
+    const wet = stage / WET_LEVELS;
+    const shade = (base: StandardMaterial) => {
+      const result = base.clone();
+      result.color.multiplyScalar(THREE.MathUtils.lerp(1, profile.wetTint, wet));
+      result.roughness = THREE.MathUtils.lerp(result.roughness, profile.wetRoughness, wet);
+      result.metalness = THREE.MathUtils.lerp(result.metalness, profile.metalness, wet);
+      return result;
+    };
+    const cached = Array.isArray(original) ? original.map(shade) : shade(original);
+    variants.set(key, cached);
+    return cached;
+  }
+
   private getItemSpriteMaterial(itemId: string): {
     material: THREE.MeshStandardMaterial;
     depthMaterial: THREE.MeshDepthMaterial;
@@ -301,14 +360,15 @@ export class DropsRenderer {
 
     const texture = getItemPixelTexture(itemId);
     const isDebugWand = itemId === 'debug_wand';
+    const metal = getWaterImpactMaterial(itemId) === 'metal';
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: texture,
       alphaTest: 0.5,
       transparent: false,
       side: THREE.DoubleSide,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: metal ? WATER_IMPACT_PROFILES.metal.roughness : 0.72,
+      metalness: metal ? WATER_IMPACT_PROFILES.metal.metalness : 0.04,
       emissive: isDebugWand ? 0x1e6b78 : 0x000000,
       emissiveIntensity: isDebugWand ? 0.25 : 0,
     });
@@ -391,6 +451,14 @@ export class DropsRenderer {
     this.plankBlockMaterial.dispose();
     this.logBarkMaterial.dispose();
     this.highlightMaterial.dispose();
+
+    for (const variants of this.wetMaterials.values()) {
+      for (const material of variants.values()) {
+        if (Array.isArray(material)) for (const face of material) face.dispose();
+        else material.dispose();
+      }
+    }
+    this.wetMaterials.clear();
 
     for (const mat of this.itemMaterials.values()) {
       mat.dispose();

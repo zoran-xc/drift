@@ -37,6 +37,7 @@ import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js'
 import { SkyDome } from './sky-dome.js';
 import { OceanContactEffects } from './ocean-contact-effects.js';
 import { WeatherEffects } from './weather-effects.js';
+import type { WaterImpactMaterial } from './water-impact-profile.js';
 import { createFftWater } from './spectral-water/index.js';
 
 export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestMode };
@@ -108,6 +109,7 @@ export class DriftSceneManager {
   private readonly weatherEffects = new WeatherEffects();
   private readonly skipInRefraction: readonly THREE.Object3D[];
   private underwater = false;
+  private splashCloseup = false;
   private advancedQuality: GraphicsQuality = 'low';
   private contactDrops: readonly WorldDropData[] = [];
   private oceanExperiment: OceanExperiment | null = null;
@@ -248,7 +250,7 @@ export class DriftSceneManager {
     this.raftRenderer.setLegacyFoamVisible(false);
     this.contactEffects = new OceanContactEffects(this.quality);
     this.scene.add(this.contactEffects.group, this.weatherEffects.rain);
-    this.skipInRefraction = [this.skyDome.group, this.contactEffects.group, this.weatherEffects.rain];
+    this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry, this.weatherEffects.rain];
     this.weatherEffects.addCloudShadowsTo(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
     this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
@@ -337,8 +339,12 @@ export class DriftSceneManager {
     if (this.oceanProbe) this.oceanProbe.visible = enabled;
   }
 
-  public demoOceanSplash(): void {
-    if (this.atmosphere.preview) this.contactEffects.spawnDemoDrop(3.15, 2.55, 2.4, 1.45);
+  public demoOceanSplash(material: WaterImpactMaterial): void {
+    if (this.atmosphere.preview) this.contactEffects.spawnDemoDrop(3.15, 2.55, 2.4, 1.45, material);
+  }
+
+  public setSplashCloseup(enabled: boolean): void {
+    this.splashCloseup = enabled;
   }
 
   public getOceanPreviewEffects() {
@@ -717,8 +723,13 @@ export class DriftSceneManager {
         raftPitch: waveTransform.pitch,
       });
       if (sky.preview) {
-        this.camera.position.set(7.9, 3.9, 9.3);
-        this.camera.lookAt(0.2, 0.48, -0.8);
+        if (this.splashCloseup) {
+          this.camera.position.set(6.55, 2.10, 5.42);
+          this.camera.lookAt(3.15, .52, 2.55);
+        } else {
+          this.camera.position.set(7.9, 3.9, 9.3);
+          this.camera.lookAt(0.2, 0.48, -0.8);
+        }
       } else {
         this.cameraRig.updateMenu(this.camera, dtSec, this.elapsedSec);
       }

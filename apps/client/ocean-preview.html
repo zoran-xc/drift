@@ -48,15 +48,18 @@
     <label class="check"><input id="day-auto" type="checkbox"> 自动昼夜</label>
     <label class="check"><input id="playing" type="checkbox" checked> 播放</label>
     <label class="check"><input id="probe" type="checkbox"> 水线测试物</label>
-    <button type="button" id="splash">投木块测试水花</button>
+    <label>投放材质<select id="splash-material"><option value="wood">木块</option><option value="metal">金属块</option><option value="stone">石块</option><option value="plastic">塑料块</option></select></label>
+    <label class="check"><input id="splash-closeup" type="checkbox"> 近看溅水</label>
+    <button type="button" id="splash">投放测试块</button>
     <button type="button" id="view">上筏试玩</button>
   </form>
   <section class="compare">
     <figure><h2 id="reference-title">现实海况参考</h2><div class="view"><img id="reference" alt=""></div><figcaption><a id="source" target="_blank" rel="noreferrer">原图：</a> <span id="reference-caption">· 美国国家气象局，公有领域。只对照浪形和白沫，不照搬真实浪高。</span></figcaption></figure>
-    <figure><h2>游戏实时渲染</h2><div class="view"><div id="game" aria-label="Drift 游戏视口"></div></div><figcaption id="mode">固定机位。切换海况可直接比较；也可投下木块看水珠、白沫和扩散波。</figcaption></figure>
+    <figure><h2>游戏实时渲染</h2><div class="view"><div id="game" aria-label="Drift 游戏视口"></div></div><figcaption id="mode">固定机位。切换海况可直接比较；也可用同一机位对照木、金属、石、塑料的水花和湿面。</figcaption></figure>
   </section>
   <output id="readout" aria-label="木筏物理数据">正在初始化…</output>
   <details class="guide"><summary>视觉参考图与取舍</summary><ul>
+    <li><a href="https://graphics.cs.yale.edu/publications/rendering-wet-materials">Rendering of Wet Materials</a>：水膜可改变材料的高光与明暗，不只是统一压暗。</li>
     <li><a href="https://www.guerrilla-games.com/read/nubis-evolved">Guerrilla · Nubis</a>：参考按档位分配体积云采样。<a href="https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models">NVIDIA · GPU Gems</a>：参考把局部水波叠加到水面，而不是把整片海做成流体模拟。</li>
     <li><a href="https://learn.microsoft.com/en-us/minecraft/creator/documents/vibrantvisuals/introvibrantvisuals?view=minecraft-bedrock-stable">Minecraft 官方光影实图</a> / <a href="https://modrinth.com/shader/complementary-reimagined/gallery">Complementary Reimagined 图库</a>：蓝色环境光中留一条暖色逆光，水反射天空，但不做整片镜面。</li>
     <li><a href="https://www.rockstargames.com/VI/media/screenshots">GTA VI · Leonida Keys</a>：大尺度涌浪上叠细闪，参考能见度和白沫比例，不复刻照片观感或引擎。</li>

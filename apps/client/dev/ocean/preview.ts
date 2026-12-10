@@ -1,9 +1,12 @@
 import { DEFAULT_USER_SETTINGS, type GraphicsQuality } from '@drift/shared';
 import { DriftSceneManager, type OceanExperimentFactory } from '../../src/engine/scene-manager.js';
 import type { OceanPreviewControls } from '../../src/engine/ocean-atmosphere.js';
+import type { WaterImpactMaterial } from '../../src/engine/water-impact-profile.js';
 
 const rendererMode = document.querySelector<HTMLSelectElement>('#renderer-mode')!;
 const rain = document.querySelector<HTMLSelectElement>('#rain')!;
+const splashMaterial = document.querySelector<HTMLSelectElement>('#splash-material')!;
+const splashCloseup = document.querySelector<HTMLInputElement>('#splash-closeup')!;
 const probe = document.querySelector<HTMLInputElement>('#probe')!;
 const quality = document.querySelector<HTMLSelectElement>('#quality')!;
 const seaBlend = document.querySelector<HTMLInputElement>('#sea-blend')!;
@@ -30,12 +33,13 @@ const clock = document.querySelector<HTMLOutputElement>('#clock')!;
 const button = document.querySelector<HTMLButtonElement>('#view')!;
 const mode = document.querySelector<HTMLElement>('#mode')!;
 const query = new URLSearchParams(location.search);
-for (const [id, input] of Object.entries({ sea, sky, hour, quality, rain, "renderer-mode": rendererMode })) {
+for (const [id, input] of Object.entries({ sea, sky, hour, quality, rain, material: splashMaterial, "renderer-mode": rendererMode })) {
   const value = query.get(id);
   if (value !== null && (input === hour || [...(input as HTMLSelectElement).options].some((o) => o.value === value))) input.value = value;
 }
 playing.checked = query.get('still') !== '1';
 probe.checked = query.get('probe') === '1';
+splashCloseup.checked = query.get('closeup') === '1';
 if (query.get('reference') === 'film') { referenceMode.value = 'film'; sea.value = 'extreme'; }
 if (query.get('autoDay') === '1') dayAuto.checked = true;
 function selectPreset() {
@@ -65,6 +69,7 @@ const manager = new DriftSceneManager(game, {
   oceanPreview: controls(),
 });
 manager.setOceanProbe(probe.checked);
+manager.setSplashCloseup(splashCloseup.checked);
 
 let request = 0;
 async function switchRenderer() {
@@ -106,6 +111,7 @@ document.querySelector('#controls')?.addEventListener('input', (event) => {
   if (event.target === hour) dayAuto.checked = false;
   if (event.target === sea || event.target === sky || event.target === seaBlend) selectPreset();
   if (event.target === probe) manager.setOceanProbe(probe.checked);
+  if (event.target === splashCloseup) manager.setSplashCloseup(splashCloseup.checked);
   if (event.target === quality) {
     manager.applyGraphics({ quality: quality.value as GraphicsQuality, fov: DEFAULT_USER_SETTINGS.graphics.fov });
     void switchRenderer();
@@ -126,7 +132,7 @@ hour.addEventListener('wheel', (event) => {
 }, { passive: false });
 document.querySelector('#splash')?.addEventListener('click', () => {
   if (!playing.checked) { playing.checked = true; refresh(); }
-  manager.demoOceanSplash();
+  manager.demoOceanSplash(splashMaterial.value as WaterImpactMaterial);
 });
 button.addEventListener('click', () => {
   room = !room;
@@ -135,7 +141,7 @@ button.addEventListener('click', () => {
   if (room) manager.requestPointerLock();
   button.textContent = room ? '回到固定机位' : '上筏试玩';
   mode.textContent = room ? 'WASD 行走、空格跳跃或上浮、Ctrl 下潜，Esc 释放鼠标；点画面重新锁定。'
-    : '固定机位。切换海况可直接比较；也可投下木块看水珠、白沫和扩散波。';
+    : '固定机位。切换海况可直接比较；也可用同一机位对照木、金属、石、塑料的水花和湿面。';
 });
 game.addEventListener('click', () => { if (room) manager.requestPointerLock(); });
 
