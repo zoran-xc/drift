@@ -66,13 +66,17 @@ test('older settings retain their preferences, brightness persists, and reset re
   const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings-store.ts');
   const current = () => useSettingsStore.getState().settings.graphics;
   assert.equal(current().brightness, 1);
+  assert.equal(current().renderScale, 1);
   assert.equal(current().fov, 89);
   assert.equal(current().quality, 'high');
   useSettingsStore.getState().updateGraphics({ brightness: 1.6 });
-  useSettingsStore.getState().updateGraphics({ showFps: true });
+  useSettingsStore.getState().updateGraphics({ showFps: true, renderScale: 0.7 });
+  assert.equal(current().renderScale, 0.7);
   assert.equal(current().brightness, 1.6);
   assert.equal(current().showFps, true);
   assert.equal(JSON.parse(data.get('drift_user_settings_v1')).graphics.brightness, 1.6);
+  assert.equal(JSON.parse(data.get('drift_user_settings_v1')).graphics.renderScale, 0.7);
   useSettingsStore.getState().resetAllSettings();
+  assert.equal(current().renderScale, 1);
   assert.equal(current().brightness, 1);
 });

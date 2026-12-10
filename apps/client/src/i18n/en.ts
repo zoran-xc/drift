@@ -1,4 +1,8 @@
 export const english: Readonly<Record<string, string>> = {
+  "整体画质": "Quality Preset",
+  "影响海面细节、阴影和画面精度。": "Affects ocean detail, shadows, and rendering quality.",
+  "渲染比例": "Render Scale",
+  "调低比例可减轻显卡负担，界面文字不受影响。": "Lower values ease GPU load without changing the UI.",
   "正在准备更新…": "Preparing update\u2026",
   "最新进度未确认保存": "Latest progress is not confirmed saved",
   "没有可确认的本地存档。": "No confirmed local save is available.",

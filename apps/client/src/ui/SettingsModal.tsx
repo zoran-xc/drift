@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   APP_VERSION,
   GRAPHICS_BRIGHTNESS,
+  GRAPHICS_RENDER_SCALE,
   KEY_ACTION_META,
   PROTOCOL_VERSION,
   WORLD_SCHEMA_VERSION,
@@ -432,16 +433,30 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
 
               <div className="setting-row">
                 <div className="setting-label">
-                  <span>{t("海洋与画面品质")}</span>
-                  <small>{t("实时调整海面网格细分度与渲染分辨率")}</small>
+                  <span>{t("整体画质")}</span>
+                  <small>{t("影响海面细节、阴影和画面精度。")}</small>
                 </div>
                 <div className="setting-control">
-                  <DxSelect<GraphicsQuality> label={t("海洋与画面品质")} value={settings.graphics.quality}
+                  <DxSelect<GraphicsQuality> label={t("整体画质")} value={settings.graphics.quality}
                     onChange={(quality) => updateGraphics({ quality })} options={[
                       { value: 'low', label: t("流畅") },
                       { value: 'medium', label: t("标准") },
                       { value: 'high', label: t("高画质") },
                     ]} />
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <label htmlFor="render-scale">{t('渲染比例')}</label>
+                  <small>{t('调低比例可减轻显卡负担，界面文字不受影响。')}</small>
+                </div>
+                <div className="setting-control">
+                  <input id="render-scale" type="range" min={GRAPHICS_RENDER_SCALE.min} max={GRAPHICS_RENDER_SCALE.max}
+                    step={GRAPHICS_RENDER_SCALE.step} value={settings.graphics.renderScale}
+                    aria-valuetext={`${Math.round(settings.graphics.renderScale * 100)}%`}
+                    onChange={(event) => updateGraphics({ renderScale: event.currentTarget.valueAsNumber })} />
+                  <span className="setting-val" aria-hidden="true">{Math.round(settings.graphics.renderScale * 100)}%</span>
                 </div>
               </div>
 

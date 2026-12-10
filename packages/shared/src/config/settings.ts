@@ -17,8 +17,16 @@ export function normalizeGraphicsBrightness(value: unknown): number {
   return Math.max(GRAPHICS_BRIGHTNESS.min, Math.min(GRAPHICS_BRIGHTNESS.max, value));
 }
 
+export const GRAPHICS_RENDER_SCALE = { min: 0.6, max: 1, step: 0.05, standard: 1 } as const;
+
+export function normalizeGraphicsRenderScale(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return GRAPHICS_RENDER_SCALE.standard;
+  return Math.max(GRAPHICS_RENDER_SCALE.min, Math.min(GRAPHICS_RENDER_SCALE.max, value));
+}
+
 export interface GraphicsSettings {
   brightness: number;
+  renderScale: number;
   fov: number;
   quality: GraphicsQuality;
   showFps: boolean;
@@ -156,6 +164,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   },
   graphics: {
     brightness: GRAPHICS_BRIGHTNESS.standard,
+    renderScale: GRAPHICS_RENDER_SCALE.standard,
     fov: 75,
     quality: 'medium',
     showFps: false,

@@ -3,6 +3,7 @@ import {
   DEFAULT_KEY_BINDINGS,
   DEFAULT_USER_SETTINGS,
   normalizeGraphicsBrightness,
+  normalizeGraphicsRenderScale,
   type AudioSettings,
   type ControlSettings,
   type GraphicsSettings,
@@ -77,6 +78,7 @@ function loadSettings(): UserSettings {
       },
       graphics: {
         brightness: normalizeGraphicsBrightness(graphics?.brightness),
+        renderScale: normalizeGraphicsRenderScale(graphics?.renderScale),
         fov: clampNumber(graphics?.fov, 55, 110, DEFAULT_USER_SETTINGS.graphics.fov),
         quality:
           graphics?.quality === 'low' || graphics?.quality === 'medium' || graphics?.quality === 'high'
@@ -147,6 +149,7 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
           ...state.settings.graphics,
           ...patch,
           brightness: normalizeGraphicsBrightness(patch.brightness ?? state.settings.graphics.brightness),
+          renderScale: normalizeGraphicsRenderScale(patch.renderScale ?? state.settings.graphics.renderScale),
         },
       };
       persistSettings(next);

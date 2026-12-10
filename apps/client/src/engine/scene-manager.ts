@@ -10,6 +10,7 @@ import {
   getWaveHeight,
   isPositionOverRaft,
   normalizeGraphicsBrightness,
+  normalizeGraphicsRenderScale,
   RUNNING_ROOM_CLOCK,
   type AvatarDNA,
   type ConstructData,
@@ -57,6 +58,7 @@ export type SceneMode = 'menu' | 'studio' | 'room';
 
 export interface GraphicsApplyOptions {
   brightness?: number;
+  renderScale?: number;
   fov: number;
   quality: GraphicsQuality;
 }
@@ -164,6 +166,7 @@ export class DriftSceneManager {
 
   private mode: SceneMode = 'menu';
   private quality: GraphicsQuality;
+  private renderScale: number = DEFAULT_USER_SETTINGS.graphics.renderScale;
   private brightness: number;
   private previewNightBrightnessFloor: number | null = null;
   private disposed = false;
@@ -193,6 +196,7 @@ export class DriftSceneManager {
     this.container = container;
     this.quality = options?.quality ?? DEFAULT_USER_SETTINGS.graphics.quality;
     this.brightness = normalizeGraphicsBrightness(options?.brightness);
+    this.renderScale = normalizeGraphicsRenderScale(options?.renderScale);
     const initialFov = clampFov(options?.fov ?? DEFAULT_USER_SETTINGS.graphics.fov);
 
     const width = Math.max(1, container.clientWidth);
@@ -218,7 +222,7 @@ export class DriftSceneManager {
     this.renderer.localClippingEnabled = true;
     this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]),
+      Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]) * this.renderScale,
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.updateExposure();
@@ -586,13 +590,16 @@ export class DriftSceneManager {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    const oldScale = this.renderScale ?? DEFAULT_USER_SETTINGS.graphics.renderScale;
+    const scale = settings.renderScale === undefined ? oldScale : normalizeGraphicsRenderScale(settings.renderScale);
+    if (this.quality !== settings.quality || oldScale !== scale) {
+      this.renderScale = scale;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[settings.quality]) * scale);
+    }
     if (this.quality === settings.quality) return;
     if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
     this.quality = settings.quality;
 
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[settings.quality]),
-    );
     this.renderer.shadowMap.enabled = settings.quality !== 'low';
     this.oceanRenderer.setQuality(settings.quality);
     this.skyDome.setQuality(settings.quality);
