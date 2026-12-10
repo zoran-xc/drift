@@ -36,12 +36,12 @@ export const CONVECTIVE_GLSL = /* glsl */ `
     return vec4(cloudLighting(palette,direct,.43), (1.-exp(-depth))*presence);
   }
 
-  vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette) {
+  vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette, vec2 anchor) {
     float tower = max(smoothstep(.23,.87,uStorm) * (1. - uCloudStructure.x), uCloudStructure.y);
     float presence = smoothstep(.095,.24,dir.y) * smoothstep(.044,.265,uCloudCover);
     if (presence < .002) return vec4(0.);
     float edge = mix(.620,.468,smoothstep(.23,.92,uCloudCover));
-    vec2 base = projection + uCloudDrift.xy;
+    vec2 base = projection + uCloudDrift.xy + anchor;
     // Keep the original wind-stretched footprints in the same sky, then
     // intersect their vertical density profile instead of layering cards.
     vec2 span = projection * mix(.46,1.58,tower) * uCloudAltitudes.y / uCloudAltitudes.x;

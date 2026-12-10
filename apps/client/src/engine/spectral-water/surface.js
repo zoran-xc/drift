@@ -1,4 +1,5 @@
 import { FLOTSAM_SPAWN_TINT } from '../flotsam-spawn-overlay.js';
+import { CLOUD_SHADOW_RECEIVER_GLSL } from '../cloud-shadows.js';
 import { HURRICANE_SWELL } from '../hurricane-swell.js';
 import { CROSSING_SEAS } from '../crossing-seas.js';
 import { MARINE_MIST } from '../marine-mist.js';
@@ -129,6 +130,7 @@ varying float vStormLip;
 ${UNDERWATER_SURFACE}
 ${MARINE_MIST}
 ${FLOTSAM_SPAWN_TINT}
+${CLOUD_SHADOW_RECEIVER_GLSL}
 
 void main() {
   vec3 view = cameraPosition - vWorld;
@@ -150,7 +152,9 @@ void main() {
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   float unresolved = max(0.0, s1.z + s1.w - dot(s1.xy, s1.xy))
     + max(0.0, s2.z + s2.w - dot(s2.xy, s2.xy)) * 0.36;
+  float direct = driftCloudReceiver(vWorld);
   float nv = max(0.0, dot(N, V)), nl = max(0.0, dot(N, L));
+  nl *= direct;
   float fresnel = 0.023 + 0.977 * pow(1.0 - nv, 5.0);
   float sky = mix(0.14, 1.0, uDaylight);
   vec3 navy = mix(vec3(0.013, 0.100, 0.146), vec3(0.006, 0.034, 0.063), uChop);
@@ -158,7 +162,7 @@ void main() {
   float crestLight = clamp(0.53 + vWorld.y * mix(0.49, 0.17, uChop), 0.06, 0.97);
   vec3 body = mix(navy, jade, crestLight) * sky * (0.61 + nl * 0.49);
   float transmission = pow(clamp(dot(V, normalize(-L + N * 0.28)), 0.0, 1.0), 3.0);
-  body += jade * transmission * crestLight * 0.42 * uReflection;
+  body += jade * transmission * crestLight * 0.42 * uReflection * direct;
 
   vec3 R = reflect(-V, N);
   vec3 reflection = mix(uHorizon * 0.91, uHorizon * vec3(0.38, 0.72, 1.07),
@@ -170,7 +174,7 @@ void main() {
   // Keep moon glints, but do not light up the whole repeating shoulder of each ripple.
   float glint = mix(1.08, 1.8, uDaylight) * pow(nh, shininess);
   float sheen = mix(.026, .10, uDaylight) * pow(nh, 12.0);
-  color += uSunColor * uReflection * (glint + sheen);
+  color += uSunColor * uReflection * (glint + sheen) * direct;
 
   // Values below 1 correspond to spectral horizontal convergence. Time history
   // is already in .a: the patches persist and dissolve after the wave unfolds.

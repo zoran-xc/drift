@@ -1,11 +1,28 @@
 import { CONVECTIVE_GLSL } from './convective-volume.js';
 
+export const CLOUD_PARAMS_GLSL = /* glsl */ `
+  uniform vec3 uSunDirection, uMoonDirection;
+  uniform float uDaylight, uCloudCover, uCloudLayers, uStorm, uCloudLight, uStormCeiling;
+  uniform vec4 uCloudDrift, uCloudAltitudes;
+  uniform vec2 uHighCloudDrift, uCloudStructure;
+  uniform vec3 uCloudBands;
+`;
+
 /**
  * One bounded convective volume, with filtered footprints for distant clouds
  * and the stratiform layers. Marine altitude is measured in relative units.
  */
 export const CLOUD_GLSL = /* glsl */ `
   uniform highp sampler3D uCloudNoise;
+
+  // One texture-space anchor for visible banks and light rays launched from the ocean.
+  vec2 cloudWorldAnchor(vec2 worldXZ) {
+    return worldXZ * .0046;
+  }
+
+  vec2 bankProjection(vec3 dir) {
+    return dir.xz * (.245 * uCloudAltitudes.x / (max(0., dir.y) + .085));
+  }
 
   vec2 volumeField(vec3 p) {
     return textureLod(uCloudNoise, p, 0.).rg;
@@ -51,8 +68,8 @@ export const CLOUD_GLSL = /* glsl */ `
 
   // Base heights of ~0.7, ~1.1, ~3.4 and ~8 altitude units are projected
   // independently, so the layers have different apparent sizes and motion.
-  vec4 marineDeck(vec3 dir, float mip, CloudPalette palette) {
-    vec2 p = dir.xz * (.28 * uCloudAltitudes.x / (dir.y + .085));
+  vec4 marineDeck(vec3 dir, float mip, CloudPalette palette, vec2 anchor) {
+    vec2 p = dir.xz * (.28 * uCloudAltitudes.x / (dir.y + .085)) + anchor;
     vec2 uv = vec2(p.x + p.y * .20, p.y * 1.30) + uCloudDrift.xy + vec2(.26,.71);
     uv += vec2(.16,.27) * sin(dot(p,vec2(1.60,-.92))) + vec2(.21,-.11) * sin(dot(p,vec2(.70,1.81)));
     vec3 field = textureLod(uCloudNoise, vec3(uv, .56), max(0., mip - .08)).rgb;
@@ -82,8 +99,8 @@ export const CLOUD_GLSL = /* glsl */ `
 
   ${CONVECTIVE_GLSL}
 
-  vec4 middleClouds(vec3 dir, float mip) {
-    vec2 p = dir.xz * (.68 * uCloudAltitudes.z / (dir.y + .10));
+  vec4 middleClouds(vec3 dir, float mip, vec2 anchor) {
+    vec2 p = dir.xz * (.68 * uCloudAltitudes.z / (dir.y + .10)) + anchor;
     vec2 uv = vec2(p.x*.87 - p.y*.21, p.y*.84 + p.x*.27) + uCloudDrift.zw + vec2(.73,.46);
     uv += .16 * sin(vec2(dot(p,vec2(1.29,.78)),dot(p,vec2(.47,-1.56))));
     vec2 field = filteredVolumeField(vec3(uv, .42), mip + .37);
@@ -97,8 +114,8 @@ export const CLOUD_GLSL = /* glsl */ `
     return vec4(color, alpha * smoothstep(.34,.57,uCloudLayers) * smoothstep(.095,.29,dir.y));
   }
 
-  vec4 upperClouds(vec3 dir, float mip) {
-    vec2 p = dir.xz * (1.57 * uCloudAltitudes.w / (dir.y + .14));
+  vec4 upperClouds(vec3 dir, float mip, vec2 anchor) {
+    vec2 p = dir.xz * (1.57 * uCloudAltitudes.w / (dir.y + .14)) + anchor;
     vec2 uv = vec2(.43 * p.x + .19 * p.y, .96 * p.y - .53 * p.x) + uHighCloudDrift;
     // Wind-stretched filaments bend and merge rather than repeating straight bands.
     uv += vec2(.23,.38) * sin(dot(p,vec2(.87,.69))) + vec2(-.12,.17) * sin(dot(p,vec2(1.41,-.82)));
@@ -110,6 +127,25 @@ export const CLOUD_GLSL = /* glsl */ `
     float density = mix(filament,film,thinVeil * .72);
     vec3 color = mix(vec3(.048,.063,.102), vec3(.79,.88,.96), uDaylight);
     return vec4(color, density * wisps * mix(.44, .13, uStorm));
+  }
+
+  float cloudColumnVisibility(vec3 light, vec2 anchor) {
+    if (uCloudCover <= .018 || light.y <= .008) return 1.;
+    const float SHADOW_LOD = .54;
+    float visibility = 1.;
+    CloudPalette unused = CloudPalette(vec3(0.), vec3(0.), vec3(0.));
+    if (uStormCeiling < .985) {
+      if (uCloudLayers > .18 && uCloudBands.z > .005)
+        visibility *= 1. - upperClouds(light, SHADOW_LOD, anchor).a * uCloudBands.z;
+      if (uCloudLayers > .34 && uCloudBands.y > .005)
+        visibility *= 1. - middleClouds(light, SHADOW_LOD, anchor).a * uCloudBands.y;
+      if (uCloudBands.x > .005 && uCloudStructure.x < .999)
+        visibility *= 1. - convectiveClouds(light, bankProjection(light), SHADOW_LOD,
+          light, unused, anchor).a * uCloudBands.x * (1. - uCloudStructure.x);
+      if (uCloudCover > .34 && uCloudBands.x > .005)
+        visibility *= 1. - marineDeck(light, SHADOW_LOD, unused, anchor).a * uCloudBands.x * (1. - .8 * uCloudStructure.y);
+    }
+    return visibility * (1. - uStormCeiling * smoothstep(.001,.055,light.y));
   }
 
   vec3 galacticLight(vec3 dir, float starVis) {

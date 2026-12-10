@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
+import { CLOUD_SHADOW_RECEIVER_GLSL, createCloudShadowUniforms, type CloudShadowUniforms } from './cloud-shadows.js';
 import { RainImpacts, rainRandom } from './rain-impacts.js';
 
 const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
@@ -10,8 +11,6 @@ const RESERVE_WIDTH_SCALE = .69;
 const RAIN_HEIGHT = 19;
 // Each speed is n / 32; 4096 falls advance an exact multiple of the 128 recycled seeds.
 const RAIN_CLOCK_WRAP = 4096;
-const CLOUD_SCALE = 0.064;
-const CLOUD_PERIOD = 64;
 
 const rainVertex = /* glsl */ `
   attribute vec3 aRain;
@@ -73,23 +72,16 @@ const rainFragment = /* glsl */ `
   }
 `;
 
-const cloudDeclarations = /* glsl */ `
-  uniform vec2 uDriftCloudOffset;
-  uniform vec2 uDriftCloudProjection;
-  uniform float uDriftCloudCover;
-  uniform float uDriftCloudStrength;
-  varying vec3 vDriftCloudWorld;
-  float driftCloudHash(vec2 p) {
-    p = mod(p, 64.0);
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  }
-  float driftCloudNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(driftCloudHash(i), driftCloudHash(i + vec2(1.0, 0.0)), f.x),
-      mix(driftCloudHash(i + vec2(0.0, 1.0)), driftCloudHash(i + 1.0), f.x), f.y);
-  }
-`;
+const cloudDeclarations = CLOUD_SHADOW_RECEIVER_GLSL + 'varying vec3 vDriftCloudWorld;\n';
+// Three sorts the shadow-casting sun before its non-shadow-casting fill light.
+// Inject before direct lighting accumulation; ambient, point lights, fill and emissives stay intact.
+const cloudLightChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'getDirectionalLightInfo( directionalLight, directLight );',
+  /* glsl */ `getDirectionalLightInfo( directionalLight, directLight );
+    #if UNROLLED_LOOP_INDEX == 0
+      directLight.color *= driftCloudReceiver(vDriftCloudWorld);
+    #endif`,
+);
 
 interface MaterialPatch {
   before: THREE.Material['onBeforeCompile'];
@@ -104,12 +96,8 @@ export class WeatherEffects {
   private readonly roots = new Set<THREE.Object3D>();
   private readonly patched = new Map<THREE.Material, MaterialPatch>();
   private readonly scanned = new Set<THREE.Material>();
-  private readonly cloudUniforms = {
-    uDriftCloudOffset: { value: new THREE.Vector2() },
-    uDriftCloudProjection: { value: new THREE.Vector2() },
-    uDriftCloudCover: { value: 0 },
-    uDriftCloudStrength: { value: 0 },
-  };
+  private cloudUniforms = createCloudShadowUniforms();
+  private readonly receiverUniforms = { uDriftCloudReceiverEnabled: { value: 1 } };
   private readonly rainColor = new THREE.Color(0xc1dbf3);
   private readonly rainNightColor = new THREE.Color(0x758cba);
   private scanCooldown = 0;
@@ -160,6 +148,19 @@ export class WeatherEffects {
     this.rain.visible = false;
   }
 
+  public setCloudShadows(uniforms: CloudShadowUniforms): void {
+    this.cloudUniforms = uniforms;
+    this.scanCooldown = 0;
+  }
+
+  public setCloudShadowsEnabled(enabled: boolean): void {
+    this.receiverUniforms.uDriftCloudReceiverEnabled.value = enabled ? 1 : 0;
+  }
+
+  public applyWaterCloudShadows(material: THREE.ShaderMaterial): void {
+    if (material.uniforms['uDriftCloudMap']) Object.assign(material.uniforms, this.cloudUniforms, this.receiverUniforms);
+  }
+
   public addCloudShadowsTo(root: THREE.Object3D): void {
     this.roots.add(root);
     this.scanCooldown = 0;
@@ -203,19 +204,7 @@ export class WeatherEffects {
       this.rain.geometry.setDrawRange(0, Math.ceil(count) * 2);
     }
 
-    const shadow = this.cloudUniforms;
-    const strength = underwater ? 0 : atmosphere.shadowStrength * (quality === 'low' ? 0.65 : 1);
-    shadow.uDriftCloudStrength.value = strength;
-    shadow.uDriftCloudCover.value = atmosphere.sky.cloudCover;
-    shadow.uDriftCloudOffset.value.copy(atmosphere.cloudWind)
-      .multiplyScalar(atmosphere.weatherTime * CLOUD_SCALE);
-    shadow.uDriftCloudOffset.value.x %= CLOUD_PERIOD;
-    shadow.uDriftCloudOffset.value.y %= CLOUD_PERIOD;
-    const light = atmosphere.lightDirection;
-    const projection = CLOUD_SCALE / Math.max(0.27, light.y);
-    shadow.uDriftCloudProjection.value.set(light.x * projection, light.z * projection);
-
-    if (strength <= 0.003) return;
+    if (!this.cloudUniforms.uDriftCloudMap.value) return;
     this.scanCooldown -= dt;
     if (this.scanCooldown > 0) return;
     this.scanCooldown = 0.6;
@@ -243,8 +232,8 @@ export class WeatherEffects {
     const compile: THREE.Material['onBeforeCompile'] = (shader, renderer) => {
       before.call(material, shader, renderer);
       if (!shader.vertexShader.includes('#include <worldpos_vertex>')
-        || !shader.fragmentShader.includes('#include <lights_fragment_end>')) return;
-      Object.assign(shader.uniforms, this.cloudUniforms);
+        || !shader.fragmentShader.includes('#include <lights_fragment_begin>')) return;
+      Object.assign(shader.uniforms, this.cloudUniforms, this.receiverUniforms);
       shader.vertexShader = 'varying vec3 vDriftCloudWorld;\n' + shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         /* glsl */ `#include <worldpos_vertex>
@@ -257,22 +246,11 @@ export class WeatherEffects {
         #endif
         vDriftCloudWorld = (modelMatrix * driftWorld).xyz;`,
       );
-      shader.fragmentShader = cloudDeclarations + shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        /* glsl */ `#include <lights_fragment_end>
-        if (uDriftCloudStrength > 0.003) {
-          vec2 p = vDriftCloudWorld.xz * 0.064
-            + uDriftCloudProjection * (13.0 - vDriftCloudWorld.y) - uDriftCloudOffset;
-          float cloud = 0.72 * driftCloudNoise(p) + 0.28 * driftCloudNoise(p * 2.0 + 19.0);
-          float edge = mix(0.73, 0.32, uDriftCloudCover);
-          float transmitted = 1.0 - smoothstep(edge - 0.13, edge + 0.10, cloud) * uDriftCloudStrength;
-          reflectedLight.directDiffuse *= transmitted;
-          reflectedLight.directSpecular *= transmitted;
-        }`,
-      );
+      shader.fragmentShader = cloudDeclarations +
+        shader.fragmentShader.replace('#include <lights_fragment_begin>', cloudLightChunk);
     };
     material.onBeforeCompile = compile;
-    material.customProgramCacheKey = () => `${cacheKey.call(material)}|drift-cloud-mask-1`;
+    material.customProgramCacheKey = () => `${cacheKey.call(material)}|drift-cloud-visibility`;
     material.needsUpdate = true;
     this.patched.set(material, { before, cacheKey, compile });
   }
