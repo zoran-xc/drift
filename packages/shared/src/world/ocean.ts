@@ -82,6 +82,13 @@ export function getSnapshotDayOffsetSec(snapshot: Pick<WorldSnapshot, 'dayTime' 
   return (savedPhase - getOceanDay(getOceanTimeSec(snapshot.worldTimeMs), snapshot.worldSeed)) * DAY_LENGTH_SEC;
 }
 
+/** Anchor on the saved day's midnight, keeping its in-game hour and simulation clock. */
+export function getSnapshotSeasonEpochSec(snapshot: Pick<WorldSnapshot, 'dayTime' | 'dayOffsetSec' | 'worldSeed' | 'updatedAt' | 'worldTimeMs' | 'seasonEpochSec'>): number {
+  if (typeof snapshot.seasonEpochSec === 'number' && Number.isFinite(snapshot.seasonEpochSec)) return snapshot.seasonEpochSec;
+  const sec = getOceanTimeSec(getSnapshotWorldTimeMs(snapshot));
+  return sec - getOceanDay(sec, snapshot.worldSeed, getSnapshotDayOffsetSec(snapshot)) * DAY_LENGTH_SEC;
+}
+
 /** Deterministic environmental clock; room, replay and save sample the same forecast. */
 export function getOceanEnvironment(timeSec: number, worldSeed = 0, dayOffsetSec = 0) {
   const weather = getOceanWeather(timeSec, worldSeed);

@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { marineCloudTarget, type CloudForm } from './marine-weather.js';
 import {
-  getOceanCloudTravel, getOceanEnvironment, getOceanTimeSec, getWindWaveHeading, mixSea, mixSky,
+  getOceanCalendar, getOceanCloudTravel, getOceanEnvironment, getOceanSeasonMidpoint, getOceanSolar, getOceanTimeSec, getWindWaveHeading, mixSea, mixSky,
   sampleOceanWind, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
-  type OceanWindVector, type SeaState, type SeaStateId, type SkyState, type SkyStateId,
+  type OceanSeason, type OceanWindVector, type SeaState, type SeaStateId, type SkyState, type SkyStateId,
 } from '@drift/shared';
 
 export interface OceanPreviewControls {
   sea: SeaStateId | 'auto' | number;
   sky: SkyStateId | 'auto' | number;
   hour: number | null;
+  season?: OceanSeason | 'auto';
   playing: boolean;
   precipitation?: number | null;
   fog?: number | null;
@@ -82,6 +83,7 @@ export class OceanAtmosphere {
   public sea: SeaState = SEA_STATES[1];
   public sky: SkyState = SKY_STATES[1];
   public daylight = 1;
+  public twilight = 0;
   public keyIntensity = 1.9;
   public fillIntensity = 0.4;
   public hemiIntensity = 1.15;
@@ -116,7 +118,7 @@ export class OceanAtmosphere {
   }
 
   public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null,
-    eyeX = 0, eyeZ = 0, dayOffsetSec = 0): void {
+    eyeX = 0, eyeZ = 0, dayOffsetSec = 0, seasonEpochSec?: number): void {
     const p = this.preview;
     if (p?.playing) {
       this.previewTime += dt;
@@ -179,11 +181,10 @@ export class OceanAtmosphere {
     this.waveTime = this.spectralTime % WAVE_PERIOD_SEC;
     if (p) this.previewHour = p.hour ?? (this.previewHour + (p.playing ? dt * 0.2 : 0)) % 24;
     this.hour = p ? this.previewHour : world ? env.day * 24 : MENU_HOUR;
-    const angle = (this.hour - 6) * Math.PI / 12;
-    const across = Math.cos(angle);
-    const overhead = Math.sin(angle);
-    this.sunDirection.set(0.78 * across - 0.42 * overhead, 0.84 * overhead,
-      -0.62 * across - 0.53 * overhead).normalize();
+    const yearDay = p?.season && p.season !== 'auto' ? getOceanSeasonMidpoint(p.season)
+      : world && seasonEpochSec !== undefined ? getOceanCalendar(time, seasonEpochSec).yearDay : undefined;
+    const solar = getOceanSolar(this.hour, yearDay);
+    this.sunDirection.set(solar.direction.x, solar.direction.y, solar.direction.z);
     const heading = THREE.MathUtils.degToRad(p?.sunHeading ?? 0);
     if (heading) {
       this.sunDirection.set(
@@ -193,8 +194,8 @@ export class OceanAtmosphere {
       );
     }
     this.moonDirection.copy(this.sunDirection).negate();
-    this.daylight = smoothStep(-0.16, 0.22, this.sunDirection.y);
-    const twilight = (1 - smoothStep(0.02, 0.45, Math.abs(this.sunDirection.y))) * this.daylight;
+    this.daylight = solar.daylight;
+    this.twilight = solar.twilight;
     const storm = this.sky.storm;
     const cover = this.sky.cloudCover;
     this.weatherTime = p ? this.previewTime + 2.2 : saved ? time : this.spectralTime;
@@ -233,14 +234,15 @@ export class OceanAtmosphere {
     const ready = smoothStep(.48, .82, this.sky.cloudCover);
     this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain * ready, ease);
     // Thin dawn mist, instead of a repeating heavy fog pulse every few minutes.
-    const dawn = smoothStep(3.5, 5.5, this.hour) * (1 - smoothStep(6.1, 8.5, this.hour));
+    const dawn = smoothStep(solar.sunrise - 1.5, solar.sunrise - .3, this.hour)
+      * (1 - smoothStep(solar.sunrise + .2, solar.sunrise + 2, this.hour));
     const backgroundMist = world || p ? dawn * (.13 + .20 * env.weather.clouds) : 0;
     const rainMist = smoothStep(.37, .94, this.precipitation) * .94;
     const autoFog = Math.max(backgroundMist, rainMist);
     const fog = p?.fog == null || !Number.isFinite(p.fog) ? autoFog : THREE.MathUtils.clamp(p.fog, 0, 1);
     this.seaFog = THREE.MathUtils.lerp(this.seaFog, fog, ease);
     this.horizonColor.copy(NIGHT_HORIZON).lerp(DAY_HORIZON, this.daylight)
-      .lerp(SUNSET_HORIZON, twilight * 0.76)
+      .lerp(SUNSET_HORIZON, this.twilight * .19)
       .lerp(STORM_HORIZON, storm * (0.10 + this.daylight * 0.85))
       .lerp(STORM_DARK, this.stormCeiling * .82);
     this.fogColor.copy(MIST_NIGHT).lerp(MIST_DAY, this.daylight)
@@ -248,7 +250,7 @@ export class OceanAtmosphere {
     this.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, this.daylight);
     const overcast = smoothStep(0.3, 0.94, Math.max(storm, cover * 0.74));
     this.sunColor.copy(MOON_TINT).lerp(SUN_DAY, this.daylight)
-      .lerp(SUN_LOW, twilight * 0.85).lerp(CLOUD_LIGHT, overcast * this.daylight * 0.82);
+      .lerp(SUN_LOW, this.twilight * .85).lerp(CLOUD_LIGHT, overcast * this.daylight * 0.82);
     this.fillColor.copy(FILL_NIGHT).lerp(FILL_DAY, this.daylight)
       .lerp(FILL_OVERCAST, overcast * this.daylight);
     if (this.sunDirection.y > 0) this.lightDirection.copy(this.sunDirection);

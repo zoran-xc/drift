@@ -1,4 +1,9 @@
 export const english: Readonly<Record<string, string>> = {
+  "春季": "Spring",
+  "夏季": "Summer",
+  "秋季": "Autumn",
+  "冬季": "Winter",
+  "{0} · {1} 月 {2} 日 · {3}": "{0} · Month {1}, Day {2} · {3}",
   "装备槽 {0}": "Equipment slot {0}",
   "物品栏分类": "Inventory tabs",
   "防风兜帽": "Windproof hood",

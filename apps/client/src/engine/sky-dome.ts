@@ -21,7 +21,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMistColor;
   uniform float uSeaFog, uMistLightStrength;
   uniform vec3 uMistLightDirection, uMistLightColor;
-  uniform float uUseHorizonColor;
+  uniform float uUseHorizonColor, uTwilight;
   varying vec3 vSkyDirection;
 
   float hash(vec2 p) {
@@ -78,7 +78,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec2 cloudAnchor = cloudWorldAnchor(seaOrigin);
     // Derivatives must run before the sky/horizon branches diverge.
     float cloudMip = cloudPixelMip(cloudProjection);
-    float warmBand = (1.0 - smoothstep(0.015, 0.32, abs(sun.y + 0.045)));
+    float warmBand = uTwilight;
     float sunAlign = max(dot(sun, dir), 0.0);
     float moonAlign = max(dot(moon, dir), 0.0);
 
@@ -92,8 +92,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.68, pow(elev, 0.74)));
 
     // Warm light stays near the rising/setting sun, leaving the opposite horizon cool.
-    vec3 sunset = vec3(0.94, 0.32, 0.135);
-    sky += sunset * (warmBand * exp(-elev * 6.0) * pow(sunAlign, 2.1) * (1.0 - 0.65 * uStorm));
+    vec3 sunset = vec3(0.64, 0.31, 0.20);
+    sky += sunset * (warmBand * exp(-elev * 6.0) * pow(sunAlign, 2.8) * (1.0 - 0.65 * uStorm));
     sky += vec3(0.38, 0.18, 0.26) * warmBand * exp(-elev * 3.7) * 0.24 * (1.0 - 0.75 * uStorm);
 
     float sunAbove = smoothstep(-0.022, 0.035, sun.y);
@@ -160,6 +160,7 @@ export interface SkyAtmosphere {
   sunDirection: THREE.Vector3;
   moonDirection: THREE.Vector3;
   daylight: number;
+  twilight?: number;
   horizonColor?: THREE.Color;
   fogColor?: THREE.Color;
   seaFog?: number;
@@ -196,6 +197,7 @@ export class SkyDome {
     uMistLightColor: { value: new THREE.Color() },
     uUseHorizonColor: { value: 0 },
     uDaylight: { value: 1 },
+    uTwilight: { value: 0 },
     uCloudCover: { value: 0.42 },
     uCloudLayers: { value: 0.2 },
     uStorm: { value: 0 },
@@ -247,6 +249,7 @@ export class SkyDome {
     this.sunDirection.copy(state.sunDirection);
     this.uniforms.uMoonDirection.value.copy(state.moonDirection);
     this.uniforms.uDaylight.value = state.daylight;
+    this.uniforms.uTwilight.value = state.twilight ?? 0;
     this.uniforms.uCloudCover.value = state.cloudCover;
     this.uniforms.uCloudLayers.value = state.cloudLayers;
     this.uniforms.uStorm.value = state.storm;

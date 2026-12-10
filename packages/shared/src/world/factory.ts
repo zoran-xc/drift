@@ -175,6 +175,7 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     mode: data.mode === 'chill' ? 'chill' : 'standard',
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+    ...(typeof data.seasonEpochSec === 'number' && Number.isFinite(data.seasonEpochSec) ? { seasonEpochSec: data.seasonEpochSec } : {}),
     ...(typeof data.dayOffsetSec === 'number' && Number.isFinite(data.dayOffsetSec) ? { dayOffsetSec: data.dayOffsetSec } : {}),
     dayTime: typeof data.dayTime === 'number' && Number.isFinite(data.dayTime) ? data.dayTime : 0.25,
     ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0

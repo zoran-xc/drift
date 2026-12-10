@@ -13,6 +13,7 @@ export * from './registries/items.js';
 export * from './registries/water-materials.js';
 export * from './registries/blocks.js';
 export * from './world/ocean.js';
+export * from './world/ocean-calendar.js';
 export * from './world/ocean-current.js';
 export * from './world/room-clock.js';
 export * from './world/buoyancy.js';

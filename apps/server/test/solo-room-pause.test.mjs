@@ -232,6 +232,7 @@ test('new room synchronizes nearby starter debris once, and reopening a checkpoi
   assert.equal(saved.flotsam[0].active, false);
   assert.equal(saved.flotsam[0].passingShipId, undefined);
   assert.equal(saved.flotsam[1].passingShipId, snapshot.constructs[0].id);
+  assert.ok(Number.isFinite(saved.seasonEpochSec));
   assert.ok(saved.nextFlotsamEmergenceAt > saved.worldTimeMs);
   await host.leave(true);
   const reopened = await connection.create(WORLD_ROOM_NAME, { ...options, snapshot: saved });

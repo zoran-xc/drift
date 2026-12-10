@@ -2,8 +2,8 @@ import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
 import { MARINE_PRESETS, type CloudForm } from '../engine/marine-weather.js';
-import { FLOTSAM_SPAWN_CONFIG, FLOTSAM_VARIANTS, RESOURCE_PARCEL_MIN, RESOURCE_STACK_LIMIT, getItemDef,
-  type FlotsamKind, type WaterImpactMaterial } from '@drift/shared';
+import { FLOTSAM_SPAWN_CONFIG, FLOTSAM_VARIANTS, RESOURCE_PARCEL_MIN, RESOURCE_STACK_LIMIT, getItemDef, OCEAN_SEASON_LABELS,
+  type FlotsamKind, type OceanSeason, type WaterImpactMaterial } from '@drift/shared';
 import type { DemoResourceId, OceanDemoDrop } from '../engine/ocean-demo-drops.js';
 import type { FlotsamSpawnPreview } from '../engine/flotsam-spawn-overlay.js';
 import { useAppStore } from '../stores/app-store.js';
@@ -38,6 +38,7 @@ const CLOUD_LABELS: Record<CloudForm, string> = {
   auto: '随天气', cumulus: '低层积云', stratus: '低层层云', altocumulus: '中层高积云',
   cirrus: '高层卷云', nimbostratus: '雨层云', cumulonimbus: '积雨云',
 };
+const SEASONS = { auto: '随世界日历', ...OCEAN_SEASON_LABELS };
 const RAIN_LABELS = ['无雨', '小雨', '中雨', '大雨', '暴雨'];
 type PresetId = keyof typeof PRESETS;
 
@@ -105,7 +106,7 @@ export function OceanDebugPanel({ state, onChange }: {
   const quality = useSettingsStore((s) => s.settings.graphics.quality);
   const updateGraphics = useSettingsStore((s) => s.updateGraphics);
   const update = (patch: Partial<OceanPreviewControls>) => {
-    const tuneWeather = Object.keys(patch).some((key) => !['playing', 'hour', 'lightExposure', 'sunHeading'].includes(key));
+    const tuneWeather = Object.keys(patch).some((key) => !['playing', 'hour', 'lightExposure', 'sunHeading', 'season'].includes(key));
     onChange({ ...state, preset: tuneWeather ? 'custom' : preset, controls: { ...controls, ...patch } });
   };
   const applyPreset = (id: PresetId) => {
@@ -113,7 +114,7 @@ export function OceanDebugPanel({ state, onChange }: {
     const choice: Partial<OceanPreviewControls> = id === 'auto'
       ? { sea: 'auto', sky: 'auto', precipitation: null, fog: null }
       : MARINE_PRESETS[id];
-    onChange({ ...state, preset: id, controls: { ...DEFAULT_OCEAN_DEBUG.controls, hour: controls.hour, playing: controls.playing, ...choice } });
+    onChange({ ...state, preset: id, controls: { ...DEFAULT_OCEAN_DEBUG.controls, hour: controls.hour, playing: controls.playing, season: controls.season, ...choice } });
   };
   const sea = typeof controls.sea === 'number' ? controls.sea : 1;
   const sky = typeof controls.sky === 'number' ? controls.sky : 1;
@@ -210,6 +211,11 @@ export function OceanDebugPanel({ state, onChange }: {
       <details className="studio-weather-section">
         <summary>{t("时间、光照与海雾")}</summary>
         <div className="studio-section">
+          <div className="dx-select-field">
+            <label htmlFor="ocean-season">{t('季节预览')}</label>
+            <DxSelect<OceanSeason | 'auto'> id="ocean-season" label={t('季节预览')} value={controls.season ?? 'auto'}
+              options={options(SEASONS)} onChange={(season) => update({ season })} />
+          </div>
           <Dial label={t("时刻")} scroll value={hour} min={0} max={24} step={.05}
             reading={controls.hour === null ? t("昼夜循环") : clockLabel(hour)} onChange={(hour) => update({ hour })} />
           <Dial label={t("日月方位偏移")} value={controls.sunHeading ?? 0} min={-180} max={180} step={1}

@@ -107,6 +107,8 @@ export interface WorldSnapshot {
   worldTimeMs?: number;
   /** Keeps saved daylight phase independent of the world/simulation clock. */
   dayOffsetSec?: number;
+  /** Solar time at the first summer midnight, kept across saves. */
+  seasonEpochSec?: number;
   constructs: ConstructData[];
   players: Record<string, PlayerSaveData>;
   /** Optional for older schema-v1 worlds. Coordinates and velocity are authoritative. */

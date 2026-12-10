@@ -3,6 +3,7 @@ export interface RoomClockState {
   readonly pausedAtMs: number | null;
   readonly pausedTotalMs: number;
   readonly dayOffsetSec?: number;
+  readonly seasonEpochSec?: number;
 }
 
 export const RUNNING_ROOM_CLOCK: RoomClockState = { pausedAtMs: null, pausedTotalMs: 0 };

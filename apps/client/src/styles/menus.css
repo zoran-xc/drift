@@ -135,6 +135,12 @@
   transform: rotate(45deg);
 }
 
+.dx-world-calendar {
+  margin: 8px 0 0;
+  color: var(--hud-bone-dim);
+  font: 600 13px/1.4 var(--hud-sans);
+  font-variant-numeric: tabular-nums;
+}
 .dx-pause-head {
   display: flex;
   flex-direction: column;

@@ -10,6 +10,7 @@ import {
   getRoomTimeMs,
   getSnapshotWorldTimeMs,
   getSnapshotDayOffsetSec,
+  getSnapshotSeasonEpochSec,
   getWaveHeight,
   isPositionOverRaft,
   normalizeGraphicsBrightness,
@@ -194,6 +195,7 @@ export class DriftSceneManager {
   private menuWorld: WorldSnapshot | null = null;
   private menuWorldTimeMs: number | null = null;
   private menuDayOffsetSec = 0;
+  private menuSeasonEpochSec: number | undefined;
   private menuAvatarDna = DEFAULT_AVATAR_DNA;
   private roomPlayersData: RoomPlayerVisual[] = [];
   private localUserId: string | null = null;
@@ -574,6 +576,7 @@ export class DriftSceneManager {
     this.menuWorld = snapshot;
     this.menuWorldTimeMs = snapshot ? getSnapshotWorldTimeMs(snapshot) : null;
     this.menuDayOffsetSec = snapshot ? getSnapshotDayOffsetSec(snapshot) : 0;
+    this.menuSeasonEpochSec = snapshot ? getSnapshotSeasonEpochSec(snapshot) : undefined;
     this.setPreviewNightBrightnessFloor(snapshot ? 1.35 : null);
     if (this.mode === 'menu') this.applyMenuWorld();
   }
@@ -1042,7 +1045,8 @@ export class DriftSceneManager {
     const sky = this.atmosphere;
     sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs,
       this.mode === 'menu' ? this.menuWorldTimeMs : null, this.camera.position.x, this.camera.position.z,
-      this.mode === 'menu' ? this.menuDayOffsetSec : this.worldClock.dayOffsetSec ?? 0);
+      this.mode === 'menu' ? this.menuDayOffsetSec : this.worldClock.dayOffsetSec ?? 0,
+      this.mode === 'menu' ? this.menuSeasonEpochSec : this.worldClock.seasonEpochSec);
     this.updateExposure();
     this.skyFogColor.copy(sky.fogColor);
     this.skyBgColor.copy(sky.horizonColor);
@@ -1057,6 +1061,7 @@ export class DriftSceneManager {
       sunDirection: sky.sunDirection,
       moonDirection: sky.moonDirection,
       daylight: sky.daylight,
+      twilight: sky.twilight,
       horizonColor: sky.horizonColor,
       fogColor: sky.fogColor,
       seaFog: sky.seaFog,

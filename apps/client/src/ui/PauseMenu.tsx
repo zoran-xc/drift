@@ -1,5 +1,6 @@
 import { t } from '../i18n/language.js';
-import { useState } from 'react';
+import { getOceanCalendar, getOceanTimeSec, getRoomTimeMs, OCEAN_SEASON_LABELS } from '@drift/shared';
+import { useEffect, useState } from 'react';
 import { getLastRoomCheckpoint, leaveCurrentRoom, requestManualSave } from '../net/room-client.js';
 import { resumeGameplay } from './resume-gameplay.js';
 import { useAppStore } from '../stores/app-store.js';
@@ -10,7 +11,18 @@ import { DxHints, DxPanel, DxRule } from './kit/index.js';
 /** ESC 暂停菜单：与主界面统一风格；房间码与船员列表只在这里出现。 */
 export function PauseMenu() {
   const roomMeta = useAppStore((s) => s.roomMeta);
-  const worldPaused = useAppStore((s) => s.roomClock?.pausedAtMs != null);
+  const clock = useAppStore((s) => s.roomClock);
+  const worldPaused = clock?.pausedAtMs != null;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!clock || worldPaused) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [clock, worldPaused]);
+  const calendar = clock?.seasonEpochSec !== undefined
+    ? getOceanCalendar(getOceanTimeSec(getRoomTimeMs(clock, now)), clock.seasonEpochSec) : null;
+  const clockLabel = calendar ? [Math.floor(calendar.hour), Math.floor(calendar.hour * 60) % 60]
+    .map(part => String(part).padStart(2, '0')).join(':') : '';
   const players = useAppStore((s) => s.players);
   const lastSavedAt = useAppStore((s) => s.lastSavedAt);
   const isHost = useAppStore((s) => s.isHost);
@@ -69,6 +81,8 @@ export function PauseMenu() {
               {worldPaused ? t('游戏已暂停') : t('暂停菜单')}
             </span>
             <h2 className="dx-title">{roomMeta?.worldName ?? t('漂流海域')}</h2>
+            {calendar && <p className="dx-world-calendar">{t('{0} · {1} 月 {2} 日 · {3}', t(OCEAN_SEASON_LABELS[calendar.season]),
+              calendar.month, calendar.day, clockLabel)}</p>}
             <DxRule />
           </div>
 

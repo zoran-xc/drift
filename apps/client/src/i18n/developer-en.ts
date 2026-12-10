@@ -1,4 +1,6 @@
 export const developerEnglish: Readonly<Record<string, string>> = {
+  "季节预览": "Season preview",
+  "随世界日历": "Follow world calendar",
   "自定义": "Custom",
   "晴空静海": "Clear & calm",
   "晴间多云": "Partly cloudy",
