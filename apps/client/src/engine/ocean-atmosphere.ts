@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  getOceanEnvironment, mixSea, mixSky, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
+  getOceanEnvironment, getOceanTimeSec, mixSea, mixSky, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
   type SeaState, type SeaStateId, type SkyState, type SkyStateId,
 } from '@drift/shared';
 
@@ -25,7 +25,6 @@ const CLOUD_LIGHT = new THREE.Color(0xc6d3e4);
 const FILL_DAY = new THREE.Color(0x9bdcff);
 const FILL_NIGHT = new THREE.Color(0x92a9e4);
 const FILL_OVERCAST = new THREE.Color(0xb5c8dc);
-const EPOCH_SEC = Date.UTC(2026, 0, 1) / 1000;
 const MENU_HOUR = 15.4;
 
 export class OceanAtmosphere {
@@ -63,28 +62,30 @@ export class OceanAtmosphere {
     this.initialized = false;
   }
 
-  public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now()): void {
+  public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null): void {
     const p = this.preview;
     if (p?.playing) this.previewTime += dt;
-    const time = room ? worldTimeMs * 0.001 - EPOCH_SEC : elapsed;
+    const saved = !room && savedTimeMs !== null && !p;
+    const world = room || saved;
+    const time = world ? getOceanTimeSec(saved ? savedTimeMs : worldTimeMs) : elapsed;
     const autoTime = p ? this.previewTime + 25 : time;
-    const env = getOceanEnvironment(autoTime, room ? this.seed : 0);
+    const env = getOceanEnvironment(autoTime, world ? this.seed : 0);
     const seaBlend = typeof p?.sea === 'number' ? THREE.MathUtils.clamp(p.sea, 0, SEA_STATES.length - 1) : null;
     const skyBlend = typeof p?.sky === 'number' ? THREE.MathUtils.clamp(p.sky, 0, SKY_STATES.length - 1) : null;
     const sea = seaBlend !== null ? mixSea(SEA_STATES[Math.floor(seaBlend)]!, SEA_STATES[Math.ceil(seaBlend)]!, seaBlend % 1)
       : p && p.sea !== 'auto' ? SEA_STATES.find((v) => v.id === p.sea) ?? env.sea
-      : room || p ? env.sea : SEA_STATES[1];
+      : world || p ? env.sea : SEA_STATES[1];
     const sky = skyBlend !== null ? mixSky(SKY_STATES[Math.floor(skyBlend)]!, SKY_STATES[Math.ceil(skyBlend)]!, skyBlend % 1)
       : p && p.sky !== 'auto' ? SKY_STATES.find((v) => v.id === p.sky) ?? env.sky
-      : room || p ? env.sky : SKY_STATES[1];
+      : world || p ? env.sky : SKY_STATES[1];
     const ease = this.initialized && p?.playing !== false ? 1 - Math.exp(-2.5 * dt) : 1;
     this.initialized = true;
     this.sea = mixSea(this.sea, sea, ease);
     this.sky = mixSky(this.sky, sky, ease);
-    this.spectralTime = p ? this.previewTime + 2.2 : time;
+    this.spectralTime = p ? this.previewTime + 2.2 : time + (saved ? elapsed : 0);
     this.waveTime = this.spectralTime % WAVE_PERIOD_SEC;
     if (p) this.previewHour = p.hour ?? (this.previewHour + (p.playing ? dt * 0.2 : 0)) % 24;
-    this.hour = p ? this.previewHour : room ? env.day * 24 : MENU_HOUR;
+    this.hour = p ? this.previewHour : world ? env.day * 24 : MENU_HOUR;
     const angle = (this.hour - 6) * Math.PI / 12;
     const across = Math.cos(angle);
     const overhead = Math.sin(angle);
@@ -95,8 +96,8 @@ export class OceanAtmosphere {
     const twilight = (1 - smoothStep(0.02, 0.45, Math.abs(this.sunDirection.y))) * this.daylight;
     const storm = this.sky.storm;
     const cover = this.sky.cloudCover;
-    this.weatherTime = this.spectralTime;
-    const windAngle = 0.44 + (room ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
+    this.weatherTime = saved ? time : this.spectralTime;
+    const windAngle = 0.44 + (world ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
     this.cloudWind.set(Math.cos(windAngle) * 1.55, Math.sin(windAngle) * 1.55);
     const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
     const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);

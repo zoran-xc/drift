@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from '../config/game-config.js';
+import type { WorldSnapshot } from '../types/world.js';
 
 export interface RaftWaveTransform {
   y: number;
@@ -35,6 +36,24 @@ export interface SkyState {
 
 const SEA_CYCLE = [1, 0, 1, 2, 3, 2] as const;
 export const DAY_LENGTH_SEC = 16 * 60;
+const OCEAN_EPOCH_MS = Date.UTC(2026, 0, 1);
+
+export function getOceanTimeSec(worldTimeMs: number): number {
+  return (worldTimeMs - OCEAN_EPOCH_MS) / 1000;
+}
+
+/** Legacy saves only have a daylight phase: map it to the prior cycle at save time. */
+export function getSnapshotWorldTimeMs(snapshot: Pick<WorldSnapshot, 'dayTime' | 'worldSeed' | 'updatedAt' | 'worldTimeMs'>): number {
+  if (typeof snapshot.worldTimeMs === 'number' && Number.isFinite(snapshot.worldTimeMs) && snapshot.worldTimeMs >= 0) {
+    return snapshot.worldTimeMs;
+  }
+  const phase = Number.isFinite(snapshot.dayTime) ? Math.min(0.999999, Math.max(0, snapshot.dayTime)) : 0.25;
+  // Snapshot noon is 0.25; the atmosphere uses local clock hours, where noon is 0.5.
+  const target = ((phase + 0.25) % 1) * DAY_LENGTH_SEC - Math.abs(snapshot.worldSeed % 997);
+  const saved = Math.max(OCEAN_EPOCH_MS, Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : OCEAN_EPOCH_MS);
+  const cycle = Math.floor((getOceanTimeSec(saved) - target) / DAY_LENGTH_SEC);
+  return OCEAN_EPOCH_MS + (cycle * DAY_LENGTH_SEC + target) * 1000;
+}
 const WEATHER_BEAT_SEC = 75;
 export const WAVE_PERIOD_SEC = 200 * Math.PI;
 
@@ -73,7 +92,7 @@ export function getOceanEnvironment(timeSec: number, worldSeed = 0): {
   return {
     sea: mixSea(SEA_STATES[a], SEA_STATES[b], blend),
     sky: mixSky(SKY_STATES[a], SKY_STATES[b], blend),
-    day: ((timeSec + seedPhase) % DAY_LENGTH_SEC) / DAY_LENGTH_SEC,
+    day: (((timeSec + seedPhase) % DAY_LENGTH_SEC + DAY_LENGTH_SEC) % DAY_LENGTH_SEC) / DAY_LENGTH_SEC,
   };
 }
 

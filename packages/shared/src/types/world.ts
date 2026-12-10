@@ -59,6 +59,8 @@ export interface WorldSnapshot {
   updatedAt: number;
   /** 昼夜进度 [0, 1)，0.25 为正午，0.75 为午夜 */
   dayTime: number;
+  /** Last saved authoritative environmental time, without offline elapsed time. */
+  worldTimeMs?: number;
   constructs: ConstructData[];
   players: Record<string, PlayerSaveData>;
   worldFlags: Record<string, boolean>;

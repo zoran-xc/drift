@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
-import { GAME_CONFIG } from '@drift/shared';
+import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
 import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
@@ -17,10 +17,15 @@ function syncOceanDebug(manager: DriftSceneManager, debug: OceanDebugState | nul
   manager.setOceanProbe(debug?.probe ?? false);
 }
 
-export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null }) {
+export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null; previewWorld?: WorldSnapshot | null }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const managerRef = useRef<DriftSceneManager | null>(null);
   const debugRef = useRef({ avatarDebug, oceanDebug });
+  const menuWorldRef = useRef(previewWorld);
+  useEffect(() => {
+    menuWorldRef.current = previewWorld;
+    managerRef.current?.setMenuWorld(previewWorld);
+  }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
   const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
@@ -90,6 +95,7 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
       mgr.applyUserSettings(currentSettings);
       mgr.setLocalUserId(state.user?.id ?? null);
       mgr.setMenuAvatarDNA(avatarState.dna);
+      mgr.setMenuWorld(menuWorldRef.current);
       mgr.setStudioConfig({
         action: avatarState.previewAction,
         terrainMode: avatarState.terrainMode,
@@ -136,7 +142,7 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
         mgr.demoOceanSplash(pendingDrop.material);
       }
       mgr.setWorldClock(state.roomClock);
-      mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
+      if (state.inRoom) mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
       const firstConstruct = state.activeSnapshot?.constructs[0];
       if (firstConstruct) {
         mgr.setConstruct(firstConstruct);
@@ -222,12 +228,12 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
 
   // 同步当前木筏结构
   useEffect(() => {
-    managerRef.current?.setEnvironmentSeed(roomMeta?.worldSeed ?? activeSnapshot?.worldSeed ?? 0);
+    if (inRoom) managerRef.current?.setEnvironmentSeed(roomMeta?.worldSeed ?? activeSnapshot?.worldSeed ?? 0);
     const firstConstruct = activeSnapshot?.constructs[0];
     if (firstConstruct) {
       managerRef.current?.setConstruct(firstConstruct);
     }
-  }, [activeSnapshot, roomMeta?.worldSeed]);
+  }, [activeSnapshot, inRoom, roomMeta?.worldSeed]);
 
   // 同步在线玩家列表，并在刚进入房间拿到服务端初始位姿时恢复本地存档坐标与快捷栏
   useEffect(() => {

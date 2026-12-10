@@ -10,7 +10,10 @@ import {
   ServerMessage,
   RUNNING_ROOM_CLOCK,
   canPauseRoom,
+  getOceanEnvironment,
+  getOceanTimeSec,
   getRoomTimeMs,
+  getSnapshotWorldTimeMs,
   setRoomClockPaused,
   createInitialPlayerSave,
   floatsInSeawater,
@@ -112,6 +115,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.creatorUserId = creatorAuth.userId;
     this.snapshot = migrateWorldSnapshot(options.snapshot);
     validateInitialRaftBounds(this.snapshot);
+    this.worldClock = { pausedAtMs: null, pausedTotalMs: Date.now() - getSnapshotWorldTimeMs(this.snapshot) };
 
     const roomCode = allocateRoomCode();
     const state = new WorldRoomState();
@@ -462,6 +466,9 @@ export class WorldRoom extends Room<WorldRoomState> {
 
   private trySendSnapshot(client: Client, reason: SnapshotSyncPayload['reason']): void {
     this.snapshot.updatedAt = Date.now();
+    this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
+    const clockPhase = getOceanEnvironment(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed).day;
+    this.snapshot.dayTime = (clockPhase + 0.75) % 1;
     const payload: SnapshotSyncPayload = { reason, snapshot: this.snapshot };
     try {
       client.send(ServerMessage.SNAPSHOT_SYNC, payload);

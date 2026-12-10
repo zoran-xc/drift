@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import {
   createStarterShipConstruct,
   DEFAULT_USER_SETTINGS,
+  DEFAULT_AVATAR_DNA,
   GAME_CONFIG,
   getRaftSpawnPoint,
   getRoomTimeMs,
+  getSnapshotWorldTimeMs,
   getWaveHeight,
+  isPositionOverRaft,
   RUNNING_ROOM_CLOCK,
   type AvatarDNA,
   type ConstructData,
@@ -16,6 +19,7 @@ import {
   type RoomClockState,
   type UserSettings,
   type WorldDropData,
+  type WorldSnapshot,
   type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
@@ -126,9 +130,13 @@ export class DriftSceneManager {
   private readonly skyFogColor = new THREE.Color(SKY_FOG_COLOR_HEX);
   private readonly skyBgColor = new THREE.Color(SKY_BG_COLOR_HEX);
   private readonly studioFocusWorld = new THREE.Vector3();
+  private readonly menuFocusWorld = new THREE.Vector3();
 
   private readonly starterConstruct: ConstructData;
   private roomConstruct: ConstructData | null = null;
+  private menuWorld: WorldSnapshot | null = null;
+  private menuWorldTimeMs: number | null = null;
+  private menuAvatarDna = DEFAULT_AVATAR_DNA;
   private roomPlayersData: RoomPlayerVisual[] = [];
   private localUserId: string | null = null;
   private hasInitialLocalPose = false;
@@ -388,8 +396,49 @@ export class DriftSceneManager {
     this.applyModeVisuals();
   }
 
+  public setMenuWorld(snapshot: WorldSnapshot | null): void {
+    if (this.menuWorld === snapshot) return;
+    this.menuWorld = snapshot;
+    this.menuWorldTimeMs = snapshot ? getSnapshotWorldTimeMs(snapshot) : null;
+    if (this.mode === 'menu') this.applyMenuWorld();
+  }
+
+  private getMenuSavePlayer() {
+    const players = this.menuWorld?.players;
+    if (!players) return undefined;
+    return (this.localUserId ? players[this.localUserId] : undefined) ?? Object.values(players)[0];
+  }
+
+  private applyMenuWorld(): void {
+    const saved = this.menuWorld;
+    const construct = saved?.constructs[0] ?? this.starterConstruct;
+    this.raftRenderer.setConstruct(construct);
+    this.atmosphere.seed = saved?.worldSeed ?? 0;
+    this.atmosphere.resetTransition();
+    const player = this.getMenuSavePlayer();
+    applyAvatarDNA(this.menuPlayer, player?.avatarDna ?? this.menuAvatarDna);
+    if (!saved) {
+      this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+      this.menuPlayer.rotation.y = 0.52;
+      return;
+    }
+    const spawn = getRaftSpawnPoint(construct);
+    const p = player?.position;
+    const position = p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) &&
+      p.y >= construct.origin.y + RAFT_DECK_TOP_Y - 0.1 && isPositionOverRaft(construct, p.x, p.z) ? p : spawn;
+    const x = position.x - construct.origin.x;
+    const z = position.z - construct.origin.z;
+    const cos = Math.cos(construct.yaw);
+    const sin = Math.sin(construct.yaw);
+    this.menuPlayer.position.set(cos * x - sin * z, position.y - construct.origin.y, sin * x + cos * z);
+    this.menuPlayer.rotation.y = player && Number.isFinite(player.yaw) ? player.yaw - construct.yaw : 0.52;
+  }
+
   public setMenuAvatarDNA(dna: AvatarDNA): void {
-    applyAvatarDNA(this.menuPlayer, dna);
+    this.menuAvatarDna = dna;
+    if (this.mode !== 'menu' || !this.getMenuSavePlayer()?.avatarDna) {
+      applyAvatarDNA(this.menuPlayer, dna);
+    }
     this.firstPersonBody.applyDNA(dna);
   }
 
@@ -435,6 +484,7 @@ export class DriftSceneManager {
   public setLocalUserId(userId: string | null): void {
     if (this.localUserId === userId) return;
     this.localUserId = userId;
+    if (this.mode === 'menu' && this.menuWorld) this.applyMenuWorld();
     if (this.mode === 'room') {
       this.remotePlayers.sync(
         this.roomPlayersData,
@@ -543,12 +593,15 @@ export class DriftSceneManager {
       this.underwater = false;
       if (this.mode === 'menu') {
         this.hasInitialLocalPose = false;
-        this.raftRenderer.setConstruct(this.starterConstruct);
+        this.applyMenuWorld();
         this.remotePlayers.clear();
         setPlayerHeldItem(this.menuPlayer, null);
         this.studioTerrainStage.update(false, 'flat', 0);
       } else {
         this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
+        this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+        this.menuPlayer.rotation.y = 0.52;
+        applyAvatarDNA(this.menuPlayer, this.menuAvatarDna);
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
       }
       this.firstPersonHand.group.visible = false;
@@ -643,7 +696,7 @@ export class DriftSceneManager {
     const sky = this.atmosphere;
     const visualDt = sky.preview?.playing === false ? 0 : dtSec;
     if (!worldFrozen) this.elapsedSec += visualDt;
-    sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs);
+    sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs, this.mode === 'menu' ? this.menuWorldTimeMs : null);
     this.skyFogColor.copy(sky.horizonColor);
     this.skyBgColor.copy(sky.horizonColor);
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -765,6 +818,10 @@ export class DriftSceneManager {
           this.camera.position.set(7.9, 3.9, 9.3);
           this.camera.lookAt(0.2, 0.48, -0.8);
         }
+      } else if (this.menuWorld) {
+        this.raftRenderer.getLocalBoundsCenter(this.menuFocusWorld);
+        this.raftRenderer.group.localToWorld(this.menuFocusWorld);
+        this.cameraRig.updateSavedWorld(this.camera, this.menuFocusWorld, this.raftRenderer.getBoundingRadius(), dtSec, this.elapsedSec);
       } else {
         this.cameraRig.updateMenu(this.camera, dtSec, this.elapsedSec);
       }

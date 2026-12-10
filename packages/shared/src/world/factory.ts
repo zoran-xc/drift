@@ -100,7 +100,9 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     mode: data.mode === 'chill' ? 'chill' : 'standard',
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
-    dayTime: typeof data.dayTime === 'number' ? data.dayTime : 0.25,
+    dayTime: typeof data.dayTime === 'number' && Number.isFinite(data.dayTime) ? data.dayTime : 0.25,
+    ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0
+      ? { worldTimeMs: data.worldTimeMs } : {}),
     constructs: Array.isArray(data.constructs) ? data.constructs : [createStarterShipConstruct()],
     players: data.players && typeof data.players === 'object' ? data.players : {},
     worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},

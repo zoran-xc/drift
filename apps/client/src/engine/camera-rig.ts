@@ -83,6 +83,28 @@ export class CameraRig {
     camera.lookAt(this.currentLookAt);
   }
 
+  public updateSavedWorld(
+    camera: THREE.PerspectiveCamera,
+    center: THREE.Vector3,
+    radius: number,
+    dtSec: number,
+    elapsedSec: number,
+  ): void {
+    const angle = 0.7 + Math.sin(elapsedSec * 0.25) * 0.07;
+    const distance = Math.max(5.8, radius * 2.7) * Math.max(1, 1.35 / camera.aspect);
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    const offset = camera.aspect >= 1.1 ? distance * 0.31 : 0;
+    this.targetPos.set(center.x + sin * distance, center.y + Math.max(2.9, radius * 1.35), center.z + cos * distance);
+    // Shift the framing, rather than moving the actual saved raft.
+    this.targetLookAt.set(center.x - cos * offset, center.y + 0.45, center.z + sin * offset);
+    const alpha = 1 - Math.exp(-5 * dtSec);
+    this.currentPos.lerp(this.targetPos, alpha);
+    this.currentLookAt.lerp(this.targetLookAt, alpha);
+    camera.position.copy(this.currentPos);
+    camera.lookAt(this.currentLookAt);
+  }
+
   public updateRoom(
     camera: THREE.PerspectiveCamera,
     raftCenter: THREE.Vector3,
