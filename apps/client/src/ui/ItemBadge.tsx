@@ -1,18 +1,32 @@
+import { useEffect, useState } from 'react';
 import { t } from '../i18n/language.js';
 import { getItemDef } from '@drift/shared';
 import { getItemPixelDataUrl } from '../assets/pixel-sprites.js';
+import { getCachedItemThumbnail, hasItemThumbnailModel, requestItemThumbnail } from '../assets/item-thumbnail.js';
 
 interface ItemBadgeProps {
   itemId: string;
   size?: number;
 }
 
-/**
- * 直接复用 16x16 统一像素图集渲染 2D 物品图标，确保 UI 与 3D 掉落物/手持物品 100% 像素级同源。
- */
+const TRANSPARENT_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 export function ItemBadge({ itemId, size = 28 }: ItemBadgeProps) {
   const def = getItemDef(itemId);
-  const src = getItemPixelDataUrl(itemId);
+  const hasModel = hasItemThumbnailModel(itemId);
+  const [resolved, setResolved] = useState<{ id: string; src: string | null }>();
+  const model = resolved?.id === itemId ? resolved.src : getCachedItemThumbnail(itemId);
+
+  useEffect(() => {
+    if (!hasModel) return;
+    let current = true;
+    void requestItemThumbnail(itemId).then(src => { if (current) setResolved({ id: itemId, src }); });
+    return () => { current = false; };
+  }, [hasModel, itemId]);
+
+  const waiting = hasModel && model === undefined;
+  const src = waiting ? TRANSPARENT_IMAGE : model ?? getItemPixelDataUrl(itemId);
+  const art = waiting ? 'pending' : model ? 'model' : 'pixel';
 
   return (
     <img
@@ -22,6 +36,8 @@ export function ItemBadge({ itemId, size = 28 }: ItemBadgeProps) {
       height={size}
       draggable={false}
       className="pixel-item-img"
+      data-item-art={art}
+      style={model ? { imageRendering: 'auto' } : undefined}
     />
   );
 }
