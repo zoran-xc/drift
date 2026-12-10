@@ -255,7 +255,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
               <div className="setting-row">
                 <div className="setting-label">
                   <span id="invert-hotbar-scroll-label">反转快捷栏滚轮方向</span>
-                  <small>默认按系统的滚动方向切换快捷槽</small>
+                  <small>只反转游戏内快捷槽轮换，不改变 macOS 或网页滚动。</small>
                 </div>
                 <button
                   type="button"
