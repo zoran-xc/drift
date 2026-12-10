@@ -14,10 +14,13 @@ import { CloseIcon } from './ui/icons.js';
 
 export function App() {
   useSyncExternalStore(subscribeLanguage, getLanguage);
+  const [worldPreviewId, setWorldPreviewId] = useState<string | null>(null);
   const [developerTab, setDeveloperTab] = useState<DeveloperTab>('ocean');
   const [oceanDebug, setOceanDebug] = useState<OceanDebugState>(DEFAULT_OCEAN_DEBUG);
   const inRoom = useAppStore((s) => s.inRoom);
   const activeModal = useAppStore((s) => s.activeModal);
+  const worlds = useAppStore((s) => s.worlds);
+  const selectedWorld = worlds.find((world) => world.worldId === worldPreviewId) ?? worlds[0] ?? null;
   const error = useAppStore((s) => s.error);
   const notice = useAppStore((s) => s.notice);
 
@@ -95,6 +98,10 @@ export function App() {
     return () => window.removeEventListener('keydown', handleEsc);
   }, []);
 
+  useEffect(() => {
+    if (activeModal !== 'worlds') setWorldPreviewId(null);
+  }, [activeModal]);
+
   // Notice 自动消失
   useEffect(() => {
     if (!notice) return undefined;
@@ -109,11 +116,12 @@ export function App() {
         oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
       {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
-      {inRoom ? <GameHud /> : activeModal !== 'studio' && <TitleMenu />}
+      {inRoom ? <GameHud /> : (activeModal === 'none' || activeModal === 'auth') && <TitleMenu />}
 
       {/* 统一二级浮层弹窗 */}
       {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}
-      {activeModal === 'worlds' && <WorldsModal onClose={() => setActiveModal('none')} />}
+      {activeModal === 'worlds' && <WorldsModal previewWorldId={selectedWorld?.worldId ?? null} onPreview={setWorldPreviewId}
+        onClose={() => { setWorldPreviewId(null); setActiveModal('none'); }} />}
       {activeModal === 'join' && <JoinRoomModal onClose={() => setActiveModal('none')} />}
       {activeModal === 'settings' && (
         <SettingsModal onClose={() => setActiveModal('none')} onOpenDeveloper={() => {

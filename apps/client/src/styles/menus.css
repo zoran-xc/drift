@@ -420,3 +420,150 @@
   .dx-stage .dx-nav-item,
   .dx-stage .dx-nav-item::before { transition: none; }
 }
+
+/* Submenus reuse the title/pause palette and leave the scene visible to the right. */
+.dx-stage--page {
+  z-index: 41;
+  justify-content: flex-start;
+  gap: clamp(18px, 3vh, 38px);
+  pointer-events: none;
+  background: linear-gradient(100deg, rgb(8 15 20 / 0.88), rgb(8 15 20 / 0.72) 34%, transparent 72%);
+}
+
+.dx-page-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  align-self: flex-start;
+  pointer-events: auto;
+}
+
+.dx-page-brand {
+  font: 800 20px/1 var(--hud-display);
+  letter-spacing: 0.12em;
+  color: var(--hud-bone);
+}
+
+.dx-page-back {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--hud-bone-dim);
+  padding: 6px 8px;
+  font: 600 13px/1.2 var(--hud-sans);
+  cursor: pointer;
+}
+
+.dx-page-back:hover { color: var(--hud-bone); background: rgb(255 255 255 / 0.09); }
+.dx-page-back span { font-size: 16px; }
+
+.dx-page-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 410px);
+  pointer-events: auto;
+}
+.dx-stage--page-wide .dx-page-pane { width: min(100%, 650px); }
+.dx-page-title { margin: 0 0 14px; }
+.dx-page-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px 8px 8px 2px;
+}
+.dx-page-muted { color: var(--hud-bone-dim); }
+.dx-world-list { margin: 12px 0; padding: 0; display: grid; gap: 5px; list-style: none; }
+.dx-world-row { display: flex; align-items: center; gap: 8px; border-radius: 5px; padding-right: 8px; }
+.dx-world-row.is-previewed,
+.dx-world-row:focus-within,
+.dx-world-row:hover { background: rgb(255 255 255 / 0.09); }
+.dx-world-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--hud-bone);
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.dx-world-open strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-world-open small { color: var(--hud-bone-dim); }
+.dx-world-open:disabled { opacity: 0.5; cursor: wait; }
+.dx-world-actions { display: flex; padding: 4px 8px; gap: 6px; }
+.dx-world-advanced label { margin: 10px 0; }
+.dx-world-advanced summary { cursor: pointer; color: var(--hud-bone-dim); }
+
+.dx-page-pane :is(.game-btn, .game-input, .toggle-btn, .studio-chip, .settings-tab, .studio-tab) {
+  border: 1px solid var(--hud-hair);
+  border-radius: 4px;
+  color: var(--hud-bone);
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: none;
+  text-shadow: none;
+  font-family: var(--hud-sans);
+}
+.dx-page-pane .game-btn--primary,
+.dx-page-pane :is(.settings-tab, .studio-tab, .studio-chip).is-active,
+.dx-page-pane .toggle-btn.is-on {
+  border-color: rgb(224 184 101 / 0.55);
+  background: rgb(224 184 101 / 0.19);
+  color: var(--hud-accent-hot);
+}
+.dx-page-pane :is(button, summary, input, select):focus-visible {
+  outline: 1px solid var(--hud-accent-hot);
+  outline-offset: -1px;
+}
+.dx-page-pane :is(.game-btn, .studio-chip, .studio-tab, .settings-tab):hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+.dx-page-pane .game-input option { background: #17242b; color: var(--hud-bone); }
+.dx-page-pane .game-field,
+.dx-page-pane .setting-label :is(span, label, small) { color: var(--hud-bone-dim); }
+.dx-page-pane .game-field > span { color: var(--hud-bone); }
+.dx-page-pane .dx-world-delete { color: #ff9a88; }
+.dx-page-settings :is(.settings-tabs, .dialog-footer),
+.dx-page-studio :is(.studio-tabs, .studio-gender-bar) {
+  background: transparent;
+  padding: 0 0 10px;
+  border: 0;
+}
+.dx-page-settings .settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.dx-page-settings .settings-tab { margin: 0; padding: 7px 11px; }
+.dx-page-settings .settings-body { padding: 0 0 12px; min-height: 0; }
+.dx-page-settings .dialog-footer { display: flex; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.dx-page-studio .studio-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.dx-page-studio .studio-body { overflow: visible; padding: 0; }
+.dx-page-studio :is(.studio-section-title, .studio-telemetry-row) { color: var(--hud-bone); }
+@media (max-width: 680px) {
+  .dx-stage--page { background: rgb(8 15 20 / 0.88); }
+  .dx-page-scroll { padding-right: 4px; }
+}
+.dx-page-brand { transform-origin: left center; animation: dx-brand-settle 0.2s var(--hud-ease) both; }
+@keyframes dx-brand-settle {
+  from { opacity: 0.75; transform: translateY(5px) scale(1.18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dx-page-brand { animation: none; }
+}
+.dx-page-pane :is(.studio-action-btn, .studio-ocean select, .keybind-row) {
+  border: 1px solid var(--hud-hair);
+  border-radius: 4px;
+  color: var(--hud-bone);
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: none;
+}
+.dx-page-pane .studio-action-btn.is-active {
+  border-color: rgb(224 184 101 / 0.55);
+  background: rgb(224 184 101 / 0.19);
+}
+.dx-page-pane :is(.studio-action-btn strong, .keybind-label span, .settings-group-title) { color: var(--hud-bone); }
+.dx-page-pane :is(.keybind-label small, .keybind-tip, .studio-ocean output) { color: var(--hud-bone-dim); }
+.dx-page-pane .studio-ocean input[type="range"] { accent-color: var(--hud-accent-hot); }

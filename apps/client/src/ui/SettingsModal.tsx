@@ -1,3 +1,4 @@
+import { MenuPage } from './MenuPage.js';
 import { getLanguage, setLanguage, t } from '../i18n/language.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -13,7 +14,7 @@ import {
 import { clearClientCachesAndReload, verifyClientVersion } from '../net/version.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
-import { CloseIcon, RefreshIcon } from './icons.js';
+import { RefreshIcon } from './icons.js';
 
 type SettingsTab = 'controls' | 'keybindings' | 'graphics' | 'version';
 
@@ -118,28 +119,8 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <dialog
-        open
-        className="game-dialog game-dialog--wide settings-dialog"
-        aria-labelledby="settings-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 id="settings-modal-title" className="dialog-title">{t("游戏设置")}</h2>
-            <p className="dialog-subtitle">{t("控制手感、自定义键位、画面品质与版本更新")}</p>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={t("关闭设置")}
-            onClick={onClose}
-          >
-            <CloseIcon size={18} />
-          </button>
-        </div>
-
+    <MenuPage title={t("游戏设置")} onBack={onClose} wide>
+      <div className="dx-page-settings">
         <div className="settings-tabs" role="tablist" aria-label={t("设置分类")}>
           <button
             type="button"
@@ -147,14 +128,14 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
             aria-selected={tab === 'controls'}
             className={`settings-tab ${tab === 'controls' ? 'is-active' : ''}`}
             onClick={() => setTab('controls')}
-          >{t("操作控制")}</button>
+          >{t("操作")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'keybindings'}
             className={`settings-tab ${tab === 'keybindings' ? 'is-active' : ''}`}
             onClick={() => setTab('keybindings')}
-          >{t("键位绑定")}{duplicatedCodes.size > 0 && <span className="tab-warn-dot" title={t("存在重复键位")} />}
+          >{t("键位")}{duplicatedCodes.size > 0 && <span className="tab-warn-dot" title={t("存在重复键位")} />}
           </button>
           <button
             type="button"
@@ -162,14 +143,14 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
             aria-selected={tab === 'graphics'}
             className={`settings-tab ${tab === 'graphics' ? 'is-active' : ''}`}
             onClick={() => setTab('graphics')}
-          >{t("画面与音频")}</button>
+          >{t("画面")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'version'}
             className={`settings-tab ${tab === 'version' ? 'is-active' : ''}`}
             onClick={() => setTab('version')}
-          >{t("版本与缓存")}</button>
+          >{t("版本")}</button>
         </div>
 
         <div className="dialog-body settings-body">
@@ -542,9 +523,8 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
             className="game-btn game-btn--ghost game-btn--sm"
             onClick={resetAllSettings}
           >{t("全部恢复默认")}</button>
-          <button type="button" className="game-btn game-btn--primary" onClick={onClose}>{t("完成")}</button>
         </div>
-      </dialog>
-    </div>
+      </div>
+    </MenuPage>
   );
 }

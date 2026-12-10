@@ -10,7 +10,7 @@ import type { PreviewActionId, TerrainTestMode } from '../engine/player-animatio
 import { sendUpdateAvatarDNA } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore, type StudioCameraPreset } from '../stores/avatar-store.js';
-import { CloseIcon } from './icons.js';
+import { MenuPage } from './MenuPage.js';
 import { OceanDebugPanel, type OceanDebugState } from './OceanDebugPanel.js';
 
 export type DeveloperTab = 'ocean' | 'actions' | 'body';
@@ -23,17 +23,17 @@ interface ActionStudioDrawerProps {
   onOceanChange: (state: OceanDebugState) => void;
 }
 
-const ACTION_LIST: readonly { id: PreviewActionId; label: string; desc: string }[] = [
-  { id: 'idle', label: '站立待机 (Foot IK)', desc: '呼吸 + 阶梯和斜坡的脚踏自适应' },
-  { id: 'walk', label: '自然行走', desc: '髋胸反向扭转 + 阶梯抬腿跨越 + 脚踝蹬地' },
-  { id: 'jog', label: '轻快小跑', desc: '介于走路和冲刺之间，轻微腾空' },
-  { id: 'run', label: '全速冲刺', desc: '前倾发力，单脚短触地，双脚明显腾空' },
-  { id: 'jump_cycle', label: '跳跃全循环', desc: '助跑 → 起跳 → 滞空 → 落地缓冲' },
-  { id: 'airborne', label: '滞空定格', desc: '空中踏步 + 双臂外展稳姿' },
-  { id: 'crouch_idle', label: '下蹲待机', desc: '低重心屈膝 + 脚掌踩平补偿' },
-  { id: 'crouch_walk', label: '潜行蹲走', desc: '压低躯干小步潜行' },
-  { id: 'swim_idle', label: '水中踩水', desc: '半倾斜漂浮 + 双臂对称拨水' },
-  { id: 'swim_move', label: '自由泳划水', desc: '前伸划水 + 外展曲肘移臂 + 绷脚打水' },
+const ACTION_LIST: readonly { id: PreviewActionId; label: string }[] = [
+  { id: 'idle', label: '站立待机 (Foot IK)' },
+  { id: 'walk', label: '自然行走' },
+  { id: 'jog', label: '轻快小跑' },
+  { id: 'run', label: '全速冲刺' },
+  { id: 'jump_cycle', label: '跳跃全循环' },
+  { id: 'airborne', label: '滞空定格' },
+  { id: 'crouch_idle', label: '下蹲待机' },
+  { id: 'crouch_walk', label: '潜行蹲走' },
+  { id: 'swim_idle', label: '水中踩水' },
+  { id: 'swim_move', label: '自由泳划水' },
 ];
 
 const TERRAIN_MODES: readonly { id: TerrainTestMode; label: string }[] = [
@@ -115,54 +115,39 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
   }
 
   return (
-    <aside className={`studio-overlay ${tab === 'ocean' ? 'studio-overlay--ocean' : ''}`} aria-label={t("开发者调试")}>
-      <div className="studio-drawer">
-        <header className="studio-header">
-          <div>
-            <h2 className="studio-title">{t("开发者调试")}</h2>
-            <p className="studio-subtitle">{tab === 'ocean' ? t("海浪、天气与水线") : t("拖拽环绕角色，滚轮缩放")}</p>
-          </div>
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onClose}
-            aria-label={t("返回设置")}
-          >
-            <CloseIcon size={16} />
-          </button>
-        </header>
-
+    <MenuPage title={t("开发者调试")} onBack={onClose}>
+      <div className="dx-page-studio">
         {/* 顶栏常驻：男女素体一键切换，随时比对肩宽、手臂与体态 */}
         {tab !== 'ocean' && <div className="studio-gender-bar">
           <button
             type="button"
             className={`studio-chip ${dna.gender === 'male' ? 'is-active' : ''}`}
             onClick={() => switchGender('male')}
-          >{t("男性素体 · 白平角裤")}</button>
+          >{t("男性")}</button>
           <button
             type="button"
             className={`studio-chip ${dna.gender === 'female' ? 'is-active' : ''}`}
             onClick={() => switchGender('female')}
-          >{t("女性素体 · 白背心三角裤")}</button>
+          >{t("女性")}</button>
         </div>}
 
         <div className="studio-tabs" role="tablist" aria-label={t("调试分类")}>
           <button type="button" role="tab" aria-selected={tab === 'ocean'}
-            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>{t("海况调试")}</button>
+            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>{t("海况")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'actions'}
             className={`studio-tab ${tab === 'actions' ? 'is-active' : ''}`}
             onClick={() => onTabChange('actions')}
-          >{t("动作与阶梯 IK")}</button>
+          >{t("动作")}</button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'body'}
             className={`studio-tab ${tab === 'body' ? 'is-active' : ''}`}
             onClick={() => onTabChange('body')}
-          >{t("肩宽与体态比例")}</button>
+          >{t("体型")}</button>
         </div>
 
         <div className="studio-body">
@@ -186,7 +171,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 绝区零式阶梯/斜坡 Foot IK 地面测试台 */}
               <div className="studio-section">
-                <span className="studio-section-title">{t("脚踏地形 IK 测试台（自动屈膝贴面）")}</span>
+                <span className="studio-section-title">{t("地形")}</span>
                 <div className="studio-chip-grid studio-chip-grid--3">
                   {TERRAIN_MODES.map((m) => (
                     <button
@@ -220,7 +205,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 播放速度与逐帧步进 */}
               <div className="studio-section">
-                <span className="studio-section-title">{t("播放与慢放检视")}</span>
+                <span className="studio-section-title">{t("播放")}</span>
                 <div className="studio-playback-row">
                   <div className="segment-group">
                     {SPEEDS.map((spd) => (
@@ -255,7 +240,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 全套动作状态切换 */}
               <div className="studio-section">
-                <span className="studio-section-title">{t("动作状态机")}</span>
+                <span className="studio-section-title">{t("动作")}</span>
                 <div className="studio-action-list">
                   {ACTION_LIST.map((item) => (
                     <button
@@ -268,7 +253,6 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
                       }}
                     >
                       <strong>{t(item.label)}</strong>
-                      <small>{t(item.desc)}</small>
                     </button>
                   ))}
                 </div>
@@ -276,7 +260,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
 
               {/* 右手挂点道具 */}
               <div className="studio-section">
-                <span className="studio-section-title">{t("右手挂点测试")}</span>
+                <span className="studio-section-title">{t("手持物品")}</span>
                 <div className="studio-chip-grid studio-chip-grid--4">
                   {HELD_ITEMS.map((item) => (
                     <button
@@ -411,6 +395,6 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
           )}
         </div>
       </div>
-    </aside>
+    </MenuPage>
   );
 }

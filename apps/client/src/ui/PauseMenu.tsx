@@ -56,10 +56,9 @@ export function PauseMenu() {
         <section className="dx-menu-col">
           <div className="dx-pause-head">
             <span className="dx-label">
-              {worldPaused ? t('DRIFT · 世界已暂停') : t('DRIFT · 暂停菜单')}
+              {worldPaused ? t('游戏已暂停') : t('暂停菜单')}
             </span>
             <h2 className="dx-title">{roomMeta?.worldName ?? t('漂流海域')}</h2>
-            <p className="dx-pause-world">{t('种子 {0}', roomMeta?.worldSeed ?? '—')}</p>
             <DxRule />
           </div>
 
@@ -71,7 +70,7 @@ export function PauseMenu() {
             >
               <span className="dx-nav-icon"><PlayIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>{t("继续漂流")}</strong>
+                <strong>{t("继续游戏")}</strong>
               </span>
             </button>
 
@@ -83,7 +82,7 @@ export function PauseMenu() {
               >
                 <span className="dx-nav-icon"><SaveIcon size={17} /></span>
                 <span className="dx-nav-text">
-                  <strong>{t("立即保存本地存档")}</strong>
+                  <strong>{t("保存游戏")}</strong>
                   <small>{t('上次落盘：{0}', lastSavedAt ? formatTimestamp(lastSavedAt) : t('等待同步'))}
                   </small>
                 </span>
@@ -97,7 +96,7 @@ export function PauseMenu() {
             >
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>{t("游戏设置与键位")}</strong>
+                <strong>{t("游戏设置")}</strong>
               </span>
             </button>
 
@@ -117,10 +116,10 @@ export function PauseMenu() {
         </section>
 
         <aside className="dx-crew-aside">
-          <DxPanel eyebrow={t("联机航程")} title={t("在线船员 ({0})", players.length)}>
+          <DxPanel eyebrow={t("多人游戏")} title={t("在线船员 ({0})", players.length)}>
             <div className="dx-code-block">
               <div>
-                <span className="dx-code-label">{t("联机房间码")}</span>
+                <span className="dx-code-label">{t("房间码")}</span>
                 <strong className="dx-code-value">{roomMeta?.roomCode ?? '------'}</strong>
               </div>
               <button

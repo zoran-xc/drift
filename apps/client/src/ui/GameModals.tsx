@@ -1,7 +1,6 @@
 import { t } from '../i18n/language.js';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  GAME_CONFIG,
   createInitialWorldSnapshot,
   type WorldSnapshot,
 } from '@drift/shared';
@@ -17,10 +16,10 @@ import {
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { formatError, formatTimestamp } from './format.js';
+import { MenuPage } from './MenuPage.js';
 import {
   CloseIcon,
   DownloadIcon,
-  PlayIcon,
   PlusIcon,
   TrashIcon,
   UploadIcon,
@@ -161,7 +160,10 @@ export function AuthModal({ onClose }: ModalProps) {
   );
 }
 
-export function WorldsModal({ onClose }: ModalProps) {
+export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps & {
+  previewWorldId: string | null;
+  onPreview: (worldId: string) => void;
+}) {
   const token = useAppStore((s) => s.token);
   const worlds = useAppStore((s) => s.worlds);
   const connecting = useAppStore((s) => s.connecting);
@@ -170,7 +172,8 @@ export function WorldsModal({ onClose }: ModalProps) {
   const setNotice = useAppStore((s) => s.setNotice);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
 
-  const [creatingMode, setCreatingMode] = useState(worlds.length === 0);
+  const [creatingMode, setCreatingMode] = useState(false);
+  const [managedWorldId, setManagedWorldId] = useState<string | null>(null);
   const [worldName, setWorldName] = useState('');
   const [seedInput, setSeedInput] = useState('');
   const [mode, setMode] = useState<'standard' | 'chill'>('standard');
@@ -199,7 +202,7 @@ export function WorldsModal({ onClose }: ModalProps) {
     setBusy(true);
     try {
       const snapshot = createInitialWorldSnapshot({
-        name: worldName.trim() || t("漂流日记 #{0}", worlds.length + 1),
+        name: worldName.trim() || t('世界 {0}', worlds.length + 1),
         worldSeed: parsedSeed,
         mode,
       });
@@ -208,7 +211,8 @@ export function WorldsModal({ onClose }: ModalProps) {
       setWorldName('');
       setSeedInput('');
       setCreatingMode(false);
-      setNotice(t("已新建木筏世界「{0}」", snapshot.name));
+      onPreview(snapshot.worldId);
+      await handleHost(snapshot);
     } catch (err: unknown) {
       setError(formatError(err, t("创建世界失败")));
     } finally {
@@ -254,6 +258,7 @@ export function WorldsModal({ onClose }: ModalProps) {
       const text = await file.text();
       const imported = await importWorldJson(text);
       await refreshWorlds();
+      onPreview(imported.worldId);
       setNotice(t("已导入世界「{0}」", imported.name));
     } catch (err: unknown) {
       setError(formatError(err, t("导入存档失败")));
@@ -261,157 +266,79 @@ export function WorldsModal({ onClose }: ModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <dialog
-        open
-        className="game-dialog game-dialog--wide"
-        aria-labelledby="worlds-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 id="worlds-modal-title" className="dialog-title">{t("选择漂流世界")}</h2>
-            <p className="dialog-subtitle">{t('本机 IndexedDB 存档 · 第一阶段纯木筏底盘上限 {0} 格', GAME_CONFIG.MAX_RAFT_TILES)}</p>
-          </div>
-          <div className="dialog-header-actions">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,.drift.json,application/json"
-              className="sr-only"
-              onChange={(e) => void handleImport(e)}
-            />
-            <button
-              type="button"
-              className="game-btn game-btn--ghost game-btn--sm"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <UploadIcon size={14} />{t("导入存档")}</button>
-            <button
-              type="button"
-              className="game-btn game-btn--primary game-btn--sm"
-              onClick={() => setCreatingMode((v) => !v)}
-            >
-              <PlusIcon size={14} />
-              {creatingMode ? t("返回列表") : t("新建世界")}
-            </button>
-            <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
-              <CloseIcon size={18} />
-            </button>
-          </div>
-        </div>
-
-        <div className="dialog-body">
-          {creatingMode ? (
-            <form className="game-form" onSubmit={(e) => void handleCreateWorld(e)}>
-              <label className="game-field">
-                <span>{t("世界名称")}</span>
-                <input
-                  type="text"
-                  className="game-input"
-                  value={worldName}
-                  onChange={(e) => setWorldName(e.target.value)}
-                  placeholder={t("例如：南海第一艘木筏")}
-                  maxLength={40}
-                  autoFocus
-                />
-              </label>
-
-              <div className="form-row-2">
-                <label className="game-field">
-                  <span>{t("海域种子（留空随机）")}</span>
-                  <input
-                    type="text"
-                    className="game-input"
-                    value={seedInput}
-                    onChange={(e) => setSeedInput(e.target.value)}
-                    placeholder={t("随机整数")}
-                  />
-                </label>
-
-                <label className="game-field">
-                  <span>{t("难度模式")}</span>
-                  <select
-                    className="game-input"
-                    value={mode}
-                    onChange={(e) =>
-                      setMode(e.target.value === 'chill' ? 'chill' : 'standard')
-                    }
-                  >
-                    <option value="standard">{t("标准生存")}</option>
-                    <option value="chill">{t("轻松漂流")}</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="form-actions">
-                <button
-                  type="submit"
-                  className="game-btn game-btn--primary"
-                  disabled={busy}
-                >
-                  {busy ? t("正在生成初始 2×2 木筏...") : t("创建木筏世界")}
-                </button>
-              </div>
-            </form>
-          ) : worlds.length === 0 ? (
-            <div className="empty-state">
-              <p>{t("还没有本地木筏存档，点击右上角「新建世界」开始第一次漂流。")}</p>
-            </div>
-          ) : (
-            <div className="world-save-list">
-              {worlds.map((world) => {
-                const tileCount = Object.keys(world.constructs[0]?.blocks ?? {}).length;
-                return (
-                  <div key={world.worldId} className="world-save-row">
-                    <div className="world-save-meta">
-                      <div className="world-save-title-line">
-                        <strong>{world.name}</strong>
-                        <span className="save-tag">
-                          {world.mode === 'chill' ? t("轻松") : t("标准")}
-                        </span>
-                        <span className="save-tag save-tag--dim">{t('木筏 {0}/{1} 格', tileCount, GAME_CONFIG.MAX_RAFT_TILES)}</span>
-                      </div>
-                      <div className="world-save-sub">{t('种子 {0} · 上次保存 {1} · Schema v{2}', world.worldSeed, formatTimestamp(world.updatedAt), world.schemaVersion)}
-                      </div>
-                    </div>
-                    <div className="world-save-actions">
-                      <button
-                        type="button"
-                        className="game-btn game-btn--primary game-btn--sm"
-                        disabled={connecting}
-                        onClick={() => void handleHost(world)}
-                      >
-                        <PlayIcon size={13} />
-                        {connecting ? t("启航中...") : t("开房游玩")}
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={t("导出 {0}", world.name)}
-                        title={t("导出 .drift.json")}
-                        onClick={() => handleExport(world)}
-                      >
-                        <DownloadIcon size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--danger"
-                        aria-label={t("删除 {0}", world.name)}
-                        title={t("删除存档")}
-                        onClick={() => void handleDelete(world)}
-                      >
-                        <TrashIcon size={15} />
-                      </button>
-                    </div>
+    <MenuPage title={creatingMode ? t('创建世界') : t('选择世界')} onBack={creatingMode ? () => setCreatingMode(false) : onClose}>
+      {creatingMode ? (
+        <form className="game-form" onSubmit={(event) => void handleCreateWorld(event)}>
+          <label className="game-field">
+            <span>{t('世界名称')}</span>
+            <input className="game-input" value={worldName} maxLength={40} autoFocus
+              onChange={(event) => setWorldName(event.target.value)} />
+          </label>
+          <details className="dx-world-advanced">
+            <summary>{t('高级选项')}</summary>
+            <label className="game-field">
+              <span>{t('世界种子（可选）')}</span>
+              <input className="game-input" value={seedInput} inputMode="numeric"
+                onChange={(event) => setSeedInput(event.target.value)} />
+            </label>
+            <label className="game-field">
+              <span>{t('难度')}</span>
+              <select className="game-input" value={mode}
+                onChange={(event) => setMode(event.target.value === 'chill' ? 'chill' : 'standard')}>
+                <option value="standard">{t('标准')}</option>
+                <option value="chill">{t('轻松')}</option>
+              </select>
+            </label>
+          </details>
+          <button type="submit" className="game-btn game-btn--primary" disabled={busy || connecting}>
+            {busy || connecting ? t('正在进入…') : t('创建并进入')}
+          </button>
+        </form>
+      ) : (
+        <>
+          <button type="button" className="game-btn game-btn--primary" disabled={connecting} onClick={() => setCreatingMode(true)}>
+            <PlusIcon size={15} /> {t('创建世界')}
+          </button>
+          {worlds.length === 0 ? <p className="dx-page-muted">{t('暂无存档')}</p> : (
+            <ul className="dx-world-list">
+              {worlds.map((world) => (
+                <li key={world.worldId} onPointerEnter={() => onPreview(world.worldId)}
+                  onFocus={() => onPreview(world.worldId)}>
+                  <div className={`dx-world-row${previewWorldId === world.worldId ? ' is-previewed' : ''}`}>
+                    <button type="button" className="dx-world-open" disabled={connecting} onClick={() => void handleHost(world)}>
+                      <strong>{world.name}</strong>
+                      <small>{formatTimestamp(world.updatedAt)}</small>
+                    </button>
+                    <button type="button" className="game-btn game-btn--ghost game-btn--sm"
+                      aria-label={t('管理 {0}', world.name)} aria-expanded={managedWorldId === world.worldId}
+                      disabled={connecting} onClick={() => {
+                        onPreview(world.worldId);
+                        setManagedWorldId(managedWorldId === world.worldId ? null : world.worldId);
+                      }}>{t('管理')}</button>
                   </div>
-                );
-              })}
-            </div>
+                  {managedWorldId === world.worldId && (
+                    <div className="dx-world-actions">
+                      <button type="button" className="game-btn game-btn--ghost game-btn--sm" onClick={() => handleExport(world)}>
+                        <DownloadIcon size={14} /> {t('导出')}
+                      </button>
+                      <button type="button" className="game-btn game-btn--ghost game-btn--sm dx-world-delete" onClick={() => void handleDelete(world)}>
+                        <TrashIcon size={14} /> {t('删除')}
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-      </dialog>
-    </div>
+          <input ref={fileInputRef} type="file" accept=".json,.drift.json,application/json"
+            hidden onChange={(event) => void handleImport(event)} />
+          <button type="button" className="game-btn game-btn--ghost game-btn--sm" disabled={connecting}
+            onClick={() => fileInputRef.current?.click()}>
+            <UploadIcon size={14} /> {t('导入存档')}
+          </button>
+        </>
+      )}
+    </MenuPage>
   );
 }
 
@@ -419,11 +346,12 @@ export function JoinRoomModal({ onClose }: ModalProps) {
   const token = useAppStore((s) => s.token);
   const connecting = useAppStore((s) => s.connecting);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
-
   const [code, setCode] = useState('');
+  const canJoin = /^[A-Z0-9]{6}$/.test(code) && !connecting;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!canJoin) return;
     if (!token) {
       setActiveModal('auth');
       return;
@@ -432,48 +360,18 @@ export function JoinRoomModal({ onClose }: ModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <dialog
-        open
-        className="game-dialog game-dialog--narrow"
-        aria-labelledby="join-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 id="join-modal-title" className="dialog-title">{t("加入好友木筏")}</h2>
-            <p className="dialog-subtitle">{t("输入房主提供的 6 位房间码（需与房主版本一致）")}</p>
-          </div>
-          <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
-            <CloseIcon size={18} />
-          </button>
-        </div>
-
-        <div className="dialog-body">
-          <form className="game-form" onSubmit={(e) => void handleSubmit(e)}>
-            <label className="game-field">
-              <span>{t("6 位房间码")}</span>
-              <input
-                type="text"
-                className="game-input game-input--code"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder={t("例如 A7K9P2")}
-                maxLength={8}
-                autoFocus
-                required
-              />
-            </label>
-            <button
-              type="submit"
-              className="game-btn game-btn--primary game-btn--block"
-              disabled={connecting || code.trim().length < 4}
-            >
-              {connecting ? t("正在登船连接...") : t("登船加入")}
-            </button>
-          </form>
-        </div>
-      </dialog>
-    </div>
+    <MenuPage title={t('加入好友房间')} onBack={onClose}>
+      <form className="game-form" onSubmit={(event) => void handleSubmit(event)}>
+        <label className="game-field">
+          <span>{t('房间码')}</span>
+          <input className="game-input game-input--code" value={code}
+            onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+            placeholder="A7K9P2" autoComplete="off" spellCheck={false} autoFocus required />
+        </label>
+        <button type="submit" className="game-btn game-btn--primary" disabled={!canJoin}>
+          {connecting ? t('正在加入…') : t('加入')}
+        </button>
+      </form>
+    </MenuPage>
   );
 }

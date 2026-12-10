@@ -113,26 +113,13 @@ export function TitleMenu() {
               >
                 <span className="dx-nav-icon"><PlayIcon size={17} /></span>
                 <span className="dx-nav-text">
-                  <strong>{connecting ? t("正在启航…") : t("继续漂流")}</strong>
+                  <strong>{connecting ? t("正在进入…") : t("继续游戏")}</strong>
                   <small>
                     {latestWorld.name} · {formatTimestamp(latestWorld.updatedAt)}
                   </small>
                 </span>
               </button>
-            ) : (
-              <button
-                type="button"
-                className="dx-nav-item dx-nav-item--primary"
-                disabled={connecting || authLoading}
-                onClick={user ? handleOpenWorlds : () => setActiveModal('auth')}
-              >
-                <span className="dx-nav-icon"><PlayIcon size={17} /></span>
-                <span className="dx-nav-text">
-                  <strong>{user ? t("开始新漂流") : t("登船开始")}</strong>
-                  <small>{user ? t("创建你的第一块 2×2 浮木") : t("登录后即可创建或加入木筏")}</small>
-                </span>
-              </button>
-            )}
+            ) : null}
 
             <button
               type="button"
@@ -142,8 +129,7 @@ export function TitleMenu() {
             >
               <span className="dx-nav-icon"><CompassIcon size={17} /></span>
               <span className="dx-nav-text">
-                <strong>{t("选择 / 新建世界")}</strong>
-                <small>{t('本地存档 {0} 个 · 支持导入导出', worlds.length)}</small>
+                <strong>{t("选择世界")}</strong>
               </span>
             </button>
 
@@ -156,7 +142,6 @@ export function TitleMenu() {
               <span className="dx-nav-icon"><UsersIcon size={17} /></span>
               <span className="dx-nav-text">
                 <strong>{t("加入好友房间")}</strong>
-                <small>{t("输入 6 位房间码登上好友木筏")}</small>
               </span>
             </button>
 
@@ -168,7 +153,6 @@ export function TitleMenu() {
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>
               <span className="dx-nav-text">
                 <strong>{t("游戏设置")}</strong>
-                <small>{t("控制灵敏度、键位、画质与版本")}</small>
               </span>
             </button>
           </nav>
