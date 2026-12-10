@@ -48,6 +48,7 @@ export const english: Readonly<Record<string, string>> = {
   "合成 {0}": "Craft {0}",
   "合成分类": "Recipe categories",
   "物品栏": "Inventory",
+  "旧存档待整理物品（{0} 格）": "Items from old saves ({0} slots)",
   "随身物品": "Inventory slots",
   "装备": "Equipment",
   "头部": "Head",

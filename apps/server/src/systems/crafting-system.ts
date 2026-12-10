@@ -28,9 +28,10 @@ export function tryCraftInventoryRecipe(
   });
   if ([...remaining.values()].some((need) => need > 0)) return 'materials';
   const quickCount = Math.min(draft.length, GAME_CONFIG.HOTBAR_SIZE);
-  const cargo = [...draft.slice(quickCount), ...draft.slice(0, quickCount)];
+  const cargo = [...draft.slice(quickCount, GAME_CONFIG.INVENTORY_SIZE), ...draft.slice(0, quickCount)];
   if (addItemToInventory(cargo, output, outputCount).added !== outputCount) return 'space';
   for (const [index, slot] of cargo.entries()) slots[(index + quickCount) % cargo.length] = slot;
+  for (let index = cargo.length; index < draft.length; index++) slots[index] = draft[index] ?? null;
   return null;
 }
 

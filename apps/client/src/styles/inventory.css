@@ -120,10 +120,18 @@
 .inventory-vitals .vital-bar { height: 9px; }
 .vital-label { white-space: nowrap; font: 650 clamp(10px, 1vw, 14px)/1 var(--hud-sans); color: var(--hud-bone-dim); }
 .inventory-grid {
+  --inventory-slot-gap: clamp(5px, .68vw, 12px);
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(5px, .68vw, 12px);
+  gap: var(--inventory-slot-gap);
 }
+.inventory-grid--bag {
+  /* Six cells (and five gaps) use the same cell width as the nine-slot hotbar. */
+  inline-size: calc((200% - var(--inventory-slot-gap)) / 3);
+  margin-inline: auto;
+}
+.inventory-legacy { margin-block-start: 14px; }
+.inventory-legacy summary { margin-block-end: 8px; cursor: pointer; color: var(--hud-bone-dim); }
 .inventory-grid--hotbar {
   grid-template-columns: repeat(9, minmax(0, 1fr));
 }

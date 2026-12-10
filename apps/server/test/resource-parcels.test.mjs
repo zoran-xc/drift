@@ -139,3 +139,17 @@ test('first half-second keeps touching thrown cartons separate and blocks only t
   assert.equal(owner.inventory[0].count, 5);
   assert.equal(guest.inventory[0].count, 3);
 });
+
+test('three-row inventory retains occupied legacy cells as take-only', () => {
+  assert.equal(GAME_CONFIG.INVENTORY_SIZE, 27);
+  const full = Array.from({ length: 27 }, () => ({ itemId: 'plank', count: 20 }));
+  const legacy = normalizeInventory([...full, null, { itemId: 'plastic', count: 12 }, { itemId: 'tool_hammer', count: 1 }]);
+  assert.equal(legacy.length, 29);
+  assert.deepEqual(legacy.slice(27), [{ itemId: 'plastic', count: 12 }, { itemId: 'tool_hammer', count: 1 }]);
+  assert.deepEqual(addItemToInventory(legacy, 'plastic', 5), { added: 0, remaining: 5 });
+  legacy[11] = null;
+  assert.equal(moveInventorySlot(legacy, 27, 11), true);
+  assert.deepEqual(legacy[11], { itemId: 'plastic', count: 12 });
+  assert.equal(moveInventorySlot(legacy, 11, 27), false);
+  assert.deepEqual(normalizeInventory(legacy).slice(27), [{ itemId: 'tool_hammer', count: 1 }]);
+});

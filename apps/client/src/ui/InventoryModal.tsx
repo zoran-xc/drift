@@ -23,6 +23,7 @@ type Vitals = Record<VitalKind, number>;
 
 export function InventoryModal({ onClose, vitals }: { onClose: () => void; vitals: Vitals }) {
   const inventory = useAppStore((s) => s.inventory);
+  const legacySlots = inventory.flatMap((item, slot) => item && slot >= GAME_CONFIG.INVENTORY_SIZE ? [slot] : []);
   const username = useAppStore((s) => s.user?.username);
   const avatar = useAvatarStore((s) => s.dna);
   const selectedHotbar = useAppStore((s) => s.selectedHotbar);
@@ -45,7 +46,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
   }
 
   function eligible(from: InventoryLocation, to: InventoryLocation): boolean {
-    return from.slot !== to.slot;
+    return from.slot !== to.slot && to.slot < GAME_CONFIG.INVENTORY_SIZE;
   }
 
   function transfer(from: InventoryLocation, to: InventoryLocation) {
@@ -84,7 +85,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
 
   function activate(location: InventoryLocation) {
     if (split !== null) {
-      if (location.slot !== split && !current(location)) sendInventoryMove(split, location.slot, true);
+      if (eligible({ slot: split }, location) && !current(location)) sendInventoryMove(split, location.slot, true);
       setSplit(null);
     } else if (keyboard) {
       const item = current(keyboard);
@@ -150,13 +151,19 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
             </section>
             <section className="inventory-items dx-panel" data-inventory-safe>
               <h3 className="dx-label">{t('随身物品')}</h3>
-              <div className="inventory-grid" aria-label={t('随身物品')}>
+              <div className="inventory-grid inventory-grid--bag" aria-label={t('随身物品')}>
                 {Array.from({ length: GAME_CONFIG.INVENTORY_SIZE - GAME_CONFIG.HOTBAR_SIZE }, (_, i) => cell({ slot: i + GAME_CONFIG.HOTBAR_SIZE }))}
               </div>
               <h3 className="dx-label inventory-hand-label">{t('快捷栏')}</h3>
               <div className="inventory-grid inventory-grid--hotbar" aria-label={t('快捷栏')}>
                 {HOTBAR_ACTIONS.map((action, i) => cell({ slot: i }, t(formatKeyCode(keys[action]))))}
               </div>
+              {legacySlots.length > 0 && <details className="inventory-legacy">
+                <summary>{t('旧存档待整理物品（{0} 格）', legacySlots.length)}</summary>
+                <div className="inventory-grid">
+                  {legacySlots.map(slot => cell({ slot }))}
+                </div>
+              </details>}
             </section>
           </div>
         </div>

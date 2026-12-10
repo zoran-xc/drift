@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { CRAFTING_RECIPES, getItemDef, type CraftingCategory, type CraftingIngredient, type CraftingRecipe, type InventorySlot } from '@drift/shared';
+import { CRAFTING_RECIPES, GAME_CONFIG, getItemDef, type CraftingCategory, type CraftingIngredient, type CraftingRecipe, type InventorySlot } from '@drift/shared';
 import { t } from '../i18n/language.js';
 import { ItemBadge } from './ItemBadge.js';
 import './crafting-panel.css';
@@ -41,7 +41,7 @@ function roomForRecipe(inventory: readonly (InventorySlot | null)[], ingredients
   const needed = new Map(ingredients);
   const maxStack = getItemDef(output.itemId)?.maxStack ?? 0;
   let space = 0;
-  for (const item of inventory) {
+  for (const item of inventory.slice(0, GAME_CONFIG.INVENTORY_SIZE)) {
     if (!item) { space += maxStack; continue; }
     const required = needed.get(item.itemId) ?? 0;
     const consumed = Math.min(required, item.count);

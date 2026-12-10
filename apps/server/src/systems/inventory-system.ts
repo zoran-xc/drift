@@ -12,6 +12,8 @@ import {
   type PickupDropPayload,
 } from '@drift/shared';
 
+const LEGACY_SLOT_COUNT = 36;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -24,7 +26,7 @@ export function getSafeItemDef(itemId: string): ItemDef | undefined {
 }
 
 /**
- * 规范化玩家背包为固定长度数组，剔除无效物品与非法数量。
+ * 规范化背包；旧版多出来的已占用格保留为只出不进。
  */
 export function normalizeInventory(
   raw: (InventorySlot | null)[] | undefined,
@@ -38,7 +40,7 @@ export function normalizeInventory(
   }
 
   const legacyExcess: { index: number; count: number }[] = [];
-  for (let i = 0; i < GAME_CONFIG.INVENTORY_SIZE; i++) {
+  for (let i = 0; i < Math.min(raw.length, LEGACY_SLOT_COUNT); i++) {
     const entry = raw[i];
     if (!isRecord(entry) || typeof entry.itemId !== 'string') {
       continue;
@@ -57,12 +59,13 @@ export function normalizeInventory(
       count: Math.min(floored, def.maxStack),
     };
     if (isParcelResource(def.id) && floored > def.maxStack) {
-      legacyExcess.push({ index: i, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
+      legacyExcess.push({ index: i < GAME_CONFIG.INVENTORY_SIZE ? i : result.length, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
     }
     if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
       slot.durability = entry.durability;
     }
-    result[i] = slot;
+    if (i < GAME_CONFIG.INVENTORY_SIZE) result[i] = slot;
+    else result.push(slot);
   }
 
   for (const { index, count } of legacyExcess) {
@@ -94,7 +97,7 @@ export function addItemToInventory(
   let remaining = count;
   let added = 0;
 
-  for (let i = 0; i < slots.length && remaining > 0; i++) {
+  for (let i = 0; i < Math.min(slots.length, GAME_CONFIG.INVENTORY_SIZE) && remaining > 0; i++) {
     const slot = slots[i];
     if (!slot || slot.itemId !== def.id || slot.count >= def.maxStack) {
       continue;
@@ -106,7 +109,7 @@ export function addItemToInventory(
     added += transfer;
   }
 
-  for (let i = 0; i < slots.length && remaining > 0; i++) {
+  for (let i = 0; i < Math.min(slots.length, GAME_CONFIG.INVENTORY_SIZE) && remaining > 0; i++) {
     if (slots[i] !== null && slots[i] !== undefined) {
       continue;
     }
@@ -134,7 +137,6 @@ export function moveInventorySlot(
     !Number.isInteger(fromSlot) ||
     !Number.isInteger(toSlot) ||
     fromSlot < 0 ||
-    fromSlot >= GAME_CONFIG.INVENTORY_SIZE ||
     toSlot < 0 ||
     toSlot >= GAME_CONFIG.INVENTORY_SIZE ||
     fromSlot >= slots.length ||
@@ -211,7 +213,6 @@ export function removeItemFromSlot(
   if (
     !Number.isInteger(slot) ||
     slot < 0 ||
-    slot >= GAME_CONFIG.INVENTORY_SIZE ||
     slot >= slots.length
   ) {
     return null;

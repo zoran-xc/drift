@@ -60,3 +60,15 @@ test('rejections distinguish stale stock, a full bag and an unavailable recipe',
   assert.equal(full[0]!.count, 5);
   assert.equal(short[0]!.count, 3);
 });
+
+test('crafting never puts new output into a retired legacy cell', () => {
+  const active = Array.from({ length: 27 }, () => ({ itemId: 'plank', count: 20 }));
+  const legacy = [...active, null, { itemId: 'plastic', count: 3 }];
+  const before = structuredClone(legacy);
+  assert.equal(tryCraftInventoryRecipe(legacy, 'tool_hammer'), 'space');
+  assert.deepEqual(legacy, before);
+  legacy[10] = null;
+  assert.equal(tryCraftInventoryRecipe(legacy, 'tool_hammer'), null);
+  assert.deepEqual(legacy[10], { itemId: 'tool_hammer', count: 1 });
+  assert.deepEqual(legacy.slice(27), before.slice(27));
+});

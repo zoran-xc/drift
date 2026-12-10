@@ -34,6 +34,6 @@ export const GAME_CONFIG = {
   MAX_SPEED_TOLERANCE: 14.0,
 
   // 背包骨架
-  INVENTORY_SIZE: 36,
+  INVENTORY_SIZE: 27,
   HOTBAR_SIZE: 9,
 } as const;
