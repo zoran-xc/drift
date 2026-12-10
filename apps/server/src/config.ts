@@ -57,8 +57,9 @@ function parseCorsOrigin(rawOrigin: string | undefined): string | string[] {
 const nodeEnv = process.env.NODE_ENV?.trim() || 'development';
 const envJwtSecret = process.env.JWT_SECRET?.trim();
 
-if (!envJwtSecret && nodeEnv !== 'development') {
-  console.warn('[drift-server] WARNING: JWT_SECRET is not set in non-development environment; using fallback secret.');
+if (nodeEnv === 'production' && (!envJwtSecret
+  || envJwtSecret === DEFAULT_DEV_JWT_SECRET || envJwtSecret === 'replace-with-a-long-random-secret')) {
+  throw new Error('[drift-server] Set a unique JWT_SECRET before starting in production.');
 }
 
 const envDatabaseUrl = process.env.DATABASE_URL?.trim();

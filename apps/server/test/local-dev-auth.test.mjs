@@ -66,3 +66,16 @@ test('local account requires a direct loopback request and its token is rejected
   });
   assert.equal(production.status, 0, production.stderr);
 });
+
+test('production startup rejects empty or sample JWT secrets', () => {
+  for (const secret of ['', 'replace-with-a-long-random-secret', 'drift-dev-jwt-secret-change-in-production']) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `await import(${JSON.stringify(new URL('../dist/config.js', import.meta.url).href)});`], {
+      env: { ...process.env, NODE_ENV: 'production', JWT_SECRET: secret },
+      cwd: new URL('../', import.meta.url),
+      encoding: 'utf8',
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Set a unique JWT_SECRET/);
+  }
+});

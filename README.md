@@ -1,54 +1,48 @@
 # 浮木 · Drift
 
-基于 **Three.js + TypeScript + Node.js** 构建的网页联机海上生存建造游戏。
+一个开源的网页联机海上生存建造游戏。登上木筏、拾取漂流物、扩建甲板，也可以用房间码邀请朋友加入。当前处于早期开发阶段，优先打磨生存与建造、角色操控和海上环境。
 
-- **中文名**：浮木
-- **英文名**：Drift
-- **核心理念**：V1 先用最克制的架构完成《Raft》核心玩法闭环，后续基于数据驱动与模块化边界，逐步融入探索、自动化与机械载具玩法。
-- **开发模式**：Vibe Coding 优先——强分层、强类型契约、清晰规约，确保需求可以持续叠加而不破坏既有系统。
+[![CI](https://github.com/zoran-xc/drift/actions/workflows/ci.yml/badge.svg)](https://github.com/zoran-xc/drift/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## 核心架构特点（V1）
+## 本地启动
 
-- **全栈 TypeScript Monorepo**：`packages/shared` 作为唯一真相源，统一管理物品注册表、配方、网格规则与联机协议。
-- **世界存档归属玩家浏览器**：世界存档保存在房主浏览器本地（IndexedDB，支持导入/导出 `.drift.json`），服务端房间仅在游玩期间于内存中运行权威模拟，并定期把世界快照同步回房主本地落盘。
-- **轻量注册登录 + 权威房间**：服务端仅用轻量 SQLite 维护基础账号与会话（JWT），房间基于 Colyseus 运行，支持房间码/链接快速联机。
-
-## 仓库目录
-
-```text
-drift/
-├── AGENTS.md                # AI 协作与工程架构规约（开发前必读）
-├── docs/
-│   ├── architecture-v1.md   # 第一阶段架构设计（不过度设计原则）
-│   └── design-v1.md         # 第一阶段开发设计稿与 Milestone
-├── packages/
-│   └── shared/              # 前后端共享类型、数据注册表与通信协议
-├── apps/
-│   ├── client/              # 网页客户端（Three.js 渲染 + React UI + IndexedDB 存档）
-│   └── server/              # 联机服务端（基础认证 + Colyseus 权威内存房间）
-└── deploy/                  # Docker 与发版/服务器部署脚本模板
-```
-
-## 常用命令
+需要 **Node.js 22（推荐，最低 20）** 和 **pnpm 9.15.0**。客户端使用 WebGL 2。
 
 ```bash
-# 安装依赖（需要 pnpm >= 9, Node.js >= 20）
-pnpm install
-
-# 同时启动客户端与服务端开发模式
+git clone https://github.com/zoran-xc/drift.git
+cd drift
+pnpm install --frozen-lockfile
+pnpm --filter @drift/shared build
 pnpm dev
-
-# 全仓库类型检查
-pnpm typecheck
-
-# 构建全部包与应用
-pnpm build
 ```
 
-本地调试运行 `pnpm dev`，打开 [localhost:5173](http://localhost:5173/)。首次打开时会自动进入「本地海员」账号，可直接创建世界并开房。有效的已有账号会优先恢复。仅调试默认账号时可省略 `DATABASE_URL`，正式环境仍通过注册或登录进入。
+打开 [localhost:5173](http://localhost:5173/)。本机开发模式可使用「本地海员」直接试玩，不需要启动 PostgreSQL。海况、天气与溅水效果可在 [海面调试页](http://localhost:5173/ocean-preview.html) 独立查看；这个页面仅供开发使用。
 
-## 文档导航
+## 项目结构
 
-- [工程规约与 AI 协作守则](./AGENTS.md)
-- [V1 架构设计文档](./docs/architecture-v1.md)
-- [V1 开发设计稿与里程碑](./docs/design-v1.md)
+| 目录 | 用途 |
+| --- | --- |
+| `apps/client` | Three.js 渲染、React 界面、IndexedDB 世界存档 |
+| `apps/server` | Fastify 认证与 Colyseus 房间；正常账号注册登录使用 PostgreSQL |
+| `packages/shared` | 物品、建造、坐标、碰撞及联机协议的共享契约 |
+| `deploy` | 容器与部署脚本；工作流不会自动部署 |
+
+房主的世界数据保存在浏览器，服务器在联机期间运行权威房间模拟。准备自托管时参考 [环境变量示例](.env.example)，为生产实例配置独立的数据库密码、JWT 密钥及 CORS 来源。不要复制开发用凭据到生产环境。
+
+## 参与开发
+
+先看 [贡献指南](CONTRIBUTING.md) 和 [工程约定](AGENTS.md)。欢迎通过 [Issues](https://github.com/zoran-xc/drift/issues) 提交可复现问题或讨论功能；安全问题请按 [安全策略](SECURITY.md) 私下报告。
+
+```bash
+pnpm build
+pnpm typecheck
+node --test packages/shared/test/*.test.mjs apps/server/test/local-dev-auth.test.mjs
+pnpm --filter @drift/server exec tsx --test test/flotsam-system.test.ts
+```
+
+更多背景：[架构设计](docs/architecture-v1.md) · [V1 设计稿](docs/design-v1.md)。
+
+## 许可证
+
+Drift 原创代码按 [MIT License](LICENSE) 发布。外部源码和美术参考的出处以及适用条款见 [第三方声明](THIRD_PARTY_NOTICES.md)。
