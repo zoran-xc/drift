@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { Room, ServerError, type Client } from '@colyseus/core';
 import {
@@ -9,6 +10,10 @@ import {
   PROTOCOL_VERSION,
   ServerMessage,
   RUNNING_ROOM_CLOCK,
+  ROOM_HOST_RECONNECTING,
+  ROOM_RESUME_GRACE_SEC,
+  ROOM_RESUME_TICKET,
+  type RoomResumeSeat,
   canPauseRoom,
   getOceanEnvironment,
   getOceanTimeSec,
@@ -59,6 +64,7 @@ import { isRoomDrainActive, registerRoomCheckpoint, unregisterRoomCheckpoint } f
 import { FlotsamRoomState, PlayerRoomState, WorldRoomState, type WorldDropState } from './world-state.js';
 
 const MAX_CHAT_LENGTH = 200;
+const hostedWorlds = new Map<string, string>();
 
 export class WorldRoom extends Room<WorldRoomState> {
   private snapshot!: WorldSnapshot;
@@ -66,6 +72,11 @@ export class WorldRoom extends Room<WorldRoomState> {
   private snapshotRevision = 0;
   private draining = false;
   private drainAck: { key: SnapshotAckPayload; finish: (saved: boolean) => void } | null = null;
+  private hostedWorldKey: string | null = null;
+  private hostReconnectUntil: number | null = null;
+  private readonly resumeTickets = new Map<string, string>();
+  private readonly disconnected = new Map<string, { readonly token: string; readonly until: number }>();
+  private closingRoom = false;
   private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
   private readonly sessionToUser = new Map<string, AuthTokenPayload>();
   private readonly userToClient = new Map<string, Client>();
@@ -85,6 +96,9 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
 
     if (options.action === 'join') {
+      if (this.hostReconnectUntil !== null || this.closingRoom) {
+        throw new ServerError(503, '房主正在重连，请稍后再加入');
+      }
       if (
         typeof options.roomCode !== 'string' ||
         options.roomCode.trim().toUpperCase() !== this.state.roomCode
@@ -92,9 +106,11 @@ export class WorldRoom extends Room<WorldRoomState> {
         throw new ServerError(400, '房间码不匹配');
       }
     } else if (options.action === 'create') {
-      if (this.creatorUserId && auth.userId !== this.creatorUserId) {
+      if (auth.userId !== this.creatorUserId || this.state.hostUserId || this.closingRoom) {
         throw new ServerError(403, '仅房主本人可初始化新建房间');
       }
+    } else {
+      throw new ServerError(400, '无效的房间加入方式');
     }
 
     if (this.state.players.has(auth.userId)) {
@@ -123,6 +139,12 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.creatorUserId = creatorAuth.userId;
     this.snapshot = migrateWorldSnapshot(options.snapshot);
     validateInitialRaftBounds(this.snapshot);
+    const hostedWorldKey = JSON.stringify([creatorAuth.userId, this.snapshot.worldId]);
+    if (hostedWorlds.has(hostedWorldKey)) {
+      throw new ServerError(409, '这个存档已开启房间，请返回原房间或等待关闭');
+    }
+    this.hostedWorldKey = hostedWorldKey;
+    hostedWorlds.set(hostedWorldKey, this.roomId);
     this.worldClock = { pausedAtMs: null, pausedTotalMs: Date.now() - getSnapshotWorldTimeMs(this.snapshot) };
 
     const roomCode = allocateRoomCode();
@@ -282,7 +304,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
-      if (!this.draining) this.handleUpdateAvatarDna(client, raw);
+      if (!this.draining && this.hostReconnectUntil === null) this.handleUpdateAvatarDna(client, raw);
     });
   }
 
@@ -362,6 +384,12 @@ export class WorldRoom extends Room<WorldRoomState> {
       throw new ServerError(401, '缺少用户认证信息');
     }
 
+    if (this.draining || this.hostReconnectUntil !== null) {
+      throw new ServerError(503, '当前暂不能加入该房间');
+    }
+    if (this.state.players.has(auth.userId)) {
+      throw new ServerError(409, '该账号已在当前房间中');
+    }
     if (!this.state.hostUserId) {
       this.state.hostUserId = auth.userId;
     }
@@ -417,8 +445,15 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.userToClient.set(auth.userId, client);
     if (this.sessionToUser.size > 1) this.changeWorldPause(false);
 
-    updateRoomPlayerCount(this.state.roomCode, this.state.players.size);
+    updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);
 
+    this.sendCurrentRoomInfo(client, auth.userId);
+
+    this.broadcastSystemMessage(`${auth.username} 加入了海域`);
+    this.sendSnapshotToHost('player_change');
+  }
+
+  private sendCurrentRoomInfo(client: Client, userId: string): void {
     const roomMeta: RoomMetaPayload = {
       roomCode: this.state.roomCode,
       roomId: this.roomId,
@@ -431,36 +466,92 @@ export class WorldRoom extends Room<WorldRoomState> {
       protocolVersion: PROTOCOL_VERSION,
     };
     client.send(ServerMessage.ROOM_META, roomMeta);
-    this.sendInventoryToClient(client, auth.userId);
-
-    this.broadcastSystemMessage(`${auth.username} 加入了海域`);
-    this.sendSnapshotToHost('player_change');
+    this.sendInventoryToClient(client, userId);
+    client.send(ROOM_HOST_RECONNECTING, { until: this.hostReconnectUntil });
+    const token = randomBytes(24).toString('base64url');
+    this.resumeTickets.set(userId, token);
+    client.send(ROOM_RESUME_TICKET, token);
   }
 
-  override async onLeave(client: Client): Promise<void> {
-    const user = this.sessionToUser.get(client.sessionId);
-    this.sessionToUser.delete(client.sessionId);
-    if (!user) return;
+  /** Native matchmaking would accept only the bearer. Our HTTP route also requires the same authenticated account. */
+  override checkReconnectionToken(_token: string): string {
+    throw new ServerError(403, 'Authenticated room resume required');
+  }
 
+  public reserveAuthenticatedResume(userId: string, token: string): RoomResumeSeat | 'still-connected' | null {
+    if (this.closingRoom) return null;
+    const awaiting = this.disconnected.get(userId);
+    const expected = this.resumeTickets.get(userId);
+    if (!expected || expected.length !== token.length
+      || !timingSafeEqual(Buffer.from(expected), Buffer.from(token))) return null;
+    if (!awaiting || awaiting.until <= Date.now()) return awaiting ? null : 'still-connected';
+    const sessionId = super.checkReconnectionToken(awaiting.token);
+    if (!sessionId) return null;
+    const { roomId, processId, name, publicAddress } = this.listing;
+    return { sessionId, reconnectionToken: awaiting.token, room: { roomId, processId, name, publicAddress } };
+  }
+
+  override async onLeave(client: Client, consented: boolean): Promise<void> {
+    const user = this.sessionToUser.get(client.sessionId);
+    if (!user || this.userToClient.get(user.userId) !== client) return;
+
+    const isHost = user.userId === this.state.hostUserId;
+    const wasPaused = this.worldClock.pausedAtMs !== null;
     this.userToClient.delete(user.userId);
     this.lastMoveAt.delete(user.userId);
-    this.state.players.delete(user.userId);
-    updateRoomPlayerCount(this.state.roomCode, this.state.players.size);
+    updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);
 
-    if (user.userId === this.state.hostUserId) {
-      this.trySendSnapshot(client, 'host_leave');
-      this.broadcastSystemMessage(`房主 ${user.username} 已离开，房间已关闭`);
-      await this.disconnect();
-      return;
+    if (!consented && !this.closingRoom && !this.draining) {
+      const until = Date.now() + ROOM_RESUME_GRACE_SEC * 1000;
+      this.disconnected.set(user.userId, { token: client._reconnectionToken, until });
+      if (isHost) {
+        this.hostReconnectUntil = until;
+        this.changeWorldPause(true);
+        this.broadcast(ROOM_HOST_RECONNECTING, { until });
+      }
+      try {
+        const resumed = await this.allowReconnection(client, ROOM_RESUME_GRACE_SEC);
+        if (this.closingRoom) return;
+        this.userToClient.set(user.userId, resumed);
+        if (isHost) {
+          this.hostReconnectUntil = null;
+          this.changeWorldPause(this.draining || (wasPaused && this.userToClient.size === 1));
+          this.broadcast(ROOM_HOST_RECONNECTING, { until: null });
+        }
+        updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);
+        this.sendCurrentRoomInfo(resumed, user.userId);
+        if (isHost) this.sendSnapshotToHost('player_change');
+        return;
+      } catch {
+        // A temporary disconnect that outlasts the reserved seat becomes a real leave.
+      } finally {
+        this.disconnected.delete(user.userId);
+      }
     }
 
-    this.broadcastSystemMessage(`${user.username} 离开了海域`);
-    this.sendSnapshotToHost('player_change');
+    this.sessionToUser.delete(client.sessionId);
+    this.resumeTickets.delete(user.userId);
+    this.state.players.delete(user.userId);
+    if (isHost && !this.closingRoom) {
+      this.closingRoom = true;
+      this.trySendSnapshot(client, 'host_leave');
+      this.broadcastSystemMessage(`房主 ${user.username} 已离开，房间已关闭`);
+      // Colyseus disconnect waits for its in-flight onLeave callbacks.
+      void this.disconnect().catch(() => {});
+      return;
+    }
+    if (!this.closingRoom) {
+      this.broadcastSystemMessage(`${user.username} 离开了海域`);
+      this.sendSnapshotToHost('player_change');
+    }
   }
 
   override onDispose(): void {
     this.drainAck?.finish(false);
     unregisterRoomCheckpoint(this);
+    if (this.hostedWorldKey && hostedWorlds.get(this.hostedWorldKey) === this.roomId) {
+      hostedWorlds.delete(this.hostedWorldKey);
+    }
     if (this.state?.roomCode) {
       unregisterRoom(this.state.roomCode);
     }

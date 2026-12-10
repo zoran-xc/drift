@@ -1,3 +1,4 @@
+import { registerRoomResumeRoute } from './room-resume-route.js';
 import { randomInt } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -69,6 +70,7 @@ export function resolveRoomByCode(code: string): RoomDirectoryEntry | null {
 }
 
 export function registerRoomDirectoryRoutes(fastify: FastifyInstance): void {
+  registerRoomResumeRoute(fastify);
   fastify.get<{ Params: { code: string } }>('/api/rooms/:code', async (request, reply) => {
     const entry = resolveRoomByCode(request.params.code);
     if (!entry) {

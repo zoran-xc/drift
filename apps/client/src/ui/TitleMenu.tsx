@@ -1,7 +1,7 @@
 import { getLanguage, t } from '../i18n/language.js';
 import { APP_VERSION, PROTOCOL_VERSION } from '@drift/shared';
 import { clearStoredToken } from '../net/api.js';
-import { createHostedRoom } from '../net/room-client.js';
+import { cancelRoomRecovery, createHostedRoom } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { formatTimestamp } from './format.js';
@@ -57,6 +57,7 @@ export function TitleMenu() {
   }
 
   function handleLogout(): void {
+    cancelRoomRecovery();
     clearStoredToken();
     logout();
     setNotice(t("已退出当前海员账号"));

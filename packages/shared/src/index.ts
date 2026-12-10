@@ -8,6 +8,7 @@ export * from './types/world.js';
 export * from './types/auth.js';
 export * from './types/avatar.js';
 export * from './protocol/messages.js';
+export * from './protocol/room-recovery.js';
 export * from './registries/items.js';
 export * from './registries/water-materials.js';
 export * from './registries/blocks.js';

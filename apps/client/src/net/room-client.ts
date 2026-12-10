@@ -5,6 +5,9 @@ import {
   APP_VERSION,
   ClientMessage,
   PROTOCOL_VERSION,
+  ROOM_HOST_RECONNECTING,
+  ROOM_RESUME_TICKET,
+  type HostReconnectStatus,
   RAFT_DECK_TOP_Y,
   ServerMessage,
   WORLD_ROOM_NAME,
@@ -29,10 +32,14 @@ import {
   type WorldDropData,
   type WorldSnapshot,
 } from '@drift/shared';
-import { saveWorld } from '../storage/world-db.js';
+import { getWorld, listWorlds, saveWorld } from '../storage/world-db.js';
 import { RoomCheckpoints, type CheckpointResult } from './checkpoint.js';
 import { useAppStore, type RoomPlayerItem } from '../stores/app-store.js';
 import { resolveRoomCode } from './api.js';
+import {
+  readResumeIdentity, reserveResumeSeat, retryRoomResume, RoomResumeHttpError, storeResumeIdentity,
+  type RoomResumeDescriptor, type RoomResumeIdentity,
+} from './room-recovery.js';
 
 function resolveDefaultWsUrl(): string {
   if (import.meta.env.VITE_WS_URL) {
@@ -119,6 +126,77 @@ let roomCheckpoints: RoomCheckpoints | null = null;
 let reloadAllowedUntil = 0;
 let intentionalLeave = false;
 let beforeUnloadBound = false;
+let resumeIdentity: RoomResumeDescriptor | null = null;
+let resumeAttempt: AbortController | null = null;
+
+export function cancelRoomRecovery(): void {
+  resumeAttempt?.abort();
+  resumeAttempt = null;
+  resumeIdentity = null;
+  storeResumeIdentity(null);
+  useAppStore.getState().setRoomRecovery(null);
+}
+
+async function connectResumeRoom(
+  descriptor: RoomResumeDescriptor, authToken: string, signal: AbortSignal,
+): Promise<Room<WorldRoomStateLike>> {
+  const seat = await reserveResumeSeat(descriptor, authToken, signal);
+  signal.throwIfAborted();
+  const opening = colyseusClient.consumeSeatReservation<WorldRoomStateLike>(seat);
+  // A late socket must not leak into the current session after cancellation.
+  opening.then((room) => {
+    if (signal.aborted) void room.leave(false).catch(() => {});
+  }).catch(() => {});
+  return await new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    opening.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+export async function resumeLastRoom(): Promise<void> {
+  const store = useAppStore.getState();
+  if (activeRoom || resumeAttempt || store.connecting || !store.token || !store.user) return;
+  const descriptor = resumeIdentity?.userId === store.user.id ? resumeIdentity : readResumeIdentity(store.user.id);
+  if (!descriptor) return;
+  if (descriptor.planned) {
+    store.setRoomRecovery({ phase: 'restart', identity: descriptor, checkpoint: descriptor.planned });
+    return;
+  }
+  const controller = new AbortController();
+  resumeAttempt = controller;
+  const token = store.token;
+  const lostAt = descriptor.lostAt ?? Date.now();
+  const recovery = { ...descriptor, lostAt };
+  resumeIdentity = recovery;
+  storeResumeIdentity(recovery);
+  store.setRoomRecovery({ phase: 'reconnecting', identity: recovery });
+  try {
+    const room = await retryRoomResume({ lostAt, signal: controller.signal,
+      connect: (signal) => connectResumeRoom(recovery, token, signal) });
+    if (controller.signal.aborted || activeRoom || useAppStore.getState().user?.id !== recovery.userId) {
+      void room.leave(false).catch(() => {});
+      return;
+    }
+    const state = useAppStore.getState();
+    state.enterRoom(recovery.isHost, state.lastSavedAt, state.activeSnapshot);
+    state.setRoomRecovery(null);
+    bindRoomEvents(room);
+    state.setNotice(t('已重新连接到原房间'));
+  } catch (error) {
+    if (controller.signal.aborted || useAppStore.getState().user?.id !== recovery.userId) return;
+    const status = error instanceof RoomResumeHttpError ? error.status : 410;
+    const phase = status === 401 ? 'auth' : status === 426 ? 'update' : 'unavailable';
+    if (phase === 'unavailable') {
+      resumeIdentity = null;
+      storeResumeIdentity(null);
+    }
+    store.setRoomRecovery({ phase, identity: recovery });
+  } finally {
+    if (resumeAttempt === controller) resumeAttempt = null;
+  }
+}
+
 
 function toErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim().length > 0) {
@@ -286,16 +364,17 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   attachBeforeUnload();
 
   room.onStateChange((state) => {
-    syncRoomState(state);
+    if (activeRoom === room) syncRoomState(state);
   });
 
   room.onMessage<RoomMetaPayload>(ServerMessage.ROOM_META, (meta) => {
+    if (activeRoom !== room) return;
     const store = useAppStore.getState();
     store.setRoomMeta(meta);
     store.setRoomClock(meta.clock ?? null);
-    if (store.user && meta.hostUserId === store.user.id) {
-      // 确保房主身份与最新房间元信息一致
-      useAppStore.setState({ isHost: true });
+    if (store.user) {
+      const isHost = meta.hostUserId === store.user.id;
+      useAppStore.setState({ isHost });
     }
     syncRoomState(room.state);
   });
@@ -304,12 +383,44 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     if (activeRoom === room) useAppStore.getState().setRoomClock(clock);
   });
 
+  room.onMessage<string>(ROOM_RESUME_TICKET, (token) => {
+    if (activeRoom !== room || !/^[A-Za-z0-9_-]{32}$/.test(token)) return;
+    const { user, roomMeta } = useAppStore.getState();
+    if (!user || !roomMeta || roomMeta.roomId !== room.roomId) return;
+    resumeIdentity = {
+      userId: user.id, roomId: room.roomId, roomCode: roomMeta.roomCode,
+      worldId: roomMeta.worldId, isHost: roomMeta.hostUserId === user.id, token,
+    };
+    storeResumeIdentity(resumeIdentity);
+  });
+
+  room.onMessage<HostReconnectStatus>(ROOM_HOST_RECONNECTING, ({ until }) => {
+    if (activeRoom !== room) return;
+    const store = useAppStore.getState();
+    if (until !== null) {
+      // Do not let a late host-status message clear a planned shutdown.
+      if (store.roomRecovery?.phase !== 'restart') store.setRoomRecovery({ phase: 'host-wait', until });
+    } else if (store.roomRecovery?.phase === 'host-wait') {
+      store.setRoomRecovery(null);
+    }
+  });
+
+  room.onMessage<{ reason: 'restart'; hostCheckpoint: 'saved' | 'unconfirmed' }>(
+    ServerMessage.SERVER_UPDATING, (payload) => {
+      if (activeRoom !== room || !resumeIdentity || payload.reason !== 'restart') return;
+      const checkpoint = payload.hostCheckpoint === 'saved' ? 'saved' : 'unconfirmed';
+      resumeIdentity = { ...resumeIdentity, planned: checkpoint };
+      storeResumeIdentity(resumeIdentity);
+      useAppStore.getState().setRoomRecovery({ phase: 'restart', identity: resumeIdentity, checkpoint });
+    },
+  );
+
   room.onMessage<ChatBroadcastPayload>(ServerMessage.CHAT_BROADCAST, (message) => {
-    useAppStore.getState().appendChatMessage(message);
+    if (activeRoom === room) useAppStore.getState().appendChatMessage(message);
   });
 
   room.onMessage<InventorySyncPayload>(ServerMessage.INVENTORY_SYNC, (payload) => {
-    useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar);
+    if (activeRoom === room) useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar);
   });
 
   room.onMessage<SnapshotSyncPayload>(ServerMessage.SNAPSHOT_SYNC, (payload) => {
@@ -330,12 +441,16 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   });
 
   room.onError((code, message) => {
+    if (activeRoom !== room) return;
     useAppStore
       .getState()
       .setError(t("房间连接出现异常 ({0}){1}", code, message ? `：${message}` : ''));
   });
 
   room.onLeave((code) => {
+    // Explicit exit may detach this room before its socket handler fires. Ignore older sockets.
+    if (activeRoom && activeRoom !== room) return;
+    if (!activeRoom && !intentionalLeave) return;
     const wasIntentional = intentionalLeave;
     intentionalLeave = false;
     activeRoom = null;
@@ -343,15 +458,29 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     detachBeforeUnload();
 
     const store = useAppStore.getState();
+    const previous = resumeIdentity;
     store.resetRoomState();
-
-    if (!wasIntentional) {
-      if (code === 1000) {
-        store.setNotice(t("已退出房间"));
-      } else {
-        store.setError(t("与房间的连接已断开（关闭码: {0}）", code));
-      }
+    if (wasIntentional) {
+      cancelRoomRecovery();
+      return;
     }
+    if (previous?.planned) {
+      store.setRoomRecovery({ phase: 'restart', identity: previous, checkpoint: previous.planned });
+      return;
+    }
+    // Colyseus WS_CLOSE_CONSENTED: the host closed the room (or the server deliberately ended it).
+    if (previous && code === 4000) {
+      cancelRoomRecovery();
+      store.setRoomRecovery({ phase: 'unavailable', identity: previous });
+      return;
+    }
+    if (previous) {
+      resumeIdentity = { ...previous, lostAt: Date.now() };
+      storeResumeIdentity(resumeIdentity);
+      void resumeLastRoom();
+      return;
+    }
+    store.setError(t("与房间的连接已断开（关闭码: {0}）", code));
   });
 
   if (room.state) {
@@ -368,6 +497,7 @@ export async function createHostedRoom(
   avatarDna?: AvatarDNA,
 ): Promise<void> {
   const store = useAppStore.getState();
+  if (store.connecting || resumeAttempt) return;
   store.clearAlerts();
 
   if (activeRoom && !(await leaveCurrentRoom())) return;
@@ -403,6 +533,7 @@ export async function joinRoomByCode(
   avatarDna?: AvatarDNA,
 ): Promise<void> {
   const store = useAppStore.getState();
+  if (store.connecting || resumeAttempt) return;
   store.clearAlerts();
 
   const normalizedCode = roomCode.trim().toUpperCase();
@@ -417,10 +548,7 @@ export async function joinRoomByCode(
 
   try {
     const resolved = await resolveRoomCode(normalizedCode);
-    if (
-      resolved.protocolVersion !== PROTOCOL_VERSION ||
-      resolved.serverVersion !== APP_VERSION
-    ) {
+    if (resolved.protocolVersion !== PROTOCOL_VERSION) {
       store.setConnecting(false);
       store.setError(
         t("版本不匹配（本地 {0} / 房间 {1}），请先刷新更新客户端后再加入", APP_VERSION, resolved.serverVersion),
@@ -583,6 +711,7 @@ export async function leaveCurrentRoom(options: { allowLastCheckpoint?: boolean 
     if (activeRoom !== room) return false;
   }
 
+  cancelRoomRecovery();
   intentionalLeave = true;
   try {
     await room.leave(true);
@@ -598,4 +727,21 @@ export async function leaveCurrentRoom(options: { allowLastCheckpoint?: boolean 
     }
   }
   return true;
+}
+
+export async function reopenRecoveredWorld(identity: RoomResumeIdentity): Promise<void> {
+  const store = useAppStore.getState();
+  if (!identity.isHost || identity.userId !== store.user?.id || !store.token || activeRoom || resumeAttempt || store.connecting) return;
+  try {
+    const snapshot = await getWorld(identity.worldId);
+    if (!snapshot) {
+      store.setError(t('找不到这间房的本地存档。'));
+      return;
+    }
+    if (useAppStore.getState().user?.id !== identity.userId) return;
+    cancelRoomRecovery();
+    await createHostedRoom(store.token, snapshot);
+  } catch (error) {
+    store.setError(toErrorMessage(error, t('无法读取最近保存的世界。')));
+  }
 }

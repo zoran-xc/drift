@@ -1,3 +1,4 @@
+import type { RoomRecovery } from '../net/room-recovery.js';
 import { create } from 'zustand';
 import {
   GAME_CONFIG,
@@ -70,6 +71,8 @@ export interface AppState {
 
   inRoom: boolean;
   roomMeta: RoomMetaPayload | null;
+  roomRecovery: RoomRecovery | null;
+  setRoomRecovery: (value: RoomRecovery | null) => void;
   roomClock: RoomClockState | null;
   players: RoomPlayerItem[];
   chatMessages: ChatBroadcastPayload[];
@@ -145,6 +148,7 @@ export const useAppStore = create<AppState>()((set) => ({
 
   inRoom: false,
   roomMeta: null,
+  roomRecovery: null,
   roomClock: null,
   players: [],
   chatMessages: [],
@@ -189,6 +193,7 @@ export const useAppStore = create<AppState>()((set) => ({
       focusedDrop: null,
       inRoom: false,
       roomMeta: null,
+      roomRecovery: null,
       roomClock: null,
       players: [],
       chatMessages: [],
@@ -227,6 +232,7 @@ export const useAppStore = create<AppState>()((set) => ({
       telemetry: DEFAULT_TELEMETRY,
     }),
   setRoomMeta: (roomMeta) => set({ roomMeta }),
+  setRoomRecovery: (roomRecovery) => set({ roomRecovery }),
   setRoomClock: (roomClock) => set({ roomClock }),
   appendChatMessage: (message) =>
     set((state) => {

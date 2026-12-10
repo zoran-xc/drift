@@ -1678,3 +1678,17 @@
 }
 
 .settings-dialog .dialog-footer { flex-wrap: wrap; }
+
+.room-recovery {
+  position: fixed;
+  z-index: 50;
+  top: 16px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
