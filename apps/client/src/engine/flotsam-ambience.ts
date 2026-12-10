@@ -8,6 +8,7 @@ import {
   type FlotsamKind,
   type FlotsamPosition,
 } from '@drift/shared';
+import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 
 interface FlotsamItem {
@@ -15,7 +16,7 @@ interface FlotsamItem {
   hasRoomPosition: boolean;
   yaw: number;
   spinSpeed: number;
-  bobPhase: number;
+  hasSurface: boolean;
   draftY: number;
 }
 
@@ -89,7 +90,7 @@ export class FlotsamAmbience {
         hasRoomPosition: false,
         yaw: seed.yaw,
         spinSpeed: (i % 2 === 0 ? 1 : -1) * 0.08,
-        bobPhase: i * 1.37,
+        hasSurface: false,
         draftY: getFloatingCenterOffset(FLOTSAM_WATER_BODIES[seed.kind], seed.kind === 'barrel' ? .24 : .04),
       });
     }
@@ -134,9 +135,11 @@ export class FlotsamAmbience {
     waveTime: number,
     waveScale: number,
     inRoom: boolean,
+    sampleSurface?: SampleSurfaceHeight,
   ): void {
     const blend = 1 - Math.exp(-16 * dtSec);
     const previewCurrent = getSurfaceCurrent(0, elapsedSec);
+    const water = (x: number, z: number) => sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
     for (let i = 0; i < this.items.length; i += 1) {
       const item = this.items[i];
       const seed = FLOTSAM_SEEDS[i];
@@ -144,11 +147,12 @@ export class FlotsamAmbience {
       const target = this.roomPositions[i];
       item.mesh.visible = !inRoom || Boolean(target);
       const previewDrift = Math.sin(elapsedSec * 0.12 + i) / 0.12;
+      let continuous = item.hasSurface;
       let x = seed.x + previewCurrent.x * previewDrift;
       let z = seed.z + previewCurrent.z * previewDrift;
       if (inRoom && target) {
         const pos = item.mesh.position;
-        const continuous = item.hasRoomPosition &&
+        continuous = item.hasRoomPosition &&
           Math.abs(target.x - pos.x) < 4 && Math.abs(target.z - pos.z) < 4;
         x = continuous ? pos.x + (target.x - pos.x) * blend : target.x;
         z = continuous ? pos.z + (target.z - pos.z) * blend : target.z;
@@ -156,12 +160,22 @@ export class FlotsamAmbience {
       }
 
       item.yaw += item.spinSpeed * dtSec;
-      const waveY = getWaveHeight(x, z, waveTime, waveScale);
-      const tiltX = Math.sin(elapsedSec * 1.45 + item.bobPhase) * 0.11;
-      const tiltZ = Math.cos(elapsedSec * 1.15 + item.bobPhase) * 0.12;
+      const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
+      const targetY = waveY + item.draftY;
+      item.mesh.position.set(x, continuous
+        ? dampFloatingY(item.mesh.position.y, targetY, seed.kind === 'plank' ? .045 : .10, dtSec) : targetY, z);
+      item.hasSurface = item.mesh.visible;
 
-      item.mesh.position.set(x, waveY + item.draftY, z);
-      item.mesh.rotation.set(tiltX, item.yaw, tiltZ, 'YXZ');
+      // Small surface props align with the local slope instead of rocking independently.
+      const d = seed.kind === 'plank' ? .46 : .24;
+      const dx = Math.cos(item.yaw) * d, dz = Math.sin(item.yaw) * d;
+      const pitch = Math.atan((water(x - dz, z - dx) - water(x + dz, z + dx)) / (2 * d));
+      const roll = Math.atan((water(x + dx, z - dz) - water(x - dx, z + dz)) / (2 * d));
+      item.mesh.rotation.set(
+        THREE.MathUtils.damp(item.mesh.rotation.x, THREE.MathUtils.clamp(pitch, -.24, .24), 10, dtSec),
+        item.yaw,
+        THREE.MathUtils.damp(item.mesh.rotation.z, THREE.MathUtils.clamp(roll, -.24, .24), 10, dtSec), 'YXZ',
+      );
     }
   }
 

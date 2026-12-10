@@ -1,36 +1,9 @@
 import * as THREE from 'three';
+import { createOceanMeshPatch } from './ocean-mesh-patch.js';
 
 const PROBE_RADIUS = .24;
 const PROBE_HEIGHT = 12;
 const PATCH_RADIUS = 9;
-
-// The ocean meshes are centered on (or snapped within four metres of) the eye.
-function localPatch(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
-  const positions = geometry.getAttribute('position');
-  const index = geometry.getIndex();
-  const remap = new Map<number, number>();
-  const vertices: number[] = [];
-  const triangles: number[] = [];
-  for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
-    const a = index?.getX(i) ?? i;
-    const b = index?.getX(i + 1) ?? i + 1;
-    const c = index?.getX(i + 2) ?? i + 2;
-    if ([a, b, c].every(j => Math.abs(positions.getX(j)) > PATCH_RADIUS || Math.abs(positions.getZ(j)) > PATCH_RADIUS)) continue;
-    for (const j of [a, b, c]) {
-      let mapped = remap.get(j);
-      if (mapped === undefined) {
-        mapped = vertices.length / 3;
-        remap.set(j, mapped);
-        vertices.push(positions.getX(j), positions.getY(j), positions.getZ(j));
-      }
-      triangles.push(mapped);
-    }
-  }
-  const patch = new THREE.BufferGeometry();
-  patch.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  patch.setIndex(triangles);
-  return patch;
-}
 
 /** Sample the actual displaced mesh around the lens, without a GPU-to-CPU round trip. */
 export class WaterlineMask {
@@ -150,7 +123,7 @@ export class WaterlineMask {
           }
         `,
       });
-      this.proxy = new THREE.Mesh(localPatch(this.surface.geometry), material);
+      this.proxy = new THREE.Mesh(createOceanMeshPatch(this.surface.geometry, PATCH_RADIUS), material);
       this.proxy.frustumCulled = false;
       this.proxy.matrixAutoUpdate = false;
       this.scene.add(this.proxy);

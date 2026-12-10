@@ -3,6 +3,7 @@ import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_DROP_HALF_HEIGHT, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
   type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
+import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
@@ -231,6 +232,7 @@ export class DropsRenderer {
     waveTime = elapsedSec,
     waveScale = 1,
     construct: ConstructData | null = null,
+    sampleSurface?: SampleSurfaceHeight,
   ): WorldDropData | null {
     const dtSec =
       this.lastElapsedSec >= 0
@@ -243,7 +245,7 @@ export class DropsRenderer {
       this.updateWetSurface(entry, wetDt);
       const spin = (elapsedSec * 0.95 + entry.phaseOffset) % (Math.PI * 2);
       if (entry.data.phase) {
-        this.updatePhysicalDrop(entry, spin, waveTime, waveScale, dtSec, construct);
+        this.updatePhysicalDrop(entry, spin, waveTime, waveScale, dtSec, construct, sampleSurface);
         continue;
       }
       const bob = Math.sin(elapsedSec * 2.1 + entry.phaseOffset) * 0.032;
@@ -254,7 +256,7 @@ export class DropsRenderer {
         const pos = entry.group.position;
         const x = pos.x + (entry.data.x - pos.x) * (1 - Math.exp(-16 * dtSec));
         const z = pos.z + (entry.data.z - pos.z) * (1 - Math.exp(-16 * dtSec));
-        const waveY = getWaveHeight(x, z, waveTime, waveScale);
+        const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
         const y = entry.floats ? waveY + entry.floatingY + bob : THREE.MathUtils.lerp(pos.y, entry.data.y - DROP_FOCUS_CENTER_Y,
           1 - Math.exp(-18 * dtSec));
         const tiltX = Math.sin(elapsedSec * 1.6 + entry.phaseOffset) * 0.08;
@@ -323,7 +325,7 @@ export class DropsRenderer {
       );
     } else {
       const { x, z } = focusedEntry.group.position;
-      const waveY = getWaveHeight(x, z, waveTime, waveScale);
+      const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
       this.ringTargetPos.set(x, focusedEntry.floats ? waveY + 0.028 : Math.min(GAME_CONFIG.SEA_LEVEL, focusedEntry.data.y), z);
     }
 
@@ -344,7 +346,7 @@ export class DropsRenderer {
   }
 
   private updatePhysicalDrop(entry: DropEntry, spin: number, waveTime: number, waveScale: number,
-    dt: number, construct: ConstructData | null): void {
+    dt: number, construct: ConstructData | null, sampleSurface?: SampleSurfaceHeight): void {
     const { data, group } = entry;
     const { phase, x, y, z } = data;
     this.targetPos.set(x, y, z);
@@ -358,16 +360,22 @@ export class DropsRenderer {
     if (phase === 'raft' || phase === 'settled') {
       this.targetPos.y += entry.halfHeight * group.scale.y - WORLD_DROP_HALF_HEIGHT;
     }
+    let surfaceFollow = 0;
     if (phase === 'floating') {
-      const nearSurface = 1 - THREE.MathUtils.smoothstep(Math.abs(y - GAME_CONFIG.SEA_LEVEL), .20, .55);
-      this.targetPos.y += nearSurface * (getWaveHeight(x, z, waveTime, waveScale) - GAME_CONFIG.SEA_LEVEL);
+      surfaceFollow = 1 - THREE.MathUtils.smoothstep(Math.abs(y - GAME_CONFIG.SEA_LEVEL), .20, .55);
+      const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
+      this.targetPos.y += surfaceFollow * (waveY - GAME_CONFIG.SEA_LEVEL);
     }
 
     if (entry.needsSnap || phase === 'raft' || phase === 'settled') {
       group.position.copy(this.targetPos);
       entry.needsSnap = false;
     } else {
+      const previousY = group.position.y;
       group.position.lerp(this.targetPos, 1 - Math.exp(-24 * dt));
+      if (surfaceFollow > .5) {
+        group.position.y = dampFloatingY(previousY, this.targetPos.y, .075, dt);
+      }
     }
     if (phase === 'air') {
       group.rotation.set(Math.sin(spin) * .22, spin, Math.cos(spin) * .20);

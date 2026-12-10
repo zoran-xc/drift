@@ -49,6 +49,7 @@ import { RAFT_DECK_TOP_Y, RaftRenderer } from './raft-renderer.js';
 import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js';
 import { SkyDome } from './sky-dome.js';
 import { OceanContactEffects } from './ocean-contact-effects.js';
+import { RenderedWaterSampler } from './rendered-water-sampler.js';
 import { UnderwaterPass } from './underwater-pass.js';
 import { WeatherEffects } from './weather-effects.js';
 import { createFftWater } from './spectral-water/index.js';
@@ -122,6 +123,11 @@ export class DriftSceneManager {
   private readonly skipInRefraction: readonly THREE.Object3D[];
   private underwater = false;
   private underwaterPass: UnderwaterPass | null = null;
+  private renderedWater: RenderedWaterSampler | null = null;
+  private readonly sampleDebrisWater = (x: number, z: number): number => {
+    const time = this.atmosphere.waveTime;
+    return this.renderedWater?.sample(x, z, time) ?? getWaveHeight(x, z, time, this.atmosphere.sea.waveScale);
+  };
   private readonly localWaterNormal = new THREE.Vector3(0, 1, 0);
   private hasDived = false;
   private wetLensRemaining = 0;
@@ -714,9 +720,21 @@ export class DriftSceneManager {
         }
         this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
-          this.contactDrops, sky.daylight, undefined, this.flotsamAmbience.group, worldTimeMs);
+          this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
+          this.flotsamAmbience.group, worldTimeMs);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
         this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
+        if (this.mode === 'room' && !worldFrozen) {
+          const eye = this.camera.position;
+          const nearby = (p: { x: number; z: number }) =>
+            Math.abs(p.x - eye.x) < 16 && Math.abs(p.z - eye.z) < 16;
+          if (this.flotsamAmbience.group.children.some((item) => item.visible && nearby(item.position)) ||
+              this.contactDrops.some((drop) => drop.phase === 'floating' && nearby(drop))) {
+            this.renderedWater ??= new RenderedWaterSampler(this.renderer);
+            this.renderedWater.request(this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh,
+              eye.x, eye.z, sky.waveTime, nowMs * .001);
+          }
+        }
       }
       const surface = this.oceanExperiment;
       const shadow = this.renderer.shadowMap;
@@ -837,6 +855,7 @@ export class DriftSceneManager {
       sky.waveTime,
       sky.sea.waveScale,
       this.mode === 'room',
+      this.mode === 'room' ? this.sampleDebrisWater : undefined,
     );
 
     const waveTransform = this.raftRenderer.getCurrentWaveTransform();
@@ -982,7 +1001,7 @@ export class DriftSceneManager {
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
     this.syncFocusedDrop(
-      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale, construct),
+      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale, construct, this.sampleDebrisWater),
     );
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 
@@ -1051,6 +1070,7 @@ export class DriftSceneManager {
     this.flotsamAmbience.dispose();
 
     this.underwaterPass?.dispose();
+    this.renderedWater?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
