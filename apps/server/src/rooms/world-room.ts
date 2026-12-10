@@ -38,6 +38,7 @@ import {
   migrateWorldSnapshot,
   sanitizeAvatarDNA,
   type ChatBroadcastPayload,
+  type CraftRecipeRejection,
   type InventorySyncPayload,
   type RoomMetaPayload,
   type RoomClockState,
@@ -52,7 +53,7 @@ import { floatingResponse } from '../systems/surface-drift-system.js';
 import { mergeTouchingParcels, sampleDropDeckWave, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
-import { craftInventoryRecipe } from '../systems/crafting-system.js';
+import { tryCraftInventoryRecipe } from '../systems/crafting-system.js';
 import { normalizeEquipment } from '../systems/inventory-equipment-system.js';
 import { normalizeInventory } from '../systems/inventory-system.js';
 import { LOCAL_DEV_USER } from '../auth/local-dev.js';
@@ -409,9 +410,21 @@ export class WorldRoom extends Room<WorldRoomState> {
 
     this.onMessage(ClientMessage.CRAFT_RECIPE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (!sender || !this.canPlay(sender.userId) || this.draining || this.worldClock.pausedAtMs !== null || !isRecord(raw)) return;
+      if (!sender || !isRecord(raw) || typeof raw.recipeId !== 'string') return;
       const save = this.snapshot.players[sender.userId];
-      if (!save || !craftInventoryRecipe(save.inventory, raw.recipeId)) return;
+      let reason: CraftRecipeRejection | null;
+      if (!save || !this.canPlay(sender.userId) || this.draining || this.hostReconnectUntil !== null) {
+        reason = 'unavailable';
+      } else if (this.worldClock.pausedAtMs !== null) {
+        reason = 'paused';
+      } else {
+        reason = tryCraftInventoryRecipe(save.inventory, raw.recipeId);
+      }
+      if (reason !== null) {
+        if (reason === 'materials' || reason === 'space') this.sendInventoryToClient(client, sender.userId);
+        client.send(ServerMessage.CRAFT_REJECTED, reason);
+        return;
+      }
       this.snapshot.updatedAt = Date.now();
       this.sendInventoryToClient(client, sender.userId);
       this.sendSnapshotToHost('player_change');

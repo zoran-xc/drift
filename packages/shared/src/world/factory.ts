@@ -110,11 +110,9 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
     { length: GAME_CONFIG.INVENTORY_SIZE },
     () => null,
   );
-  // 初始占位测试物资，便于立即验证快捷栏、拖拽堆叠、丢弃与拾取闭环
-  // Enough to try crafting the hammer and extending the starter deck once.
   inventory[0] = { itemId: 'plank', count: 8 };
-  inventory[1] = { itemId: 'plastic', count: 4 };
-  inventory[2] = { itemId: 'palm_leaf', count: 4 };
+  inventory[1] = { itemId: 'plastic', count: 8 };
+  inventory[2] = { itemId: 'palm_leaf', count: 8 };
 
   return {
     userId,

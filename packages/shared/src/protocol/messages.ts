@@ -48,9 +48,12 @@ export const ServerMessage = {
   CHAT_BROADCAST: 'chat_broadcast',
   /** 服务端单发给本人的权威背包状态 */
   INVENTORY_SYNC: 'inventory_sync',
+  CRAFT_REJECTED: 'craft_rejected',
   /** 服务端版本更新停机/要求退房升级通知 */
   SERVER_UPDATING: 'server_updating',
 } as const;
+
+export type CraftRecipeRejection = 'paused' | 'unavailable' | 'recipe' | 'materials' | 'space';
 
 export interface PlayerMovePayload {
   /** Origin the grounded pose was measured against; omitted for swimmers and older clients. */

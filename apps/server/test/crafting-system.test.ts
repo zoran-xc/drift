@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CraftingRecipe } from '@drift/shared';
-import { craftInventoryRecipe } from '../src/systems/crafting-system.js';
+import { createInitialPlayerSave, type CraftingRecipe } from '@drift/shared';
+import { craftInventoryRecipe, tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
 
 const fixture: readonly CraftingRecipe[] = [{
   id: 'test-only', category: 'block',
@@ -42,4 +42,21 @@ test('no output space or insufficient planks do not consume planks', () => {
   const short = [{ itemId: 'plank', count: 3 }, null];
   assert.equal(craftInventoryRecipe(short, 'tool_hammer'), false);
   assert.deepEqual(short, [{ itemId: 'plank', count: 3 }, null]);
+});
+
+test('fresh player starts with eight of each resource and no free tool', () => {
+  const { inventory } = createInitialPlayerSave('fresh', 'fresh');
+  assert.deepEqual(inventory.filter(Boolean), [
+    { itemId: 'plank', count: 8 }, { itemId: 'plastic', count: 8 }, { itemId: 'palm_leaf', count: 8 },
+  ]);
+});
+
+test('rejections distinguish stale stock, a full bag and an unavailable recipe', () => {
+  const full = [{ itemId: 'plank', count: 5 }, { itemId: 'plastic', count: 20 }];
+  const short = [{ itemId: 'plank', count: 3 }, null];
+  assert.equal(tryCraftInventoryRecipe(short, 'unknown'), 'recipe');
+  assert.equal(tryCraftInventoryRecipe(short, 'tool_hammer'), 'materials');
+  assert.equal(tryCraftInventoryRecipe(full, 'tool_hammer'), 'space');
+  assert.equal(full[0]!.count, 5);
+  assert.equal(short[0]!.count, 3);
 });

@@ -57,6 +57,10 @@ export const english: Readonly<Record<string, string>> = {
   "木工锤": "Wooden mallet",
   "方木锤头与木柄制成的木工锤": "A wooden mallet with a square head and wooden handle",
   "背包没有空位": "No room in inventory",
+  "世界已暂停，继续游戏后再合成": "The world is paused. Resume to craft.",
+  "材料不足，已同步背包": "Not enough materials. Inventory synced.",
+  "此配方不可用，请检查游戏是否已更新": "This recipe is unavailable. Check for game updates.",
+  "当前无法合成，请确认已进入可操作的房间": "Crafting is unavailable. Make sure you are in an active room.",
 
   "铺木甲板": "Place deck",
   "加装浮筒": "Attach pontoon",
