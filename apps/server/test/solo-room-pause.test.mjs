@@ -51,7 +51,7 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
       ...snapshot,
       flotsam: FLOTSAM_SEEDS.map(({ x, z }) => ({ x, z, vx: 0, vz: 0 })),
       drops: [{
-        id: 'paused-stone', itemId: 'stone', count: 1, x: -12, y: 7, z: -12,
+        id: 'paused-hammer', itemId: 'tool_hammer', count: 1, x: -12, y: 7, z: -12,
         phase: 'air', vx: 0, vy: -1, vz: 0, createdAt: 0, waterImpactAt: 0, waterImpactSpeed: 0,
       }, {
         id: 'floating-plank', itemId: 'plank', count: 1, x: -2.5, y: 0, z: -0.5,
@@ -95,7 +95,7 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   const rider = host.state.players.get('pause-test-host');
   assert.ok(Math.abs(rider.x - frozenRaft.x - deckSpawn.x) < 0.001);
   assert.ok(Math.abs(rider.z - frozenRaft.z - deckSpawn.z) < 0.001);
-  const dropY = () => host.state.drops.get('paused-stone')?.y;
+  const dropY = () => host.state.drops.get('paused-hammer')?.y;
   const frozenDropY = dropY();
   assert.ok(frozenDropY < 7 && frozenDropY > 5);
   await sleep(230);
@@ -104,7 +104,7 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
   assert.deepEqual({ x: plank.x, z: plank.z }, frozenPlank);
   assert.equal(dropY(), frozenDropY, 'airborne drop advanced while paused');
   host.send(ClientMessage.REQUEST_SNAPSHOT, { requestId: 'pause-drop' });
-  await waitFor(() => checkpoint?.drops?.[0]?.id === 'paused-stone', 'paused drop missing from checkpoint');
+  await waitFor(() => checkpoint?.drops?.[0]?.id === 'paused-hammer', 'paused drop missing from checkpoint');
   assert.equal(checkpoint.drops[0].phase, 'air');
   assert.ok(Math.abs(checkpoint.drops[0].y - frozenDropY) < 1e-6);
   assert.ok(checkpoint.drops[0].vy < -1);

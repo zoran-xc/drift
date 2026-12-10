@@ -43,20 +43,6 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     fingers: [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]],
     thumb: [2, -30, 68, 20],
   },
-  deck_lantern_item: {
-    pose: 'power',
-    modelContact: [0, .232, 0], handContact: [-.082, .005, .037],
-    modelToHand: modelBasis(Y_AXIS, X_AXIS, Z_AXIS.clone().negate()),
-    fingers: [[15, 36, 26], [16, 38, 26], [15, 36, 25], [13, 30, 23]],
-    thumb: [7, -24, 58, 19],
-  },
-  tool_compass: {
-    pose: 'support',
-    modelContact: [0, -.045, -.012], handContact: [-.083, .008, .026],
-    modelToHand: new THREE.Quaternion(),
-    fingers: [[7, 12, 13], [4, 13, 13], [6, 15, 15], [2, 17, 16]],
-    thumb: [9, -20, 52, 16],
-  },
   plank: {
     pose: 'support',
     modelContact: [.053, -.022, .154], handContact: [-.090, .021, .024],
@@ -78,27 +64,6 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     modelToHand: modelBasis(Z_AXIS, X_AXIS, Y_AXIS).multiply(axisRotation(Y_AXIS, .41)),
     fingers: [[35, 40, 26], [17, 30, 27], [17, 32, 31], [23, 33, 30]],
     thumb: [22, -19, 34, 18],
-  },
-  stone: {
-    pose: 'support',
-    modelContact: [0, -.036, 0], handContact: [-.085, -.003, .018],
-    modelToHand: cradle,
-    fingers: [[11, 21, 17], [10, 22, 22], [9, 24, 22], [8, 25, 25]],
-    thumb: [10, -24, 59, 26],
-  },
-  scrap_metal: {
-    pose: 'support',
-    modelContact: [0, -.025, -.006], handContact: [-.083, .005, .021],
-    modelToHand: cradle,
-    fingers: [[15, 22, 20], [10, 25, 20], [10, 27, 23], [9, 27, 24]],
-    thumb: [6, -24, 56, 21],
-  },
-  debug_wand: {
-    pose: 'power',
-    modelContact: [0, -.107, 0], handContact: [-.086, .002, .0346],
-    modelToHand: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, HAMMER_GRIP_AXIS),
-    fingers: [[16, 40, 27], [15, 40, 26], [13, 39, 26], [14, 32, 26]],
-    thumb: [4, -26, 61, 22],
   },
 };
 

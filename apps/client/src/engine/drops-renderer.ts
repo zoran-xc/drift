@@ -1,15 +1,13 @@
 import * as THREE from 'three';
 import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
-  getWorldDropBody, isParcelResource, isResourceParcel, RAFT_LANTERN_ITEM, RESOURCE_PARCEL_MIN,
-  type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
+  getWorldDropBody, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
+  type ConstructData, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
-import { createInventoryGearDrop, isInventoryAvatarGear } from './inventory-avatar-gear.js';
 import { createResourceDropModel } from './resource-drop-model.js';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
-import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
+import { getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
-import { createLanternVisual } from './lantern-model.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
@@ -21,7 +19,6 @@ const DROP_FOCUS_CENTER_Y = 0.14;
 
 
 
-const ITEM_SLICE_OFFSETS: readonly number[] = [-0.012, -0.004, 0.004, 0.012];
 type StandardMaterial = THREE.MeshStandardMaterial;
 type DropMaterial = StandardMaterial | StandardMaterial[];
 interface WetSurface {
@@ -69,20 +66,7 @@ export class DropsRenderer {
   private readonly raftMountGroup: THREE.Group;
   private readonly entries = new Map<string, DropEntry>();
   private readonly solidModels = new Map<string, ReturnType<typeof createSalvageItemModel>>();
-  private readonly itemMaterials = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly itemDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
   private readonly wetMaterials = new Map<DropMaterial, Map<string, DropMaterial>>();
-
-  private readonly blockCubeGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-  private readonly foundationSlabGeo = new THREE.BoxGeometry(0.28, 0.11, 0.28);
-  private readonly pillarBlockGeo = new THREE.BoxGeometry(0.16, 0.28, 0.16);
-  private readonly itemPlaneGeo = new THREE.PlaneGeometry(0.34, 0.34);
-
-  private readonly crateMaterial: THREE.MeshStandardMaterial;
-  private readonly plankBlockMaterial: THREE.MeshStandardMaterial;
-  private readonly logBarkMaterial: THREE.MeshStandardMaterial;
-  private readonly foundationFaceMaterials: StandardMaterial[];
-  private readonly pillarFaceMaterials: StandardMaterial[];
 
   private readonly camPos = new THREE.Vector3();
   private readonly camDir = new THREE.Vector3();
@@ -96,45 +80,6 @@ export class DropsRenderer {
     this.scene = scene;
     this.raftMountGroup = raftMountGroup;
 
-    const pack = getPixelTexturePack();
-    this.crateMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pack.crate,
-      roughness: 0.8,
-      metalness: 0.04,
-      flatShading: true,
-    });
-    this.plankBlockMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pack.raftDeckWood,
-      roughness: 0.82,
-      metalness: 0.02,
-      flatShading: true,
-    });
-    this.logBarkMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pack.raftLogBark,
-      roughness: 0.86,
-      metalness: 0.02,
-      flatShading: true,
-    });
-    this.foundationFaceMaterials = [
-      this.logBarkMaterial,
-      this.logBarkMaterial,
-      this.plankBlockMaterial,
-      this.plankBlockMaterial,
-      this.logBarkMaterial,
-      this.logBarkMaterial,
-    ];
-    this.pillarFaceMaterials = [
-      this.logBarkMaterial,
-      this.logBarkMaterial,
-      this.plankBlockMaterial,
-      this.plankBlockMaterial,
-      this.logBarkMaterial,
-      this.logBarkMaterial,
-    ];
-
   }
 
   public getPickupMesh(id: string): THREE.Group | null {
@@ -147,7 +92,7 @@ export class DropsRenderer {
       const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return drop.itemId === RAFT_LANTERN_ITEM || isSalvageItem(drop.itemId) || isInventoryAvatarGear(drop.itemId) ? drop.itemId : null;
+    return isSalvageItem(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {
@@ -155,7 +100,7 @@ export class DropsRenderer {
 
     for (let i = 0; i < drops.length; i += 1) {
       const drop = drops[i];
-      if (!drop) continue;
+      if (!drop || !getItemDef(drop.itemId)) continue;
       activeIds.add(drop.id);
 
       const existing = this.entries.get(drop.id);
@@ -324,20 +269,9 @@ export class DropsRenderer {
     const size = Math.max(.24, entry.halfHeight * 2) * group.scale.y;
     const lod = distance <= MAX_FOCUS_DISTANCE ? 'near'
       : getPropLod(projectedPixels(size, distance, camera.fov, viewportHeight), entry.lod);
-    const layered = !entry.modelKey && surfaces.length === ITEM_SLICE_OFFSETS.length;
     if (lod !== entry.lod) {
       entry.lod = lod;
-      for (let i = 0; i < surfaces.length; i += 1) {
-        const mesh = surfaces[i]!.mesh;
-        mesh.visible = !layered || lod === 'near' || (lod === 'mid' ? i === 0 || i === 3 : i === 1);
-        mesh.castShadow = lod === 'near';
-      }
-    }
-    if (layered && lod === 'far') {
-      // Keep a readable silhouette once its stacked pixel planes are smaller than a few pixels.
-      this.toDrop.copy(this.camPos);
-      if (entry.data.onRaft) this.raftMountGroup.worldToLocal(this.toDrop);
-      group.rotation.set(0, Math.atan2(this.toDrop.x - group.position.x, this.toDrop.z - group.position.z), 0);
+      for (const surface of surfaces) surface.mesh.castShadow = lod === 'near';
     }
   }
 
@@ -431,41 +365,6 @@ export class DropsRenderer {
     return cached;
   }
 
-  private getItemSpriteMaterial(itemId: string): {
-    material: THREE.MeshStandardMaterial;
-    depthMaterial: THREE.MeshDepthMaterial;
-  } {
-    const existingMat = this.itemMaterials.get(itemId);
-    const existingDepth = this.itemDepthMaterials.get(itemId);
-    if (existingMat && existingDepth) {
-      return { material: existingMat, depthMaterial: existingDepth };
-    }
-
-    const texture = getItemPixelTexture(itemId);
-    const isDebugWand = itemId === 'debug_wand';
-    const metal = getItemWaterBody(itemId).material === 'metal';
-    const material = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: texture,
-      alphaTest: 0.5,
-      transparent: false,
-      side: THREE.DoubleSide,
-      roughness: metal ? WATER_IMPACT_PROFILES.metal.roughness : 0.72,
-      metalness: metal ? WATER_IMPACT_PROFILES.metal.metalness : 0.04,
-      emissive: isDebugWand ? 0x1e6b78 : 0x000000,
-      emissiveIntensity: isDebugWand ? 0.25 : 0,
-    });
-    const depthMaterial = new THREE.MeshDepthMaterial({
-      depthPacking: THREE.RGBADepthPacking,
-      map: texture,
-      alphaTest: 0.5,
-    });
-
-    this.itemMaterials.set(itemId, material);
-    this.itemDepthMaterials.set(itemId, depthMaterial);
-    return { material, depthMaterial };
-  }
-
   private createDropGroup(drop: WorldDropData, modelKey: string | null): THREE.Group {
     const group = new THREE.Group();
     group.name = `drop-${drop.itemId}`;
@@ -474,17 +373,6 @@ export class DropsRenderer {
       let model = this.solidModels.get(modelKey);
       if (!model) {
         const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8);
-        if (drop.itemId === RAFT_LANTERN_ITEM) {
-          const lantern = createLanternVisual();
-          const halfHeight = new THREE.Box3().setFromObject(lantern.group).max.y * .62 / 2;
-          for (const piece of lantern.group.children) {
-            piece.scale.multiplyScalar(.62);
-            piece.position.multiplyScalar(.62);
-            piece.position.y -= halfHeight;
-          }
-          model = { ...lantern, halfHeight };
-        }
-        if (isInventoryAvatarGear(drop.itemId)) model = createInventoryGearDrop(drop.itemId);
         model ??= resource ?? (isSalvageItem(drop.itemId)
           ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
         if (model) this.solidModels.set(modelKey, model);
@@ -492,47 +380,6 @@ export class DropsRenderer {
       if (model) return model.group.clone();
     }
 
-    const def = getItemDef(drop.itemId);
-    const category: ItemCategory = def?.category ?? 'resource';
-
-    if (drop.itemId === 'foundation_block') {
-      const slab = new THREE.Mesh(this.foundationSlabGeo, this.foundationFaceMaterials);
-      slab.position.set(0, 0.075, 0);
-      slab.castShadow = true;
-      slab.receiveShadow = true;
-      group.add(slab);
-      return group;
-    }
-
-    if (drop.itemId === 'pillar_block') {
-      const pillar = new THREE.Mesh(this.pillarBlockGeo, this.pillarFaceMaterials);
-      pillar.position.set(0, 0.15, 0);
-      pillar.castShadow = true;
-      pillar.receiveShadow = true;
-      group.add(pillar);
-      return group;
-    }
-
-    if (drop.itemId === 'crate_block' || category === 'block') {
-      const cube = new THREE.Mesh(this.blockCubeGeo, this.crateMaterial);
-      cube.position.set(0, 0.13, 0);
-      cube.castShadow = true;
-      cube.receiveShadow = true;
-      group.add(cube);
-      return group;
-    }
-
-    // 其他非实体物品（debug_wand 等）：有厚度的多层双面像素片
-    const { material, depthMaterial } = this.getItemSpriteMaterial(drop.itemId);
-    for (let i = 0; i < ITEM_SLICE_OFFSETS.length; i += 1) {
-      const zOffset = ITEM_SLICE_OFFSETS[i] ?? 0;
-      const slice = new THREE.Mesh(this.itemPlaneGeo, material);
-      slice.position.set(0, 0.18, zOffset);
-      slice.castShadow = true;
-      slice.receiveShadow = true;
-      slice.customDepthMaterial = depthMaterial;
-      group.add(slice);
-    }
     return group;
   }
 
@@ -545,15 +392,6 @@ export class DropsRenderer {
     this.solidModels.clear();
 
 
-    this.blockCubeGeo.dispose();
-    this.foundationSlabGeo.dispose();
-    this.pillarBlockGeo.dispose();
-    this.itemPlaneGeo.dispose();
-
-    this.crateMaterial.dispose();
-    this.plankBlockMaterial.dispose();
-    this.logBarkMaterial.dispose();
-
     for (const variants of this.wetMaterials.values()) {
       for (const material of variants.values()) {
         if (Array.isArray(material)) for (const face of material) face.dispose();
@@ -562,14 +400,5 @@ export class DropsRenderer {
     }
     this.wetMaterials.clear();
 
-    for (const mat of this.itemMaterials.values()) {
-      mat.dispose();
-    }
-    this.itemMaterials.clear();
-
-    for (const depthMat of this.itemDepthMaterials.values()) {
-      depthMat.dispose();
-    }
-    this.itemDepthMaterials.clear();
   }
 }

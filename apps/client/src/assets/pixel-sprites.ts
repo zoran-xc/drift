@@ -238,41 +238,6 @@ export function drawHammerItemCanvas(): HTMLCanvasElement {
   ], { 1: '#513522', 2: '#845732', 3: '#9d7046', 4: '#b88755', 5: '#dbb078', 6: '#ecc38f' });
 }
 
-export function drawFoundationItemCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  px(ctx, 1, 2, '#4e3117', 14, 12);
-  px(ctx, 2, 3, '#c48f56', 12, 3);
-  px(ctx, 2, 7, '#b47f47', 12, 3);
-  px(ctx, 2, 11, '#9d6a37', 12, 2);
-  px(ctx, 4, 2, '#e2ca95', 2, 12);
-  px(ctx, 10, 2, '#e2ca95', 2, 12);
-  px(ctx, 5, 3, '#b5965e', 1, 10);
-  px(ctx, 11, 3, '#b5965e', 1, 10);
-  return canvas;
-}
-
-export function drawPillarItemCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  px(ctx, 5, 1, '#432812', 6, 14);
-  px(ctx, 6, 2, '#8b5c33', 4, 12);
-  px(ctx, 6, 2, '#a67244', 1, 12);
-  px(ctx, 6, 4, '#e0c690', 4, 2);
-  px(ctx, 6, 11, '#e0c690', 4, 2);
-  return canvas;
-}
-
-export function drawWandItemCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  for (let i = 0; i < 9; i++) {
-    px(ctx, 2 + i, 13 - i, '#694120', 2, 2);
-    px(ctx, 2 + i, 13 - i, '#a86e3b', 1, 1);
-  }
-  px(ctx, 10, 2, '#3bc9db', 4, 4);
-  px(ctx, 11, 3, '#c5f6fa', 2, 2);
-  px(ctx, 9, 4, '#e6c37a', 2, 2);
-  return canvas;
-}
-
 export function drawFaceCanvas(isHost: boolean): HTMLCanvasElement {
   const { canvas, ctx } = createPixelCanvas(8, 8);
   const skin = isHost ? '#f0c297' : '#ecc09a';
@@ -346,40 +311,6 @@ export function drawBackpackCanvas(): HTMLCanvasElement {
 
 const cachedItemDataUrls = new Map<string, string>();
 
-function drawDenseItemCanvas(metal: boolean): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  if (metal) {
-    px(ctx, 2, 5, '#252d34', 12, 8);
-    px(ctx, 4, 3, '#46545f', 10, 9);
-    px(ctx, 4, 4, '#9cabb8', 9, 3);
-    px(ctx, 3, 7, '#626f7b', 9, 4);
-    px(ctx, 5, 4, '#c8d4df', 5, 1);
-  } else {
-    px(ctx, 2, 7, '#343331', 12, 5);
-    px(ctx, 4, 5, '#53524d', 8, 8);
-    px(ctx, 6, 4, '#949084', 5, 2);
-    px(ctx, 4, 6, '#767469', 7, 3);
-    px(ctx, 10, 9, '#5e5c53', 3, 2);
-  }
-  return canvas;
-}
-
-function drawCompassItemCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  px(ctx, 5, 2, '#594226', 6, 12);
-  px(ctx, 2, 5, '#594226', 12, 6);
-  px(ctx, 3, 3, '#b08f4d', 10, 10);
-  px(ctx, 2, 5, '#c19d59', 12, 6);
-  px(ctx, 5, 2, '#efd384', 6, 2);
-  px(ctx, 4, 4, '#233634', 8, 8);
-  px(ctx, 5, 5, '#314544', 6, 6);
-  px(ctx, 8, 5, '#f58d77', 1, 2);
-  px(ctx, 7, 7, '#f58d77', 2, 1);
-  px(ctx, 7, 8, '#dfd2a6', 2, 1);
-  px(ctx, 7, 9, '#dfd2a6', 1, 2);
-  return canvas;
-}
-
 export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
   switch (itemId) {
     case 'plank':
@@ -388,51 +319,10 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawPlasticCanvas();
     case 'tool_hammer':
       return drawHammerItemCanvas();
-    case 'tool_compass':
-      return drawCompassItemCanvas();
     case 'palm_leaf':
       return drawPalmLeafCanvas();
-    case 'foundation_block':
-      return drawFoundationItemCanvas();
-    case 'crate_block':
-      return drawCrateCanvas();
-    case 'pillar_block':
-      return drawPillarItemCanvas();
-    case 'scrap_metal':
-      return drawDenseItemCanvas(true);
-    case 'stone':
-      return drawDenseItemCanvas(false);
-    case 'deck_lantern_item': {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 16;
-      const ctx = canvas.getContext('2d')!;
-      px(ctx, 6, 2, '#77543a', 4, 3);
-      px(ctx, 4, 5, '#45372d', 8, 2);
-      px(ctx, 5, 7, '#9c7346', 6, 5);
-      px(ctx, 6, 7, '#d8a25b', 4, 4);
-      px(ctx, 4, 12, '#774f32', 8, 2);
-      return canvas;
-    }
-    case 'gear_sailor_hood': {
-      const { canvas, ctx } = createPixelCanvas(16, 16);
-      px(ctx, 5, 2, '#9b8960', 6, 2);
-      px(ctx, 3, 4, '#887450', 10, 9);
-      px(ctx, 5, 5, '#494232', 6, 6);
-      px(ctx, 4, 12, '#6f6046', 8, 2);
-      return canvas;
-    }
-    case 'gear_deck_goggles': {
-      const { canvas, ctx } = createPixelCanvas(16, 16);
-      px(ctx, 1, 7, '#41433a', 14, 2);
-      for (const x of [2, 9]) {
-        px(ctx, x, 5, '#aa9a76', 5, 6);
-        px(ctx, x + 1, 6, '#7babb9', 3, 4);
-      }
-      return canvas;
-    }
-    case 'debug_wand':
     default:
-      return drawWandItemCanvas();
+      return createPixelCanvas(16, 16).canvas;
   }
 }
 

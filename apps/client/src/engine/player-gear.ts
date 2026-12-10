@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import { RAFT_LANTERN_ITEM, SHIP_COMPASS_ITEM } from '@drift/shared';
-import { createCompassModel } from './compass-model.js';
-import { createLanternVisual } from './lantern-model.js';
 import { createHeldPlantFiberModel } from './held-plant-fiber-model.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -169,84 +166,10 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true, firstPerson = false): HeldItemVisual {
-  if (itemId === SHIP_COMPASS_ITEM) return createCompassModel(castShadow);
-  if (itemId === RAFT_LANTERN_ITEM) {
-    const model = createLanternVisual(false, castShadow);
-    const group = new THREE.Group();
-    model.group.scale.setScalar(.55);
-    group.add(model.group);
-    return { group, dispose: model.dispose };
-  }
   if (isSalvageItem(itemId)) {
     return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
       itemId === 'tool_hammer' ? 'held' : 'grip', castShadow);
   }
-  const group = new THREE.Group();
-  const res: GearResources = { geometries: [], materials: [] };
-  const pack = getPixelTexturePack();
-
-  const makeMat = (opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
-    const m = new THREE.MeshStandardMaterial(opts);
-    res.materials.push(m);
-    return m;
-  };
-
   if (itemId === 'palm_leaf') return createHeldPlantFiberModel(castShadow, firstPerson);
-  if (itemId === 'crate_block') {
-    const mat = makeMat({ map: pack.crate, roughness: 0.86, metalness: 0.04 });
-    const mesh = trackMesh(res, new THREE.BoxGeometry(0.24, 0.24, 0.24), mat, castShadow);
-    mesh.position.set(0.01, 0.0, -0.12);
-    mesh.rotation.set(0.2, 0.42, 0.1);
-    group.add(mesh);
-  } else if (itemId === 'foundation_block') {
-    const mat = makeMat({ map: pack.raftDeckWood, roughness: 0.88 });
-    const ropeMat = makeMat({ map: pack.rope, roughness: 0.92 });
-    const base = trackMesh(res, new THREE.BoxGeometry(0.26, 0.068, 0.26), mat, castShadow);
-    const rope = trackMesh(res, new THREE.BoxGeometry(0.268, 0.074, 0.036), ropeMat, castShadow);
-    base.position.set(0.01, 0, -0.12);
-    base.rotation.set(0.32, 0.44, 0.14);
-    rope.position.copy(base.position);
-    rope.rotation.copy(base.rotation);
-    group.add(base, rope);
-  } else if (itemId === 'pillar_block') {
-    const mat = makeMat({ map: pack.raftLogBark, roughness: 0.88 });
-    const mesh = trackMesh(res, new THREE.CylinderGeometry(0.052, 0.058, 0.34, 12), mat, castShadow);
-    mesh.position.set(0.01, 0.02, -0.1);
-    mesh.rotation.set(0.35, 0.2, 0.15);
-    group.add(mesh);
-  } else if (itemId === 'stone') {
-    const shape = new THREE.IcosahedronGeometry(1, 1);
-    const points = shape.getAttribute('position');
-    for (let i = 0; i < points.count; i++) {
-      const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
-      const irregularity = 1 + .10 * Math.sin(x * 6.8 + z * 7.2 + y * 5.4);
-      points.setXYZ(i, x * .043 * irregularity, y * .039 * irregularity, z * .040 * irregularity);
-    }
-    shape.computeVertexNormals();
-    group.add(trackMesh(res, shape, makeMat({ color: 0x77736c, roughness: .95, flatShading: true }), castShadow));
-  } else if (itemId === 'scrap_metal') {
-    const offcut = new THREE.Shape([
-      new THREE.Vector2(-.049, -.039), new THREE.Vector2(.048, -.044), new THREE.Vector2(.051, .034),
-      new THREE.Vector2(.025, .051), new THREE.Vector2(-.039, .046), new THREE.Vector2(-.052, .026),
-    ]);
-    const shape = new THREE.ExtrudeGeometry(offcut, { depth: .040, bevelEnabled: true,
-      bevelSize: .004, bevelThickness: .004, bevelSegments: 1 });
-    shape.translate(0, 0, -.020).rotateX(-Math.PI / 2);
-    group.add(trackMesh(res, shape, makeMat({ color: 0x868d92, roughness: .57, metalness: .60 }), castShadow));
-  } else if (itemId === 'debug_wand') {
-    const woodMat = makeMat({ color: 0x7b4c26, roughness: 0.8 });
-    const gemMat = makeMat({ color: 0x48d8eb, emissive: 0x16687a, emissiveIntensity: .55, roughness: .22 });
-    const rod = trackMesh(res, new THREE.CapsuleGeometry(.016, .34, 6, 10), woodMat, castShadow);
-    const gem = trackMesh(res, new THREE.OctahedronGeometry(.056, 0), gemMat, castShadow);
-    gem.position.y = .217;
-    group.add(rod, gem);
-  }
-
-  return {
-    group,
-    dispose: () => {
-      for (const g of res.geometries) g.dispose();
-      for (const m of res.materials) m.dispose();
-    },
-  };
+  return { group: new THREE.Group(), dispose: () => {} };
 }

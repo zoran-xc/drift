@@ -11,7 +11,6 @@ const LABELS: Record<LightingFeature, readonly [string, string]> = {
   cloudShadows: ['云影', '云层经过时，海面和物体的直射光随之变化。'],
   raftShadows: ['船体与建筑阴影', '船板、墙壁和地形挡住光线。'],
   entityShadows: ['角色与物品阴影', '角色和可移动物体投下的阴影。'],
-  placedLights: ['摆放光源', '灯具照亮周围，高画质为最近的灯具计算阴影。'],
 };
 
 type Choice = 'auto' | 'on' | 'off';

@@ -165,6 +165,12 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
   }
   const drops = normalizeWorldDrops(data.drops);
   const flotsam = normalizeFlotsam(data.flotsam);
+  const players = Object.fromEntries(Object.entries(data.players ?? {}).map(([id, player]) => [id, {
+    ...player,
+    inventory: Array.isArray(player?.inventory)
+      ? player.inventory.map(slot => slot && Object.hasOwn(ITEM_REGISTRY, slot.itemId) ? slot : null) : [],
+    equipment: {},
+  }]));
   return {
     schemaVersion: WORLD_SCHEMA_VERSION,
     worldId: data.worldId,
@@ -178,12 +184,14 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     dayTime: typeof data.dayTime === 'number' && Number.isFinite(data.dayTime) ? data.dayTime : 0.25,
     ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0
       ? { worldTimeMs: data.worldTimeMs } : {}),
-    constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizeShipCore(ship) : ship) : [createStarterShipConstruct()],
+    constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizeShipCore({
+      ...ship, blocks: Object.fromEntries(Object.entries(ship.blocks ?? {}).filter(([, block]) => block?.typeId !== 'deck_lantern')),
+    }) : ship) : [createStarterShipConstruct()],
     ...(drops ? { drops } : {}),
     ...(flotsam ? { flotsam } : {}),
     ...(typeof data.nextFlotsamEmergenceAt === 'number' && Number.isFinite(data.nextFlotsamEmergenceAt)
       && data.nextFlotsamEmergenceAt >= 0 ? { nextFlotsamEmergenceAt: data.nextFlotsamEmergenceAt } : {}),
-    players: data.players && typeof data.players === 'object' ? data.players : {},
+    players,
     worldFlags: data.worldFlags && typeof data.worldFlags === 'object' ? data.worldFlags : {},
   };
 }

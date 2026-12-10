@@ -20,7 +20,7 @@ test('normalizes old stacks without losing quantities even when no free slot rem
   assert.deepEqual(plankCounts(bag), [20, 20, 20, 20, 3]);
   assert.deepEqual(addItemToInventory(bag, 'palm_leaf', 23), { added: 23, remaining: 0 });
   assert.deepEqual(bag.filter(x => x?.itemId === 'palm_leaf').map(x => x.count), [20, 3]);
-  const full = normalizeInventory([legacy, ...new Array(GAME_CONFIG.INVENTORY_SIZE - 1).fill({ itemId: 'stone', count: 64 })]);
+  const full = normalizeInventory([legacy, ...new Array(GAME_CONFIG.INVENTORY_SIZE - 1).fill({ itemId: 'plastic', count: 20 })]);
   assert.deepEqual(plankCounts(full), [64]);
   assert.equal(addItemToInventory(full, 'plank', 1).remaining, 1);
   full[1] = null;
@@ -98,11 +98,10 @@ test('parcel physics use cargo mass and a larger body; legacy saved drops migrat
   assert.ok(carton.radius > small.radius);
   assert.ok(carton.halfHeight > small.halfHeight);
   assert.ok(carton.waterBody.massKg > small.waterBody.massKg);
-  assert.equal(getWorldDropBody('stone', 5).radius, getWorldDropBody('stone', 1).radius);
-  assert.equal(releaseWorldDrop('stone', { x: 0, y: -1, z: 0, yaw: 0, posture: 'swim' }, undefined, 9).phase, 'sinking');
+  assert.equal(getWorldDropBody('tool_hammer', 5).radius, getWorldDropBody('tool_hammer', 1).radius);
   const legacy = {
     ...createInitialWorldSnapshot({ name: 'Legacy parcel' }),
-    drops: [drop('crate', 'plank', 64), drop('crate-parcel-1', 'stone', 2)],
+    drops: [drop('crate', 'plank', 64), drop('crate-parcel-1', 'plastic', 2)],
   };
   const migrated = migrateWorldSnapshot(legacy);
   assert.deepEqual(migrated.drops.map(x => x.count), [20, 20, 20, 4, 2]);

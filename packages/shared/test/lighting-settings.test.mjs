@@ -15,7 +15,6 @@ test('lighting features inherit the quality preset but independent choices survi
   const low = resolveLighting('low', overrides);
   assert.equal(low.indirect, false);
   assert.equal(low.cloudShadows, false);
-  assert.equal(low.placedLights, true);
   assert.equal(resolveLighting('high').indirect, true);
   assert.equal(resolveLighting('high', overrides).raftShadows, false);
 });

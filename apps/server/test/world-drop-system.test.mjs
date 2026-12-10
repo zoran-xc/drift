@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createInitialWorldSnapshot, createStarterShipConstruct, getFloatingCenterOffset,
+  createInitialWorldSnapshot, createStarterShipConstruct, getFloatingCenterOffset, ITEM_REGISTRY, solidWaterBody,
   getItemWaterBody, getTerrainHeight, getWorldDropBody, migrateWorldSnapshot, RAFT_DECK_TOP_Y, WORLD_DROP_HALF_HEIGHT,
 } from '@drift/shared';
 import {
@@ -9,6 +9,8 @@ import {
 } from '../dist/systems/world-drop-system.js';
 import { parseInventoryDropPayload } from '../dist/systems/inventory-system.js';
 
+// [TEST] This physical specimen exists in this isolated test process only.
+ITEM_REGISTRY['test-stone'] = { id: 'test-stone', category: 'debug', maxStack: 64, waterBody: solidWaterBody('stone', .007) };
 const seed = 42;
 const openSea = { x: -12, y: 2, z: -12, yaw: 0, posture: 'jump' };
 const dt = 0.05;
@@ -16,7 +18,7 @@ const near = (a, b, tolerance = 1e-7) => assert.ok(Math.abs(a - b) < tolerance, 
 
 test('wood and stone fall from the hand under Earth gravity, then float or sink at the actual contact', () => {
   const wood = releaseWorldDrop('plank', openSea);
-  const stone = releaseWorldDrop('stone', openSea);
+  const stone = releaseWorldDrop('test-stone', openSea);
   assert.equal(wood.phase, 'air');
   assert.equal(wood.waterImpactAt, 0);
   assert.ok(wood.y > openSea.y + 1);
@@ -60,7 +62,7 @@ test('swept collision stops a dropped item on an elevated rotated raft without a
   const raft = createStarterShipConstruct();
   raft.origin.y = 1.5;
   raft.yaw = Math.PI / 2;
-  const body = releaseWorldDrop('stone', { x: 0, y: 3, z: .5, yaw: 0, posture: 'jump' }, raft);
+  const body = releaseWorldDrop('test-stone', { x: 0, y: 3, z: .5, yaw: 0, posture: 'jump' }, raft);
   for (let i = 0; i < 45; i++) stepWorldDrop(body, raft, seed, dt, (i + 1) * 50);
   assert.equal(body.phase, 'raft');
   assert.equal(body.onRaft, true);
@@ -80,7 +82,7 @@ test('swept collision stops a dropped item on an elevated rotated raft without a
 });
 
 test('submerged releases start at depth and rise or sink without emitting entry effects', () => {
-  const body = releaseWorldDrop('stone', { ...openSea, y: -2, posture: 'swim' });
+  const body = releaseWorldDrop('test-stone', { ...openSea, y: -2, posture: 'swim' });
   assert.equal(body.phase, 'sinking');
   assert.equal(body.waterImpactAt, 0);
   assert.ok(body.y < -1);
@@ -165,7 +167,7 @@ test('calm keeps cargo in place; storm run-up slides it then gets buoyant wood a
   assert.equal(quiet.x, -12);
   assert.equal(quiet.phase, 'raft');
 
-  for (const itemId of ['plank', 'stone']) {
+  for (const itemId of ['plank', 'test-stone']) {
     const body = make(itemId);
     let slidBeforeDeparture = false, leftFromHeight = false, i = 0;
     while (body.phase === 'raft' && i < 160) {

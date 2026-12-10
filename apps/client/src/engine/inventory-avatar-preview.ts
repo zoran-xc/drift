@@ -1,10 +1,9 @@
-import type { AvatarDNA, EquipmentSlots } from '@drift/shared';
+import type { AvatarDNA } from '@drift/shared';
 import * as THREE from 'three';
-import { applyAvatarDNA, createStylizedPlayerMesh, disposePlayerMesh, getPlayerHeadPivot, setPlayerHatVisible } from './player-asset.js';
+import { applyAvatarDNA, createStylizedPlayerMesh, disposePlayerMesh } from './player-asset.js';
 import { updatePlayerIdleAnimation } from './player-animation.js';
-import { createInventoryAvatarGear } from './inventory-avatar-gear.js';
 
-export function createInventoryAvatarPreview(canvas: HTMLCanvasElement, dna: AvatarDNA, equipment?: EquipmentSlots) {
+export function createInventoryAvatarPreview(canvas: HTMLCanvasElement, dna: AvatarDNA) {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -25,13 +24,6 @@ export function createInventoryAvatarPreview(canvas: HTMLCanvasElement, dna: Ava
   rim.position.set(2, 3, -3);
   const avatar = createStylizedPlayerMesh({ avatarDna: dna });
   avatar.rotation.y = -.23;
-  const gear = createInventoryAvatarGear();
-  getPlayerHeadPivot(avatar).add(gear.group);
-  const syncEquipment = (nextDna: AvatarDNA, nextEquipment?: EquipmentSlots) => {
-    const { hood } = gear.setEquipment(nextEquipment);
-    setPlayerHatVisible(avatar, !hood && nextDna.hair.hat !== 'none');
-  };
-  syncEquipment(dna, equipment);
   scene.add(avatar, hemisphere, key, rim);
 
   let heightScale = dna.proportions.heightScale;
@@ -72,9 +64,8 @@ export function createInventoryAvatarPreview(canvas: HTMLCanvasElement, dna: Ava
   frameId = requestAnimationFrame(paint);
 
   return {
-    update(next: AvatarDNA, nextEquipment?: EquipmentSlots) {
+    update(next: AvatarDNA) {
       applyAvatarDNA(avatar, next);
-      syncEquipment(next, nextEquipment);
       if (heightScale === next.proportions.heightScale) return;
       heightScale = next.proportions.heightScale;
       frameCamera();
@@ -85,7 +76,6 @@ export function createInventoryAvatarPreview(canvas: HTMLCanvasElement, dna: Ava
       const skeletons = new Set<THREE.Skeleton>();
       avatar.traverse(part => { if (part instanceof THREE.SkinnedMesh) skeletons.add(part.skeleton); });
       skeletons.forEach(skeleton => skeleton.dispose());
-      gear.dispose();
       disposePlayerMesh(avatar);
       renderer.dispose();
       renderer.forceContextLoss();

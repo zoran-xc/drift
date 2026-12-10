@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   createStarterShipConstruct, floatsInSeawater, getBuoyancyRatio, getConstructBuoyancy, getFloatingCenterOffset,
-  getItemWaterBody, getSinkingBodyY, solidWaterBody,
+  getSinkingBodyY, solidWaterBody,
 } from '../dist/index.js';
 
 test('solid wood floats partly immersed; solid steel and stone sink to the bottom without bobbing', () => {
@@ -11,8 +11,9 @@ test('solid wood floats partly immersed; solid steel and stone sink to the botto
   const rest = getFloatingCenterOffset(wood, .16);
   assert.ok(rest < 0 && rest > -.16);
 
-  for (const item of ['scrap_metal', 'stone']) {
-    const body = getItemWaterBody(item);
+  // [TEST] Material specimens are not gameplay items.
+  for (const material of ['metal', 'stone']) {
+    const body = solidWaterBody(material, .007);
     assert.equal(floatsInSeawater(body), false);
     let last = .16;
     for (let i = 1; i <= 300; i++) {
@@ -26,7 +27,7 @@ test('solid wood floats partly immersed; solid steel and stone sink to the botto
 });
 
 test('outer volume matters: a hollow wooden crate floats higher than the same material used as a solid piece', () => {
-  const crate = getItemWaterBody('crate_block');
+  const crate = { material: 'wood', massKg: 1.9, volumeM3: .0138 };
   assert.equal(crate.material, 'wood');
   assert.ok(getFloatingCenterOffset(crate, .16) > getFloatingCenterOffset(solidWaterBody('wood', crate.volumeM3), .16));
   assert.ok(getBuoyancyRatio(1000, .25) < getBuoyancyRatio(1000, .75));

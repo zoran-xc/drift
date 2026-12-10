@@ -4,26 +4,26 @@ import { createInitialPlayerSave, type CraftingRecipe } from '@drift/shared';
 import { craftInventoryRecipe, tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
 
 const fixture: readonly CraftingRecipe[] = [{
-  id: 'test-only', category: 'block',
-  output: { itemId: 'crate_block', count: 1 },
+  id: '[TEST] stack recipe', category: 'tool',
+  output: { itemId: 'tool_hammer', count: 1 },
   ingredients: [{ itemId: 'plank', count: 2 }, { itemId: 'plank', count: 1 }],
 }];
 
 test('crafts into a slot just freed by consuming materials across stacks', () => {
   const slots = [{ itemId: 'plank', count: 1 }, { itemId: 'plank', count: 2 }];
-  assert.equal(craftInventoryRecipe(slots, 'test-only', fixture), true);
-  assert.deepEqual(slots, [{ itemId: 'crate_block', count: 1 }, null]);
+  assert.equal(craftInventoryRecipe(slots, '[TEST] stack recipe', fixture), true);
+  assert.deepEqual(slots, [{ itemId: 'tool_hammer', count: 1 }, null]);
 });
 
 test('failure is atomic and unknown recipes are rejected', () => {
   const slots = [{ itemId: 'plank', count: 4 }];
   const before = structuredClone(slots);
-  assert.equal(craftInventoryRecipe(slots, 'test-only', fixture), false);
-  assert.equal(craftInventoryRecipe(slots, 'test-only'), false);
-  assert.equal(craftInventoryRecipe(slots, { id: 'test-only' }, fixture), false);
+  assert.equal(craftInventoryRecipe(slots, '[TEST] stack recipe', fixture), false);
+  assert.equal(craftInventoryRecipe(slots, '[TEST] stack recipe'), false);
+  assert.equal(craftInventoryRecipe(slots, { id: '[TEST] stack recipe' }, fixture), false);
   assert.deepEqual(slots, before);
   slots[0]!.count = 2;
-  assert.equal(craftInventoryRecipe(slots, 'test-only', fixture), false);
+  assert.equal(craftInventoryRecipe(slots, '[TEST] stack recipe', fixture), false);
   assert.equal(slots[0]!.count, 2);
 });
 

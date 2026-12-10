@@ -11,7 +11,7 @@ export interface ControlSettings {
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export const LIGHTING_FEATURES = [
-  'indirect', 'solarGlare', 'cloudShadows', 'raftShadows', 'entityShadows', 'placedLights',
+  'indirect', 'solarGlare', 'cloudShadows', 'raftShadows', 'entityShadows',
 ] as const;
 export type LightingFeature = (typeof LIGHTING_FEATURES)[number];
 export type LightingOverrides = Partial<Record<LightingFeature, boolean>>;
@@ -35,7 +35,6 @@ export function resolveLighting(quality: GraphicsQuality, overrides: LightingOve
     cloudShadows: overrides.cloudShadows ?? !fast,
     raftShadows: !fast && (overrides.raftShadows ?? true),
     entityShadows: !fast && (overrides.entityShadows ?? true),
-    placedLights: overrides.placedLights ?? true,
   };
 }
 

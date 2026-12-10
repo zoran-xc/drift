@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { EQUIPMENT_SLOTS, GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, isWearableItem, type InventorySlot } from '@drift/shared';
+import { GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, type InventorySlot } from '@drift/shared';
 import { t } from '../i18n/language.js';
-import { sendCraftRecipe, sendInventoryDrop, sendInventoryEquipmentMove, sendInventoryMove } from '../net/room-client.js';
+import { sendCraftRecipe, sendInventoryDrop, sendInventoryMove } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -23,7 +23,6 @@ type Vitals = Record<VitalKind, number>;
 
 export function InventoryModal({ onClose, vitals }: { onClose: () => void; vitals: Vitals }) {
   const inventory = useAppStore((s) => s.inventory);
-  const equipment = useAppStore((s) => s.equipment);
   const username = useAppStore((s) => s.user?.username);
   const avatar = useAvatarStore((s) => s.dna);
   const selectedHotbar = useAppStore((s) => s.selectedHotbar);
@@ -42,23 +41,15 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
   }, []);
 
   function current(location: InventoryLocation): InventorySlot | null {
-    return ('slot' in location ? inventory[location.slot] : equipment[location.gear]) ?? null;
+    return inventory[location.slot] ?? null;
   }
 
-  function eligible(from: InventoryLocation, to: InventoryLocation, item: InventorySlot): boolean {
-    if ('slot' in from && 'slot' in to) return from.slot !== to.slot;
-    if ('gear' in from && 'slot' in to) {
-      const there = current(to);
-      return !there || isWearableItem(there.itemId);
-    }
-    return 'slot' in from && 'gear' in to && isWearableItem(item.itemId);
+  function eligible(from: InventoryLocation, to: InventoryLocation): boolean {
+    return from.slot !== to.slot;
   }
 
-  function transfer(from: InventoryLocation, to: InventoryLocation, item: InventorySlot) {
-    if (!eligible(from, to, item)) return;
-    if ('slot' in from && 'slot' in to) sendInventoryMove(from.slot, to.slot, false);
-    else if ('slot' in from && 'gear' in to) sendInventoryEquipmentMove({ direction: 'equip', inventorySlot: from.slot, equipmentSlot: to.gear });
-    else if ('gear' in from && 'slot' in to) sendInventoryEquipmentMove({ direction: 'unequip', inventorySlot: to.slot, equipmentSlot: from.gear });
+  function transfer(from: InventoryLocation, to: InventoryLocation) {
+    if (eligible(from, to)) sendInventoryMove(from.slot, to.slot, false);
   }
 
   function start(e: PointerEvent<HTMLButtonElement>, from: InventoryLocation) {
@@ -74,8 +65,8 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     if (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
     d.active = true;
     const { location, safe } = inventoryLocationAt(document.elementFromPoint(e.clientX, e.clientY));
-    setGhost({ item: d.item, x: e.clientX, y: e.clientY, outside: !safe && 'slot' in d.from,
-      over: location && eligible(d.from, location, d.item) ? inventoryLocationKey(location) : null });
+    setGhost({ item: d.item, x: e.clientX, y: e.clientY, outside: !safe,
+      over: location && eligible(d.from, location) ? inventoryLocationKey(location) : null });
   }
 
   function finish(e: PointerEvent<HTMLButtonElement>) {
@@ -87,17 +78,17 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     if (!hit) return;
     const { location, safe } = inventoryLocationAt(hit);
-    if (location) transfer(d.from, location, d.item);
-    else if (!safe && 'slot' in d.from) sendInventoryDrop(d.from.slot, d.item.count);
+    if (location) transfer(d.from, location);
+    else if (!safe) sendInventoryDrop(d.from.slot, d.item.count);
   }
 
   function activate(location: InventoryLocation) {
     if (split !== null) {
-      if ('slot' in location && location.slot !== split && !current(location)) sendInventoryMove(split, location.slot, true);
+      if (location.slot !== split && !current(location)) sendInventoryMove(split, location.slot, true);
       setSplit(null);
     } else if (keyboard) {
       const item = current(keyboard);
-      if (item) transfer(keyboard, location, item);
+      if (item) transfer(keyboard, location);
       setKeyboard(null);
     } else if (current(location)) setKeyboard(location);
   }
@@ -105,27 +96,25 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
   function cell(location: InventoryLocation, keyLabel?: string) {
     const key = inventoryLocationKey(location);
     const holding = current(location);
-    const gear = 'gear' in location ? location.gear : null;
     const name = holding ? t(getItemDef(holding.itemId)?.name ?? holding.itemId) : t('空槽位');
-    const prefix = gear ? t('装备槽 {0}', EQUIPMENT_SLOTS.indexOf(gear) + 1) : '';
     const accessible = holding ? `${name} ×${holding.count}` : name;
     return (
       <button key={key} type="button" data-inv-location={key}
         className={`inventory-slot${ghost?.over === key ? ' is-target' : ''}${(keyLabel && key === String(selectedHotbar)) || (keyboard && inventoryLocationKey(keyboard) === key) || String(split) === key ? ' is-active' : ''}`}
-        title={prefix ? `${prefix} · ${accessible}` : accessible} aria-label={prefix ? `${prefix} · ${accessible}` : accessible}
+        title={accessible} aria-label={accessible}
         onPointerDown={e => start(e, location)} onPointerMove={move} onPointerUp={finish}
         onPointerCancel={resetDrag} onLostPointerCapture={resetDrag}
         onClick={e => { if (e.detail === 0 || split !== null) activate(location); }}
         onContextMenu={e => {
           e.preventDefault();
-          if ('slot' in location && (holding?.count ?? 0) > 1) setSplit(split === location.slot ? null : location.slot);
+          if ((holding?.count ?? 0) > 1) setSplit(split === location.slot ? null : location.slot);
           else setSplit(null);
           setKeyboard(null);
         }}
       >
         {keyLabel && <span className="inventory-slot-key">{keyLabel}</span>}
         {holding ? <><ItemBadge itemId={holding.itemId} size={48} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
-          : gear ? <svg viewBox="0 0 24 24" width="25" height="25" className="inventory-gear-icon" aria-hidden="true"><path d="m12 6 6 6-6 6-6-6z" /></svg> : null}
+          : null}
       </button>
     );
   }
@@ -147,9 +136,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
                 {tab === 'character' ? <div className="inventory-player">
                   <h3>{username === '本地海员' || !username ? t('本地海员') : username}</h3>
                   <div className="inventory-character" role="group" aria-label={t('装备')}>
-                    <div className="inventory-equipment">{EQUIPMENT_SLOTS.slice(0, 3).map(gear => cell({ gear }))}</div>
-                    <InventoryPortrait dna={avatar} equipment={equipment} />
-                    <div className="inventory-equipment">{EQUIPMENT_SLOTS.slice(3).map(gear => cell({ gear }))}</div>
+                    <InventoryPortrait dna={avatar}  />
                   </div>
                   <div className="inventory-vitals">
                     <VitalBar kind="health" value={vitals.health} labeled />

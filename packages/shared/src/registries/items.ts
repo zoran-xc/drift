@@ -1,8 +1,6 @@
-import { RAFT_LANTERN_BLOCK } from './blocks.js';
 import type { EquipmentClaim } from '../types/world.js';
 import { solidWaterBody, type MaterialWaterBody } from './water-materials.js';
 
-export const RAFT_LANTERN_ITEM = 'deck_lantern_item';
 export const RESOURCE_STACK_LIMIT = 20;
 export const LEGACY_RESOURCE_STACK_LIMIT = 64;
 
@@ -56,63 +54,6 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0x6ab04c,
     description: '从海上收集的植物纤维',
   },
-  foundation_block: {
-    id: 'foundation_block',
-    waterBody: solidWaterBody('wood', .010),
-    name: '浮木甲板',
-    category: 'block',
-    maxStack: 64,
-    colorHex: 0xb07d4f,
-    description: '旧版存档物品，甲板现在用木工锤建造',
-  },
-  [RAFT_LANTERN_ITEM]: {
-    id: RAFT_LANTERN_ITEM,
-    name: '甲板灯',
-    category: 'block',
-    maxStack: 8,
-    colorHex: 0xdb9554,
-    placeBlockId: RAFT_LANTERN_BLOCK,
-    description: '放在空甲板上，照亮周围。只有安装后才会发光。',
-    waterBody: { material: 'wood', massKg: 1.1, volumeM3: .007 },
-  },
-  crate_block: {
-    id: 'crate_block',
-    waterBody: { material: 'wood', massKg: 1.9, volumeM3: .0138 },
-    name: '木箱',
-    category: 'block',
-    maxStack: 16,
-    colorHex: 0x8d5b32,
-    placeBlockId: 'crate',
-    description: '基础方块容器占位',
-  },
-  pillar_block: {
-    id: 'pillar_block',
-    waterBody: solidWaterBody('wood', .007),
-    name: '木柱',
-    category: 'block',
-    maxStack: 64,
-    colorHex: 0x7c4d2b,
-    placeBlockId: 'pillar',
-    description: '垂直支撑结构占位',
-  },
-  scrap_metal: {
-    id: 'scrap_metal',
-    name: '实心金属块',
-    category: 'resource',
-    maxStack: 32,
-    colorHex: 0x909ba8,
-    description: '沉水材质，当前可在测试物品中领取',
-    waterBody: solidWaterBody('metal', .006),
-  },
-  stone: {
-    id: 'stone',
-    name: '石块',
-    category: 'resource',
-    maxStack: 64,
-    colorHex: 0x827c6d,
-    description: '沉水材质，当前可在测试物品中领取',
-    waterBody: solidWaterBody('stone', .007),
-  },
   tool_hammer: {
     id: 'tool_hammer',
     name: '木工锤',
@@ -122,46 +63,16 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     description: '方木锤头与木柄制成的木工锤',
     waterBody: solidWaterBody('wood', .003),
   },
-  tool_compass: {
-    id: 'tool_compass',
-    name: '指南针',
-    category: 'tool',
-    maxStack: 1,
-    colorHex: 0xcdab60,
-    description: '手持时可对准船旗绑定，指针跟随船旗',
-    waterBody: { material: 'metal', massKg: .15, volumeM3: .00009 },
-  },
-  gear_sailor_hood: {
-    id: 'gear_sailor_hood', name: '防风兜帽', category: 'tool', maxStack: 1,
-    equipmentClaims: ['head', 'eyes'],
-    colorHex: 0x776546, description: '同时占用头部和眼部，戴上时会卸下冲突的装备',
-    waterBody: { material: 'wood', massKg: .23, volumeM3: .0007 },
-  },
-  gear_deck_goggles: {
-    id: 'gear_deck_goggles', name: '护目镜', category: 'tool', maxStack: 1,
-    equipmentClaims: ['eyes'],
-    colorHex: 0x5b99a4, description: '占用眼部，不能和罩住眼睛的装备一起佩戴',
-    waterBody: { material: 'plastic', massKg: .10, volumeM3: .00018 },
-  },
-  debug_wand: {
-    id: 'debug_wand',
-    waterBody: solidWaterBody('wood', .005),
-    name: '调试手杖',
-    category: 'debug',
-    maxStack: 1,
-    colorHex: 0x9b59b6,
-    description: '开发调试占位道具',
-  },
 };
 
 export function getItemDef(itemId: string): ItemDef | undefined {
-  return ITEM_REGISTRY[itemId];
+  return Object.hasOwn(ITEM_REGISTRY, itemId) ? ITEM_REGISTRY[itemId] : undefined;
 }
 
 const DEFAULT_ITEM_WATER_BODY = solidWaterBody('wood', .009);
 
 export function getItemWaterBody(itemId: string): MaterialWaterBody {
-  return ITEM_REGISTRY[itemId]?.waterBody ?? DEFAULT_ITEM_WATER_BODY;
+  return getItemDef(itemId)?.waterBody ?? DEFAULT_ITEM_WATER_BODY;
 }
 
 export function getEquipmentClaims(itemId: string): readonly EquipmentClaim[] | null {

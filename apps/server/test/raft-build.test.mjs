@@ -67,23 +67,17 @@ test('repair spends one board only if damaged; double-pontoon upgrade preserves 
   assert.equal(migrateWorldSnapshot(JSON.parse(JSON.stringify(save))).constructs[0].blocks['1,0,0'].pontoons,3);
 });
 
-test('finished furniture consumes one held item, rests on a deck, and cannot overlap occupants', () => {
+test('obsolete furniture can still be aimed at and repaired but is no longer placeable', () => {
   const ship = fresh().constructs[0];
   const player = {x:1,y:.11,z:1};
   const bag = [stack('crate_block',2),stack('tool_hammer',1),stack('foundation_block',2),stack('plank',1)];
-  for (const slot of [1,2,3]) assert.equal(applyRaftBuild(ship,bag,slot,player,build('place',0,0)),false);
-  assert.equal(applyRaftBuild(ship,bag,0,player,build('place',2,0)),false);
-  assert.equal(applyRaftBuild(ship,bag,0,player,build('place',1,1)),false);
-  assert.equal(applyRaftBuild(ship,bag,0,player,build('place',1,0,1)),true);
-  assert.deepEqual(bag[0],stack('crate_block',1));
-  assert.equal(applyRaftBuild(ship,bag,0,player,build('place',0,0)),false);
-  const crate = ship.blocks['1,1,0'];
-  assert.deepEqual(crate,{typeId:'crate',rotation:1,hp:100,meta:{deckMounted:true}});
+  for (const slot of [0,1,2,3]) assert.equal(applyRaftBuild(ship,bag,slot,player,build('place',1,0,1)),false);
+  const crate = {typeId:'crate',rotation:1,hp:90,meta:{deckMounted:true}};
+  ship.blocks['1,1,0'] = crate;
   assert.equal(getRaftBlockGridOffsetY(1,1,crate),0);
   assert.equal(getRaftBlockGridOffsetY(1,1,{...crate,meta:undefined}),1);
   const aim = getAimedRaftBlock(ship,{x:1,y:.11,z:0,yaw:0,pitch:-Math.PI/2});
   assert.equal(aim.gy,1);
-  crate.hp = 90;
   assert.equal(applyRaftBuild(ship,bag,1,player,build('repair',1,0,0,aim.gy)),true);
   assert.equal(ship.blocks['1,1,0'].hp,100);
 });

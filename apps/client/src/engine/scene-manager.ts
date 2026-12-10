@@ -788,7 +788,7 @@ export class DriftSceneManager {
     this.skyDome.setIndirectLighting(this.lighting.indirect);
     // Local lights at high quality can still cast their own shadows if the
     // two directional-caster groups are disabled.
-    this.renderer.shadowMap.enabled = this.sunLight.castShadow || (this.lighting.placedLights && quality === 'high');
+    this.renderer.shadowMap.enabled = this.sunLight.castShadow;
   }
 
   public applyGraphics(settings: GraphicsApplyOptions): void {
@@ -958,7 +958,6 @@ export class DriftSceneManager {
         const lighting = this.lighting;
         this.skyDome.updateCloudShadows(this.renderer, this.camera.position,
           lighting.cloudShadows || lighting.solarGlare, this.quality);
-        this.raftRenderer.updateLocalLights(this.camera.position, this.quality, lighting.placedLights);
         this.flagThroughWater.update(this.camera.position, this.raftRenderer, this.sampleDebrisWater);
         const bounceQuality = lighting.indirect && surface?.renderOpaque && this.quality !== 'low' ? this.quality : null;
         this.screenGi.prepare(this.scene, bounceQuality);

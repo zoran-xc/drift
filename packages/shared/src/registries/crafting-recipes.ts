@@ -1,4 +1,4 @@
-import { RAFT_LANTERN_ITEM, type ItemCategory } from './items.js';
+import type { ItemCategory } from './items.js';
 
 export type CraftingCategory = Exclude<ItemCategory, 'debug'>;
 
@@ -20,19 +20,4 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [{
   category: 'tool',
   output: { itemId: 'tool_hammer', count: 1 },
   ingredients: [{ itemId: 'plank', count: 4 }],
-}, {
-  id: RAFT_LANTERN_ITEM,
-  category: 'block',
-  output: { itemId: RAFT_LANTERN_ITEM, count: 1 },
-  ingredients: [{ itemId: 'plank', count: 1 }, { itemId: 'plastic', count: 2 }, { itemId: 'palm_leaf', count: 1 }],
-}, {
-  id: 'gear_sailor_hood',
-  category: 'tool',
-  output: { itemId: 'gear_sailor_hood', count: 1 },
-  ingredients: [{ itemId: 'palm_leaf', count: 3 }],
-}, {
-  id: 'gear_deck_goggles',
-  category: 'tool',
-  output: { itemId: 'gear_deck_goggles', count: 1 },
-  ingredients: [{ itemId: 'plastic', count: 2 }, { itemId: 'palm_leaf', count: 1 }],
 }];

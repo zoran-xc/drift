@@ -1,5 +1,5 @@
 const MODELED_ITEMS: ReadonlySet<string> = new Set([
-  'plank', 'plastic', 'tool_hammer', 'tool_compass', 'palm_leaf', 'foundation_block', 'pillar_block', 'crate_block', 'debug_wand', 'deck_lantern_item', 'gear_sailor_hood', 'gear_deck_goggles',
+  'plank', 'plastic', 'tool_hammer', 'palm_leaf',
 ]);
 
 export function hasItemThumbnailModel(itemId: string): boolean {

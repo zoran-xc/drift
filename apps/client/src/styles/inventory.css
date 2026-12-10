@@ -101,7 +101,7 @@
   min-width: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: clamp(34px, 4vw, 57px) minmax(0, 1fr) clamp(34px, 4vw, 57px);
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   justify-items: center;
   gap: clamp(5px, 1vw, 13px);
@@ -115,8 +115,6 @@
   filter: drop-shadow(1px 5px 6px rgb(0 0 0 / .30));
 }
 .inventory-portrait canvas { display: block; width: 100%; height: 100%; }
-.inventory-equipment { display: grid; width: 100%; gap: 8px; }
-.inventory-gear-icon { color: var(--hud-bone-faint); opacity: .45; fill: none; stroke: currentColor; stroke-width: 1.3; width: 39%; }
 .inventory-vitals { display: grid; gap: clamp(7px, 1vw, 12px); }
 .inventory-vitals .vital { gap: 6px; }
 .inventory-vitals .vital-bar { height: 9px; }
@@ -210,9 +208,8 @@
   .inventory-content { padding-block: 18px; }
   .inventory-layout { grid-template-columns: minmax(0, 1fr); }
   .inventory-side-panel { height: 290px; }
-  .inventory-character { grid-template-columns: 39px minmax(80px, 150px) 39px; justify-content: center; }
+  .inventory-character { grid-template-columns: minmax(80px, 150px); justify-content: center; }
   .inventory-portrait { height: 180px; }
-  .inventory-equipment { gap: 5px; }
 }
 @media (max-width: 420px) {
   .inventory-slot-key { top: 2px; left: 2px; font-size: 8px; }

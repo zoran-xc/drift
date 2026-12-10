@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CRAFTING_RECIPES, FLOTSAM_VARIANTS, createInitialPlayerSave, createInitialWorldSnapshot,
-  isRaftFoundation, getPlaceableRaftBlock, getItemDef } from '../dist/index.js';
+  isRaftFoundation, getPlaceableRaftBlock, getItemDef, ITEM_REGISTRY, migrateWorldSnapshot } from '../dist/index.js';
 
 test('starter deck is scenery, with only material inventory and finished gameplay recipes', () => {
   const player = createInitialPlayerSave('test', 'Test');
@@ -11,9 +11,16 @@ test('starter deck is scenery, with only material inventory and finished gamepla
   const world = createInitialWorldSnapshot({ name: 'Starter' });
   assert(Object.values(world.constructs[0].blocks).every(block => isRaftFoundation(block.typeId)));
   assert.deepEqual(new Set(Object.values(FLOTSAM_VARIANTS).map(variant => variant.itemId)), new Set(['plank', 'plastic', 'palm_leaf']));
-  assert.deepEqual(new Set(CRAFTING_RECIPES.map(recipe => recipe.output.itemId)), new Set([
-    'tool_hammer', 'deck_lantern_item', 'gear_sailor_hood', 'gear_deck_goggles',
-  ]));
-  assert(getItemDef('foundation_block'), 'legacy saves still load their old item');
+  assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer']);
+  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['palm_leaf', 'plank', 'plastic', 'tool_hammer']);
+  assert.equal(getItemDef('foundation_block'), undefined);
+  world.players.test = player;
+  player.inventory.push({itemId:'gear_sailor_hood', count:1}, {itemId:'tool_hammer', count:1});
+  player.equipment = {head:{itemId:'gear_deck_goggles',count:1}};
+  world.constructs[0].blocks['1,1,0'] = {typeId:'deck_lantern',rotation:0,hp:40};
+  const cleaned = migrateWorldSnapshot(world);
+  assert.deepEqual(cleaned.players.test.inventory.filter(Boolean), [...createInitialPlayerSave('test','Test').inventory.filter(Boolean), {itemId:'tool_hammer', count:1}]);
+  assert.deepEqual(cleaned.players.test.equipment, {});
+  assert.equal(cleaned.constructs[0].blocks['1,1,0'], undefined);
   assert.equal(getPlaceableRaftBlock('foundation_block'), null, 'legacy item is not a second building path');
 });
