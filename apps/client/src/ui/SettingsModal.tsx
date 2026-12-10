@@ -1,4 +1,4 @@
-import { allowPreparedRoomReload, prepareRoomForReload } from '../net/room-client.js';
+import { prepareRoomForReload } from '../net/room-client.js';
 import { showLoadingScreen } from './loading-screen.js';
 import { formatTimestamp } from './format.js';
 import { MenuPage } from './MenuPage.js';
@@ -132,10 +132,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
     if (installingUpdate || useAppStore.getState().connecting) return;
     setInstallingUpdate(true);
     const screen = showLoadingScreen(t('正在准备更新…'));
-    const update = () => {
-      allowPreparedRoomReload();
-      reloadClientForUpdate(screen);
-    };
+    const update = () => reloadClientForUpdate(screen);
     const stop = () => {
       screen.dismiss();
       setInstallingUpdate(false);

@@ -126,9 +126,8 @@ const colyseusClient = new Client(WS_BASE_URL);
 
 let activeRoom: Room<WorldRoomStateLike> | null = null;
 let roomCheckpoints: RoomCheckpoints | null = null;
-let reloadAllowedUntil = 0;
 let intentionalLeave = false;
-let beforeUnloadBound = false;
+let lastBackgroundCheckpointAt = 0;
 let resumeIdentity: RoomResumeDescriptor | null = null;
 let resumeAttempt: AbortController | null = null;
 
@@ -341,36 +340,24 @@ function setRoomCheckpoint(room: Room<WorldRoomStateLike> | null): void {
   roomCheckpoints?.stop();
   const lastSavedAt = useAppStore.getState().lastSavedAt;
   roomCheckpoints = room ? new RoomCheckpoints(room.roomId, saveWorld, lastSavedAt) : null;
-  reloadAllowedUntil = 0;
+  lastBackgroundCheckpointAt = 0;
 }
 
-function handleBeforeUnload(event: BeforeUnloadEvent): void {
-  const { inRoom, isHost } = useAppStore.getState();
-  if (!inRoom || !isHost || Date.now() <= reloadAllowedUntil) return;
-  // IndexedDB cannot be reliably completed from an unload event.
-  event.preventDefault();
-  event.returnValue = '';
-}
-
-function attachBeforeUnload(): void {
-  if (!beforeUnloadBound) {
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    beforeUnloadBound = true;
-  }
-}
-
-function detachBeforeUnload(): void {
-  if (beforeUnloadBound) {
-    window.removeEventListener('beforeunload', handleBeforeUnload);
-    beforeUnloadBound = false;
-  }
+function saveWhenBackgrounded(): void {
+  const state = useAppStore.getState();
+  if (document.visibilityState !== 'hidden' || !state.inRoom || !state.isHost) return;
+  const now = Date.now();
+  if (now - lastBackgroundCheckpointAt < 5000) return;
+  lastBackgroundCheckpointAt = now;
+  // Best effort only: a browser can close before the server or IndexedDB replies.
+  void requestFreshCheckpoint();
 }
 
 function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   activeRoom = room;
   setRoomCheckpoint(room);
   intentionalLeave = false;
-  attachBeforeUnload();
+  document.addEventListener('visibilitychange', saveWhenBackgrounded);
 
   room.onStateChange((state) => {
     if (activeRoom === room) syncRoomState(state);
@@ -464,7 +451,7 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     intentionalLeave = false;
     activeRoom = null;
     setRoomCheckpoint(null);
-    detachBeforeUnload();
+    document.removeEventListener('visibilitychange', saveWhenBackgrounded);
 
     const store = useAppStore.getState();
     const previous = resumeIdentity;
@@ -599,16 +586,10 @@ export function getLastRoomCheckpoint(): CheckpointResult {
   };
 }
 
-export function allowPreparedRoomReload(): void {
-  reloadAllowedUntil = Date.now() + 4000;
-}
-
 export async function prepareRoomForReload(): Promise<CheckpointResult> {
   const { inRoom, isHost, lastSavedAt } = useAppStore.getState();
   if (!inRoom || !isHost) return { status: 'ready', lastSavedAt, recent: false };
-  const result = await requestFreshCheckpoint();
-  if (result.status === 'saved') allowPreparedRoomReload();
-  return result;
+  return await requestFreshCheckpoint();
 }
 
 export async function requestManualSave(): Promise<void> {
@@ -731,7 +712,7 @@ export async function leaveCurrentRoom(options: { allowLastCheckpoint?: boolean 
       intentionalLeave = false;
       activeRoom = null;
       setRoomCheckpoint(null);
-      detachBeforeUnload();
+      document.removeEventListener('visibilitychange', saveWhenBackgrounded);
       store.resetRoomState();
     }
   }
