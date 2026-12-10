@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
+  WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
   getSinkingBodyY, getTerrainHeight, getWaveHeight, solidWaterBody,
   type GraphicsQuality, type MaterialWaterBody, type SeaState, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
+import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 import type { RaftRenderer } from './raft-renderer.js';
 import { OceanContactLod } from './ocean-contact-lod.js';
 import { OceanSplashCrowns } from './ocean-splash-crown.js';
 import { CONTACT_FRAGMENT, CONTACT_VERTEX, DROPLET_FRAGMENT, DROPLET_VERTEX } from './ocean-contact-shaders.js';
 
-type RaftContact = Pick<RaftRenderer, 'group' | 'getFloorTiles'>;
+type RaftContact = Pick<RaftRenderer, 'group' | 'getWaterlineProbes'>;
 type SampleSurface = (x: number, z: number) => number;
 const BUDGET = {
   low: { droplets: 45, crowns: 2, rings: 6, edges: 12, flotsam: 5, burst: 12, range: 25 },
@@ -19,16 +20,15 @@ const BUDGET = {
 const PARTICLE_COUNT = BUDGET.high.droplets;
 const RING_COUNT = BUDGET.high.rings;
 const STAMP_COUNT = RING_COUNT + BUDGET.high.edges + BUDGET.high.flotsam;
-const TILE = GAME_CONFIG.BLOCK_SIZE;
 const DEMO_HALF_HEIGHT = .16;
 const EDGE_FOAM_SECONDS = 0.62;
 const UP = new THREE.Vector3(0, 1, 0);
-const EDGE_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 type Droplet = { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; size: number; ttl: number; seed: number };
 type Ring = { x: number; z: number; age: number; strength: number; seed: number; spread: number };
 type Edge = {
-  x: number; y: number; z: number; yaw: number; phase: number; cooldown: number;
-  distance: number; immersion: number; foamAge: number; foamPower: number; armed: boolean;
+  probe: WaterlineProbe; phase: number; cooldown: number; distance: number;
+  immersion: number; foamAge: number; foamPower: number; armed: boolean;
+  hitX: number; hitZ: number; yaw: number; frame: number;
 };
 type Drop = { x: number; z: number; height: number; strength: number; material: WaterImpactMaterial };
 type Demo = Drop & {
@@ -40,6 +40,10 @@ const fracHash = (i: number): number => {
   const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
+const makeEdge = (probe: WaterlineProbe, index: number): Edge => ({
+  probe, phase: index + 1, cooldown: 0, distance: 0, immersion: Number.NaN,
+  foamAge: EDGE_FOAM_SECONDS, foamPower: 0, armed: true, hitX: 0, hitZ: 0, yaw: 0, frame: -1,
+});
 const clamp01 = (v: number): number => Math.max(0, Math.min(v, 1));
 
 export class OceanContactEffects {
@@ -86,6 +90,8 @@ export class OceanContactEffects {
   private readonly instance = new THREE.Object3D();
   private readonly point = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
+  private readonly top = new THREE.Vector3();
+  private readonly outward = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private readonly edges: Edge[] = [];
   private readonly trackedDrops = new Map<string, { raft: boolean; frame: number; waterImpactAt: number }>();
@@ -98,8 +104,9 @@ export class OceanContactEffects {
   private time = 0;
   private frame = 0;
   private pulse = 0;
-  private layoutHash = 0;
-  private raftRoot: THREE.Object3D | undefined;
+  private raftProbes: readonly WaterlineProbe[] | undefined;
+  private readonly floatingEdges = new WeakMap<THREE.Object3D, Edge[]>();
+  private edgeBursts = 0;
   private impactCount = 0;
   private ringCursor = 0;
   private particleCursor = 0;
@@ -188,6 +195,7 @@ export class OceanContactEffects {
     this.stampCount = 0;
     this.foamCount = 0;
     this.raftFoamCount = 0;
+    this.edgeBursts = 0;
     this.frame += 1;
     camera.getWorldPosition(this.eye);
     this.viewCssHeight = Math.max(1, viewportHeightCssPx);
@@ -434,117 +442,110 @@ export class OceanContactEffects {
     for (let i = sourceCount; i < this.rippleSources.length; i += 1) this.rippleSources[i]!.set(0, 0, -1, 0);
   }
 
-  private refreshEdges(raft: RaftContact): void {
-    const tiles = raft.getFloorTiles();
-    let hash = 2166136261;
-    for (const t of tiles) {
-      hash = Math.imul(hash ^ Math.round(t.x / TILE), 16777619);
-      hash = Math.imul(hash ^ Math.round(t.y / TILE), 16777619);
-      hash = Math.imul(hash ^ Math.round(t.z / TILE), 16777619);
-    }
-    if (hash === this.layoutHash && this.raftRoot === raft.group) return;
-    this.layoutHash = hash;
-    this.raftRoot = raft.group;
-    this.edges.length = 0;
-    const tilesAtHeight = new Set<string>();
-    for (const t of tiles) tilesAtHeight.add(`${Math.round(t.x / TILE)},${Math.round(t.y / TILE)},${Math.round(t.z / TILE)}`);
-    for (const t of tiles) {
-      const x = Math.round(t.x / TILE), y = Math.round(t.y / TILE), z = Math.round(t.z / TILE);
-      for (const [dx, dz] of EDGE_DIRS) {
-        if (tilesAtHeight.has(`${x + dx},${y},${z + dz}`)) continue;
-        this.edges.push({
-          x: t.x + dx * (TILE * 0.5 + 0.06), y: t.y - 0.19, z: t.z + dz * (TILE * 0.5 + 0.06),
-          yaw: Math.atan2(dx, dz), phase: this.edges.length + 1, cooldown: 0,
-          distance: 0, immersion: Number.NaN, foamAge: EDGE_FOAM_SECONDS, foamPower: 0, armed: true,
-        });
-      }
-    }
-  }
-
   private updateRaft(dt: number, sea: SeaState, raft?: RaftContact): void {
     if (!raft) return;
-    const cap = BUDGET[this.quality];
     raft.group.updateWorldMatrix(true, false);
-    if (this.pulse <= 0 || this.raftRoot !== raft.group) {
-      this.refreshEdges(raft);
+    const probes = raft.getWaterlineProbes();
+    const changed = this.raftProbes !== probes;
+    if (changed) {
+      this.raftProbes = probes;
+      this.edges.length = 0;
+      probes.forEach((probe, index) => this.edges.push(makeEdge(probe, index)));
+    }
+    if (changed || this.pulse <= 0) {
       for (const edge of this.edges) {
-        this.point.set(edge.x, edge.y, edge.z).applyMatrix4(raft.group.matrixWorld);
+        this.point.copy(edge.probe.bottom).applyMatrix4(raft.group.matrixWorld);
         edge.distance = this.distanceSq(this.point.x, this.point.z);
       }
       this.edges.sort((a, b) => a.distance - b.distance);
     }
-    let bursts = 0;
     const rough = THREE.MathUtils.smoothstep(sea.chop, 0.18, 0.85);
-    for (let i = 0; i < Math.min(cap.edges, this.edges.length); i += 1) {
-      const e = this.edges[i]!;
-      this.point.set(e.x, e.y, e.z).applyMatrix4(raft.group.matrixWorld);
-      const x = this.point.x, z = this.point.z;
-      if (this.distanceSq(x, z) > cap.range ** 2) {
-        e.immersion = Number.NaN;
-        e.foamAge = EDGE_FOAM_SECONDS;
-        continue;
-      }
-      const h = this.height(x, z);
-      const immersed = h - this.point.y;
-      const rise = Number.isFinite(e.immersion) && dt > 0 ? (immersed - e.immersion) / dt : 0;
-      e.immersion = immersed;
-      e.foamAge += dt;
-      e.cooldown = Math.max(0, e.cooldown - dt);
-      const angle = e.yaw + raft.group.rotation.y;
-      const normalX = Math.sin(angle), normalZ = Math.cos(angle);
-
-      // A floating edge is not itself a source of foam. The surface must run
-      // up the side; one hit then sheds an independent, short-lived patch.
-      // Only the water's motion relative to the already-bobbing raft counts.
-      const onset = THREE.MathUtils.lerp(0.044, 0.018, rough) + fracHash(e.phase) * 0.010;
-      if (rise < onset * 0.45) e.armed = true;
-      if (dt > 0 && rough > 0.02 && e.armed && e.cooldown === 0 && rise > onset && immersed > 0.015 && immersed < 0.48) {
-        const upFace = this.height(x + normalX * 0.48, z + normalZ * 0.48) - h;
-        const force = rise + Math.max(0, upFace) * 0.38;
-        e.foamAge = 0;
-        e.armed = false;
-        e.foamPower = THREE.MathUtils.clamp(0.18 + force * 2.1 + rough * 0.27, 0.20, 0.84);
-        e.cooldown = 0.90 + fracHash(e.phase + 107) * 0.62;
-        if (rough > 0.48 && force > 0.09 && bursts < 2) {
-          bursts += 1;
-          this.burst(x, h + 0.05, z, 0.24 + Math.min(0.42, force), this.quality === 'low' ? 4 : 7, Math.PI * 0.5 - angle);
-        }
-      }
-      if (e.foamAge >= EDGE_FOAM_SECONDS) continue;
-
-      const age = e.foamAge / EDGE_FOAM_SECONDS;
-      const envelope = THREE.MathUtils.smoothstep(age, -0.04, 0.13)
-        * (1 - THREE.MathUtils.smoothstep(age, 0.19, 1));
-      const alpha = envelope * e.foamPower;
-      if (alpha < 0.025) continue;
-      const drift = 0.055 + age * 0.24;
-      const shift = (fracHash(e.phase + 69) - 0.5) * TILE * 0.36;
-      if (this.stamp(x + normalX * drift + normalZ * shift, z + normalZ * drift - normalX * shift,
-        TILE * (0.22 + 0.13 * age), 0.13 + 0.16 * age, angle, alpha, false, e.phase, age)) {
-        this.foamCount += 1;
-        this.raftFoamCount += 1;
-      }
+    const count = Math.min(BUDGET[this.quality].edges, this.edges.length);
+    for (let i = 0; i < count; i += 1) {
+      if (this.edgeContact(this.edges[i]!, raft.group.matrixWorld, dt, rough, false)) this.raftFoamCount += 1;
     }
   }
 
   private updateFlotsam(dt: number, sea: SeaState, flotsam?: THREE.Object3D): void {
-    if (!flotsam || !flotsam.visible) return;
+    if (!flotsam?.visible) return;
     const cap = BUDGET[this.quality];
+    const rough = THREE.MathUtils.smoothstep(sea.chop, 0.18, 0.85);
     flotsam.updateWorldMatrix(true, false);
     let count = 0;
-    for (let i = 0; i < flotsam.children.length && count < cap.flotsam; i += 1) {
-      const child = flotsam.children[i]!;
+    for (const child of flotsam.children) {
+      if (count >= cap.flotsam) break;
       if (!child.visible) continue;
-      this.point.copy(child.position).applyMatrix4(flotsam.matrixWorld);
-      const x = this.point.x, z = this.point.z;
-      if (this.distanceSq(x, z) > cap.range ** 2) continue;
-      const contact = clamp01(1 - Math.max(0, Math.abs(this.point.y - this.height(x, z)) - 0.09) * 2.8);
-      if (contact < 0.12) continue;
-      const pulse = 0.75 + 0.25 * Math.sin((this.time + dt) * 2.2 + i * 1.17);
-      if (this.stamp(x, z, 0.55, 0.34, child.rotation.y,
-        contact * (0.16 + 0.52*sea.foam) * pulse, false, 12+i, 0)) count += 1;
+      child.updateWorldMatrix(false, false);
+      this.point.setFromMatrixPosition(child.matrixWorld);
+      if (this.distanceSq(this.point.x, this.point.z) > cap.range ** 2) continue;
+      let edges = this.floatingEdges.get(child);
+      if (!edges) {
+        const probes: WaterlineProbe[] = [];
+        for (const piece of child.children) {
+          if (!(piece instanceof THREE.Mesh) || !(piece.geometry instanceof THREE.BoxGeometry)) continue;
+          piece.updateMatrix();
+          appendBoxWaterline(probes, piece.geometry, piece.matrix);
+        }
+        edges = probes.map(makeEdge);
+        this.floatingEdges.set(child, edges);
+      }
+      for (const edge of edges) {
+        if (count >= cap.flotsam) break;
+        if (this.edgeContact(edge, child.matrixWorld, dt, rough, true)) count += 1;
+      }
     }
-    this.foamCount += count;
+  }
+
+  private edgeContact(e: Edge, matrix: THREE.Matrix4, dt: number, rough: number, small: boolean): boolean {
+    const { bottom, top, outward, halfSpan } = e.probe;
+    const p = this.point.copy(bottom).applyMatrix4(matrix);
+    const q = this.top.copy(top).applyMatrix4(matrix);
+    if (this.distanceSq(p.x, p.z) > BUDGET[this.quality].range ** 2) return false;
+    // Solve the waterline between both ends of the *tilted side face*, not its flat footprint.
+    const low = this.height(p.x, p.z) - p.y;
+    const high = this.height(q.x, q.z) - q.y;
+    const continuous = e.frame === this.frame - 1;
+    const rise = continuous && dt > 0 ? (low - e.immersion) / dt : 0;
+    if (!continuous) {
+      e.foamAge = EDGE_FOAM_SECONDS;
+      e.armed = true;
+      e.cooldown = 0;
+    }
+    e.frame = this.frame;
+    e.immersion = low;
+    e.foamAge += dt;
+    e.cooldown = Math.max(0, e.cooldown - dt);
+
+    const onset = THREE.MathUtils.lerp(0.19, 0.07, rough) * (small ? 1.4 : 1);
+    if (rise < onset * .35) e.armed = true;
+    if (rise > onset && low >= 0 && high <= 0.025 && e.armed && e.cooldown === 0) {
+      const t = clamp01(low / Math.max(.001, low - high));
+      e.hitX = THREE.MathUtils.lerp(p.x, q.x, t);
+      e.hitZ = THREE.MathUtils.lerp(p.z, q.z, t);
+      this.outward.copy(outward).transformDirection(matrix);
+      e.yaw = Math.atan2(this.outward.x, this.outward.z);
+      e.foamAge = 0;
+      e.armed = false;
+      e.cooldown = 0.70 + fracHash(e.phase + 107) * 0.38;
+      e.foamPower = Math.min(small ? .36 : .83, (.29 + rise * .32) * (small ? .64 : 1));
+      if (!small && rise > .55 && this.edgeBursts < 2) {
+        this.edgeBursts += 1;
+        this.burst(e.hitX, this.height(e.hitX, e.hitZ) + .035, e.hitZ,
+          Math.min(.62, rise * .42), this.quality === 'low' ? 4 : 7, Math.PI * .5 - e.yaw);
+      }
+    }
+
+    const age = e.foamAge / EDGE_FOAM_SECONDS;
+    if (age >= 1) return false;
+    const alpha = THREE.MathUtils.smoothstep(age, -.04, .10)
+      * (1 - THREE.MathUtils.smoothstep(age, .26, 1)) * e.foamPower;
+    if (alpha < .025) return false;
+    const reach = (.16 + age * .43) * (small ? .55 : 1);
+    const drift = reach * .5 + age * age * (small ? .04 : .15);
+    if (!this.stamp(e.hitX + Math.sin(e.yaw) * drift, e.hitZ + Math.cos(e.yaw) * drift,
+      halfSpan * (1.03 + .28 * age), reach * .5, e.yaw, alpha, false, e.phase, age)) return false;
+    this.foamCount += 1;
+    return true;
   }
 
   private stamp(

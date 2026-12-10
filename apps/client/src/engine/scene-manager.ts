@@ -285,7 +285,6 @@ export class DriftSceneManager {
 
     this.raftRenderer = new RaftRenderer();
     this.scene.add(this.raftRenderer.group);
-    this.raftRenderer.setLegacyFoamVisible(false);
     this.contactEffects = new OceanContactEffects(this.quality);
     this.scene.add(this.contactEffects.group, this.weatherEffects.rain);
     this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry, this.weatherEffects.rain];
@@ -728,7 +727,7 @@ export class DriftSceneManager {
           const eye = this.camera.position;
           const nearby = (p: { x: number; z: number }) =>
             Math.abs(p.x - eye.x) < 16 && Math.abs(p.z - eye.z) < 16;
-          if (this.flotsamAmbience.group.children.some((item) => item.visible && nearby(item.position)) ||
+          if (nearby(this.raftRenderer.group.position) || this.flotsamAmbience.group.children.some((item) => item.visible && nearby(item.position)) ||
               this.contactDrops.some((drop) => drop.phase === 'floating' && nearby(drop))) {
             this.renderedWater ??= new RenderedWaterSampler(this.renderer);
             this.renderedWater.request(this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh,

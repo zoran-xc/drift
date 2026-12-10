@@ -17,6 +17,18 @@ export const CONTACT_FRAGMENT = /* glsl */ `
   varying vec4 vContact;
   varying float vDetail;
 
+  float foamHash(vec2 p) {
+    vec3 h = fract(vec3(p.xyx) * .1031);
+    h += dot(h, h.yzx + 33.33);
+    return fract((h.x + h.y) * h.z);
+  }
+  float foamNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.0-2.0*f);
+    return mix(mix(foamHash(i), foamHash(i+vec2(1,0)), f.x),
+      mix(foamHash(i+vec2(0,1)), foamHash(i+vec2(1,1)), f.x), f.y);
+  }
+
   void main() {
     vec2 p = vPatch;
     float seed = vContact.z;
@@ -26,7 +38,7 @@ export const CONTACT_FRAGMENT = /* glsl */ `
     float grain = 0.50;
     float irregular = 0.0;
     // Per-instance branch: small patches use one smooth lobe, not sub-pixel grain.
-    if (vDetail > 0.035) {
+    if (ring > .5 && vDetail > 0.035) {
       float detail = smoothstep(0.035, 0.22, vDetail);
       grain += detail * 0.29 * sin(p.x*23.0 + sin(p.y*17.0) * 1.48 + seed)
         * sin(p.y*28.0 - sin(p.x*19.0) * 1.31 - uTime*0.67);
@@ -40,15 +52,20 @@ export const CONTACT_FRAGMENT = /* glsl */ `
     float ribbon = 1.0 - smoothstep(0.028, mix(0.18, 0.11, vDetail) + aa, abs(r - 0.70));
     float echo = 1.0 - smoothstep(0.015, 0.045 + aa, abs(r - 0.48));
     float breakup = mix(0.35, 1.0, smoothstep(0.36, 0.65, grain));
-    float activeRing = (ribbon + echo * (0.29*vDetail)) * mix(0.62, breakup, vDetail) * wet;
-    float edge = (1.0 - smoothstep(0.34, 0.98, r)) *
-      (0.34 + 0.66 * smoothstep(0.36 - wet*0.08, 0.72, grain));
-    // An irregular dry interior leaves only pieces of foam; never a filled white disk.
-    // Older impact patches tear into flecks instead of fading as an intact line.
-    float scatter = mix(1.0, smoothstep(0.20,0.51,grain), smoothstep(0.11,0.86,age));
-    float clutch = edge * smoothstep(-0.98, -0.25, p.y) * wet * scatter;
-    float ringAlpha = activeRing * mix(1.0, 0.70, age) * uRingGain;
-    float alpha = mix(clutch * 0.65, ringAlpha, ring);
+    float activeRing = ring * (ribbon + echo * (0.29*vDetail)) * mix(0.62, breakup, vDetail) * wet;
+    float alpha = activeRing * mix(1.0, 0.70, age) * uRingGain;
+    if (ring < .5) {
+      // PlaneGeometry is rotated into XZ: +UV.y is the inner (model-facing) edge.
+      float flow = (1.0 - p.y) * 0.5;
+      vec2 q = vec2(p.x * 3.4 + seed * 9.7, flow * 5.6 - age * 1.9);
+      float warp = vDetail > .20 ? foamNoise(q * .51 + vec2(2.0, seed)) : .5;
+      float lace = foamNoise(q + vec2(0.0, warp * 1.75));
+      float flecks = vDetail > .38 ? foamNoise(q * vec2(2.6, 3.7) + warp) : lace;
+      float rim = 1.0 - smoothstep(0.02, 0.18 + warp * 0.21, flow);
+      float breakupMask = smoothstep(0.48 + flow * 0.22 + age * 0.15, 0.72 + flow * 0.18 + age * 0.12, lace * 0.68 + flecks * 0.32);
+      float feather = (1.0 - smoothstep(0.56, 1.0, abs(p.x))) * (1.0 - smoothstep(0.74, 1.0, flow));
+      alpha = feather * wet * (rim * (0.20 + lace * 0.50) + breakupMask * (0.88 - flow * 0.44));
+    }
     if (alpha < 0.009) discard;
     vec3 light = mix(vec3(0.12,0.27,0.35), vec3(0.77,0.91,0.87), uDaylight);
     vec3 teal = mix(vec3(0.07,0.21,0.27),vec3(0.24,0.57,0.59),uDaylight);

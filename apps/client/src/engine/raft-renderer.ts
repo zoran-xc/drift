@@ -13,7 +13,7 @@ import {
   type SeaState,
 } from '@drift/shared';
 import { getPixelTexturePack } from './pixel-textures.js';
-import { RaftFoamLayer } from './raft-foam.js';
+import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 
 export { RAFT_DECK_TOP_Y };
 
@@ -94,7 +94,7 @@ export class RaftRenderer {
   private readonly ropeMaterial: THREE.MeshStandardMaterial;
   private readonly ropeMesh: THREE.InstancedMesh;
 
-  private readonly foamLayer: RaftFoamLayer;
+  private waterline: WaterlineProbe[] = [];
   private readonly extrasGroup = new THREE.Group();
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
   private readonly extraMaterials: THREE.Material[] = [];
@@ -152,10 +152,8 @@ export class RaftRenderer {
     this.ropeMesh.frustumCulled = false;
     this.ropeMesh.count = 0;
 
-    this.foamLayer = new RaftFoamLayer(TILE_SIZE, MAX_TILE_CAPACITY);
 
     this.group.add(
-      this.foamLayer.mesh,
       this.beamMesh,
       this.plankMesh,
       this.ropeMesh,
@@ -172,6 +170,11 @@ export class RaftRenderer {
     this.constructYaw = construct.yaw;
 
     this.floorTiles.length = 0;
+    this.waterline = [];
+    const foundations = new Set<string>();
+    for (const [key, block] of Object.entries(construct.blocks)) {
+      if (isRaftFoundation(block.typeId)) foundations.add(key);
+    }
     this.clearExtras();
 
     let tileCount = 0;
@@ -199,7 +202,7 @@ export class RaftRenderer {
       maxZ = Math.max(maxZ, localZ + TILE_SIZE * 0.5);
 
       if (isRaftFoundation(block.typeId) && tileCount < MAX_TILE_CAPACITY) {
-        this.appendFoundationTile(tileCount, gx, gy, gz, localX, localY, localZ, block);
+        this.appendFoundationTile(tileCount, gx, gy, gz, localX, localY, localZ, block, foundations);
         this.floorTiles.push({ x: localX, y: localY + RAFT_DECK_TOP_Y, z: localZ });
         tileCount += 1;
       } else {
@@ -210,14 +213,12 @@ export class RaftRenderer {
     this.plankMesh.count = tileCount * PLANKS_PER_TILE;
     this.beamMesh.count = tileCount * BEAMS_PER_TILE;
     this.ropeMesh.count = tileCount * ROPES_PER_TILE;
-    this.foamLayer.mesh.count = tileCount;
 
     this.plankMesh.instanceMatrix.needsUpdate = true;
     if (this.plankMesh.instanceColor) this.plankMesh.instanceColor.needsUpdate = true;
     this.beamMesh.instanceMatrix.needsUpdate = true;
     if (this.beamMesh.instanceColor) this.beamMesh.instanceColor.needsUpdate = true;
     this.ropeMesh.instanceMatrix.needsUpdate = true;
-    this.foamLayer.mesh.instanceMatrix.needsUpdate = true;
 
     if (Number.isFinite(minX) && Number.isFinite(maxX)) {
       this.boundsCenter.set((minX + maxX) * 0.5, 0.25, (minZ + maxZ) * 0.5);
@@ -237,11 +238,19 @@ export class RaftRenderer {
     localY: number,
     localZ: number,
     block: BlockData,
+    foundations: ReadonlySet<string>,
   ): void {
     this.tilePivot.position.set(localX, localY, localZ);
     this.tilePivot.rotation.set(0, block.rotation * (Math.PI * 0.5), 0);
     this.tilePivot.scale.set(1, 1, 1);
     this.tilePivot.updateMatrix();
+    const cos = Math.cos(this.tilePivot.rotation.y);
+    const sin = Math.sin(this.tilePivot.rotation.y);
+    const exposed = (axis: 'x' | 'z', sign: number) => {
+      const dx = Math.round(sign * (axis === 'x' ? cos : sin));
+      const dz = Math.round(sign * (axis === 'x' ? -sin : cos));
+      return !foundations.has(`${gx + dx},${gy},${gz + dz}`);
+    };
 
     for (let p = 0; p < PLANKS_PER_TILE; p += 1) {
       const idx = tileIndex * PLANKS_PER_TILE + p;
@@ -256,6 +265,10 @@ export class RaftRenderer {
       this.dummy.updateMatrix();
       this.dummy.matrix.premultiply(this.tilePivot.matrix);
       this.plankMesh.setMatrixAt(idx, this.dummy.matrix);
+      appendBoxWaterline(this.waterline, this.plankGeometry, this.dummy.matrix, (axis, sign) => {
+        if (axis === 'x' && p !== (sign > 0 ? PLANKS_PER_TILE - 1 : 0)) return false;
+        return exposed(axis, sign);
+      });
 
       const paletteIdx = Math.floor(hashGrid(gx, gy, gz, p + 37) * PLANK_TINT_PALETTE.length);
       this.plankMesh.setColorAt(
@@ -272,6 +285,10 @@ export class RaftRenderer {
       this.dummy.updateMatrix();
       this.dummy.matrix.premultiply(this.tilePivot.matrix);
       this.beamMesh.setMatrixAt(idx, this.dummy.matrix);
+      appendBoxWaterline(this.waterline, this.beamGeometry, this.dummy.matrix, (axis, sign) => {
+        if (axis === 'z' && b !== (sign > 0 ? BEAMS_PER_TILE - 1 : 0)) return false;
+        return exposed(axis, sign);
+      });
       this.beamMesh.setColorAt(
         idx,
         this.tmpColor.setHex(BEAM_TINT_PALETTE[b % BEAM_TINT_PALETTE.length] ?? 0xffffff),
@@ -289,12 +306,7 @@ export class RaftRenderer {
       this.ropeMesh.setMatrixAt(idx, this.dummy.matrix);
     }
 
-    this.dummy.position.set(0, -0.018, 0);
-    this.dummy.rotation.set(0, 0, 0);
-    this.dummy.scale.set(1, 1, 1);
-    this.dummy.updateMatrix();
-    this.dummy.matrix.premultiply(this.tilePivot.matrix);
-    this.foamLayer.mesh.setMatrixAt(tileIndex, this.dummy.matrix);
+
   }
 
   private appendExtraBlock(localX: number, localY: number, localZ: number, block: BlockData): void {
@@ -331,8 +343,8 @@ export class RaftRenderer {
     this.extraMaterials.length = 0;
   }
 
-  public setLegacyFoamVisible(visible: boolean): void {
-    this.foamLayer.mesh.visible = visible;
+  public getWaterlineProbes(): readonly WaterlineProbe[] {
+    return this.waterline;
   }
 
   public getFloorTiles(): readonly LocalTilePosition[] {
@@ -363,7 +375,6 @@ export class RaftRenderer {
     this.currentWaveTransform.roll = wave.roll;
     this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
     this.group.rotation.set(wave.pitch, this.constructYaw, wave.roll, 'YXZ');
-    this.foamLayer.setTime(elapsedSec);
   }
 
   public dispose(): void {
@@ -374,6 +385,5 @@ export class RaftRenderer {
     (this.beamMesh.material as THREE.Material).dispose();
     this.ropeGeometry.dispose();
     this.ropeMaterial.dispose();
-    this.foamLayer.dispose();
   }
 }
