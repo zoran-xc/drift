@@ -1,3 +1,4 @@
+import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
 import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
@@ -41,6 +42,9 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   const isHost = useAppStore((s) => s.isHost);
   const user = useAppStore((s) => s.user);
   const activeSnapshot = useAppStore((s) => s.activeSnapshot);
+  const roomConstruct = useAppStore((s) => s.roomConstruct);
+  const raftMotion = useAppStore((s) => s.raftMotion);
+  const firstConstruct = roomConstruct ?? activeSnapshot?.constructs[0];
   const players = useAppStore((s) => s.players);
   const paused = useAppStore((s) => s.paused);
   const inventoryOpen = useAppStore((s) => s.inventoryOpen);
@@ -145,9 +149,10 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
       }
       mgr.setWorldClock(state.roomClock);
       if (state.inRoom) mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
-      const firstConstruct = state.activeSnapshot?.constructs[0];
+      const firstConstruct = state.roomConstruct ?? state.activeSnapshot?.constructs[0];
       if (firstConstruct) {
         mgr.setConstruct(firstConstruct);
+        mgr.setRaftMotion(state.raftMotion);
       }
       mgr.setPlayers(state.players);
       mgr.setWorldDrops(state.worldDrops);
@@ -250,14 +255,27 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     }
   }, [stepTrigger]);
 
+  useEffect(() => useAppStore.subscribe((state, previous) => {
+    if (state.players === previous.players && state.inventory === previous.inventory &&
+        state.selectedHotbar === previous.selectedHotbar && state.roomConstruct === previous.roomConstruct && state.raftMotion === previous.raftMotion &&
+        state.pointerLocked === previous.pointerLocked && state.focusedDrop === previous.focusedDrop &&
+        state.paused === previous.paused && state.activeModal === previous.activeModal &&
+        state.chatOpen === previous.chatOpen && state.inventoryOpen === previous.inventoryOpen) return;
+    const active = state.inRoom && state.pointerLocked && !state.paused && !state.chatOpen && !state.inventoryOpen && state.activeModal === 'none' && !state.focusedDrop;
+    managerRef.current?.setBuildMarker(active ? getHudRaftBuildTarget(state)?.target ?? null : null);
+  }), []);
+
   // 同步当前木筏结构
   useEffect(() => {
     if (inRoom) managerRef.current?.setEnvironmentSeed(roomMeta?.worldSeed ?? activeSnapshot?.worldSeed ?? 0);
-    const firstConstruct = activeSnapshot?.constructs[0];
     if (firstConstruct) {
       managerRef.current?.setConstruct(firstConstruct);
     }
-  }, [activeSnapshot, inRoom, roomMeta?.worldSeed]);
+  }, [firstConstruct, inRoom, roomMeta?.worldSeed, activeSnapshot?.worldSeed]);
+
+  useEffect(() => {
+    managerRef.current?.setRaftMotion(inRoom ? raftMotion : null);
+  }, [inRoom, raftMotion]);
 
   // 同步在线玩家列表，并在刚进入房间拿到服务端初始位姿时恢复本地存档坐标与快捷栏
   useEffect(() => {

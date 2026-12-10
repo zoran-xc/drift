@@ -38,8 +38,25 @@ test('adding deck cargo changes the draft of the whole constructed raft without 
   ship.blocks['0,1,0'] = { typeId: 'crate', rotation: 0, hp: 100 };
   const loaded = getConstructBuoyancy(ship);
   assert.ok(loaded.massKg > bare.massKg);
-  assert.equal(loaded.displacementM3, bare.displacementM3);
+  assert.equal(loaded.supportKg, bare.supportKg);
   assert.ok(loaded.draftM > bare.draftM);
-  assert.ok(loaded.visualY < 0);
+  assert.ok(loaded.visualY < bare.visualY);
   assert.equal(getConstructBuoyancy({ ...ship, kind: 'base' }).visualY, 0);
+});
+
+
+test('four bare tiles carry one rider; each pontoon adds independent capacity and lift', () => {
+  const ship = createStarterShipConstruct();
+  const empty = getConstructBuoyancy(ship);
+  const loaded = getConstructBuoyancy(ship, 1);
+  assert.equal(empty.massKg, 48);
+  assert.equal(loaded.massKg, 123);
+  assert.ok(loaded.reserveKg > 0);
+  assert.ok(getConstructBuoyancy(ship, 2).reserveKg < 0);
+  ship.blocks['0,0,0'].pontoons = 1;
+  const first = getConstructBuoyancy(ship, 1);
+  ship.blocks['0,0,0'].pontoons = 3;
+  const second = getConstructBuoyancy(ship, 1);
+  assert.ok(second.visualY > first.visualY && first.visualY > loaded.visualY);
+  assert.ok(second.reserveKg > first.reserveKg && first.reserveKg > loaded.reserveKg);
 });

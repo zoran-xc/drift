@@ -56,7 +56,7 @@ test('swept collision stops a dropped item on an elevated rotated raft without a
   const raft = createStarterShipConstruct();
   raft.origin.y = 1.5;
   raft.yaw = Math.PI / 2;
-  const body = releaseWorldDrop('stone', { x: 0, y: 3, z: 0, yaw: 0, posture: 'jump' }, raft);
+  const body = releaseWorldDrop('stone', { x: 0, y: 3, z: .5, yaw: 0, posture: 'jump' }, raft);
   for (let i = 0; i < 45; i++) stepWorldDrop(body, raft, seed, dt, (i + 1) * 50);
   assert.equal(body.phase, 'raft');
   assert.equal(body.onRaft, true);

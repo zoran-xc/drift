@@ -56,6 +56,9 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
     return null;
   }
 
+  const hit = raw.raftContact;
+  const raftContact = isRecord(hit) && isFiniteNumber(hit.x) && isFiniteNumber(hit.y) && isFiniteNumber(hit.z)
+    ? { x: clamp(hit.x, -5, 5), y: clamp(hit.y, 0, 5), z: clamp(hit.z, -5, 5) } : undefined;
   return {
     x,
     y,
@@ -66,6 +69,7 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
     moving,
     sprinting,
     seq,
+    ...(raftContact ? { raftContact } : {}),
   };
 }
 

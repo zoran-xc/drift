@@ -1,37 +1,51 @@
-import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY } from '../registries/blocks.js';
-import { WATER_IMPACT_PROFILES } from '../registries/water-materials.js';
 import type { ConstructData } from '../types/world.js';
-import { SEA_WATER_DENSITY_KG_M3 } from './buoyancy.js';
-import { getRaftBlockDimensions, isRaftFoundation } from './raft-collision.js';
+import { pontoonMask } from './raft-building.js';
+import { isRaftFoundation } from './raft-collision.js';
 
-/** A constructed ship displaces water as one body, not one floating tile at a time. */
-export function getConstructBuoyancy(construct: ConstructData) {
-  let massKg = 0;
-  let hullMassKg = 0;
-  let displacementM3 = 0;
-  let waterplaneM2 = 0;
-  const floating = construct.kind === 'ship';
+/** Tuning values, not real material specifications. */
+export const RAFT_WEIGHT = {
+  plankKg: 3, deckPlanks: 4, deckBuoyancyKg: 42,
+  pontoonKg: 4, pontoonBuoyancyKg: 50, riderKg: 75,
+} as const;
+const DECK_BOTTOM = -.09;
+const DECK_TOP = .11;
+export const PONTOON_CENTER_Y = -.29;
+export const PONTOON_RADIUS = .205;
+const SAFE_WATERLINE = .075;
+
+export function getConstructBuoyancy(construct: ConstructData, riders = 0) {
+  let massKg = Math.max(0, riders) * RAFT_WEIGHT.riderKg;
+  let decks = 0, pontoons = 0;
   for (const [key, block] of Object.entries(construct.blocks)) {
-    const dimensions = getRaftBlockDimensions(block.typeId);
-    const volume = dimensions.width ** 2 * (dimensions.top - dimensions.bottom);
+    if (!block) continue;
     if (isRaftFoundation(block.typeId)) {
-      const foundationMass = volume * WATER_IMPACT_PROFILES.wood.densityKgM3 * 0.74;
-      massKg += foundationMass;
-      if (floating && Number(key.split(',')[1]) === 0) {
-        hullMassKg += foundationMass;
-        displacementM3 += volume;
-        waterplaneM2 += GAME_CONFIG.BLOCK_SIZE ** 2;
+      massKg += RAFT_WEIGHT.plankKg * RAFT_WEIGHT.deckPlanks;
+      if (construct.kind === 'ship' && Number(key.split(',')[1]) === 0) {
+        decks += 1;
+        const mask = pontoonMask(block);
+        pontoons += (mask & 1) + ((mask >> 1) & 1);
       }
-    } else {
-      massKg += BLOCK_REGISTRY[block.typeId]?.installedMassKg ?? volume * 420;
-    }
+    } else massKg += BLOCK_REGISTRY[block.typeId]?.installedMassKg ?? 12;
   }
-  const supportKg = displacementM3 * SEA_WATER_DENSITY_KG_M3;
-  const rawDraft = waterplaneM2 > 0 ? massKg / SEA_WATER_DENSITY_KG_M3 / waterplaneM2 : 0;
-  const unloadedDraft = waterplaneM2 > 0 ? hullMassKg / SEA_WATER_DENSITY_KG_M3 / waterplaneM2 : 0;
-  // V1 uses a visual draft cap; do not sink player-built platforms or change collision.
-  const maxDraft = waterplaneM2 > 0 ? displacementM3 / waterplaneM2 * 0.90 : 0;
-  const draftM = Math.min(rawDraft, maxDraft);
-  return { massKg, displacementM3, waterplaneM2, supportKg, draftM, visualY: unloadedDraft - draftM };
+  massKg += pontoons * RAFT_WEIGHT.pontoonKg;
+  const fraction = (v: number) => Math.min(1, Math.max(0, v));
+  const at = (waterline: number) => {
+    const t = fraction((waterline - PONTOON_CENTER_Y + PONTOON_RADIUS) / (2 * PONTOON_RADIUS));
+    const round = t * t * (3 - 2 * t);
+    return decks * RAFT_WEIGHT.deckBuoyancyKg * fraction((waterline - DECK_BOTTOM) / (DECK_TOP - DECK_BOTTOM))
+      + pontoons * RAFT_WEIGHT.pontoonBuoyancyKg * round;
+  };
+  // Preserve a walkable deck on overload. Actual waves remain a visual transform.
+  let lo = pontoons ? PONTOON_CENTER_Y - PONTOON_RADIUS : DECK_BOTTOM;
+  let hi = SAFE_WATERLINE;
+  for (let i = 0; i < 18; i += 1) {
+    const mid = (lo + hi) * .5;
+    if (at(mid) < massKg) lo = mid;
+    else hi = mid;
+  }
+  const waterline = (lo + hi) * .5;
+  const supportKg = at(SAFE_WATERLINE);
+  return { massKg, supportKg, reserveKg: supportKg - massKg,
+    draftM: Math.max(0, waterline - DECK_BOTTOM), visualY: decks ? -waterline : 0 };
 }

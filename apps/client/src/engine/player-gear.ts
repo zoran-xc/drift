@@ -175,7 +175,7 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
   };
 
   if (itemId === 'plank') {
-    const mat = makeMat({ map: pack.raftPlankTop, roughness: 0.85, metalness: 0.02 });
+    const mat = makeMat({ map: pack.raftDeckWood, roughness: 0.85, metalness: 0.02 });
     const shape = new THREE.Shape();
     shape.moveTo(-0.075, -0.22);
     shape.lineTo(0.075, -0.22);
@@ -247,7 +247,7 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
     mesh.rotation.set(0.2, 0.42, 0.1);
     group.add(mesh);
   } else if (itemId === 'foundation_block') {
-    const mat = makeMat({ map: pack.raftPlankTop, roughness: 0.88 });
+    const mat = makeMat({ map: pack.raftDeckWood, roughness: 0.88 });
     const ropeMat = makeMat({ map: pack.rope, roughness: 0.92 });
     const base = trackMesh(res, new THREE.BoxGeometry(0.26, 0.068, 0.26), mat, castShadow);
     const rope = trackMesh(res, new THREE.BoxGeometry(0.268, 0.074, 0.036), ropeMat, castShadow);

@@ -45,6 +45,7 @@ export function createStarterShipConstruct(): ConstructData {
   return {
     id: 'ship_starter',
     kind: 'ship',
+    gridSize: 1,
     name: '初始浮木',
     origin: { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 },
     yaw: 0,
@@ -72,7 +73,7 @@ export function createInitialPlayerSave(userId: string, username: string): Playe
   return {
     userId,
     username,
-    position: { x: 0.75, y: 0.11, z: 0.75 },
+    position: { x: 0.5, y: 0.11, z: 0.5 },
     yaw: 0,
     pitch: 0,
     mode: 'survival',

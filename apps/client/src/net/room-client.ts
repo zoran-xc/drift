@@ -4,6 +4,9 @@ import { Client, type Room } from 'colyseus.js';
 import {
   APP_VERSION,
   ClientMessage,
+  type ConstructData,
+  type RaftBuildTarget,
+  type RaftMotion,
   PROTOCOL_VERSION,
   ROOM_HOST_RECONNECTING,
   ROOM_RESUME_TICKET,
@@ -367,12 +370,22 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
     if (activeRoom !== room) return;
     const store = useAppStore.getState();
     store.setRoomMeta(meta);
+    store.setRoomConstruct(meta.raftConstruct ?? null);
+    store.setRaftMotion(meta.raftMotion ?? null);
     store.setRoomClock(meta.clock ?? null);
     if (store.user) {
       const isHost = meta.hostUserId === store.user.id;
       useAppStore.setState({ isHost });
     }
     syncRoomState(room.state);
+  });
+
+  room.onMessage<ConstructData>(ServerMessage.RAFT_CONSTRUCT, (construct) => {
+    if (activeRoom === room) useAppStore.getState().setRoomConstruct(construct);
+  });
+
+  room.onMessage<RaftMotion>(ServerMessage.RAFT_MOTION, (motion) => {
+    if (activeRoom === room) useAppStore.getState().setRaftMotion(motion);
   });
 
   room.onMessage<RoomClockState>(ServerMessage.ROOM_CLOCK, (clock) => {
@@ -734,4 +747,8 @@ export async function reopenRecoveredWorld(identity: RoomResumeIdentity): Promis
   } catch (error) {
     store.setError(toErrorMessage(error, t('无法读取最近保存的世界。')));
   }
+}
+
+export function sendRaftBuild(target: RaftBuildTarget): void {
+  activeRoom?.send(ClientMessage.BUILD_RAFT_PART, target);
 }

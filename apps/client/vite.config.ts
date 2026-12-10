@@ -12,7 +12,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) {
+          if (id.includes('node_modules/three') && !id.includes('/examples/')) {
             return 'engine-three';
           }
           if (id.includes('node_modules/colyseus.js')) {

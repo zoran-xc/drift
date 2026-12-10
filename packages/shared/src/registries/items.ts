@@ -17,12 +17,12 @@ export interface ItemDef {
 export const ITEM_REGISTRY: Record<string, ItemDef> = {
   plank: {
     id: 'plank',
-    waterBody: solidWaterBody('wood', .009),
+    waterBody: { material: 'wood', massKg: 3, volumeM3: .0054 },
     name: '木板',
     category: 'resource',
     maxStack: 64,
     colorHex: 0xc28e5c,
-    description: '基础漂流木材（地基占位资源）',
+    description: '四块可铺一格木甲板',
   },
   plastic: {
     id: 'plastic',
@@ -31,7 +31,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     category: 'resource',
     maxStack: 64,
     colorHex: 0x5aa9e6,
-    description: '海面回收聚合物（地基占位资源）',
+    description: '两份可在甲板底下加装一只浮筒',
   },
   palm_leaf: {
     id: 'palm_leaf',

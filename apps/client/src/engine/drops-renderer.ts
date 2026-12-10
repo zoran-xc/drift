@@ -117,7 +117,7 @@ export class DropsRenderer {
     });
     this.plankBlockMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: pack.raftPlankTop,
+      map: pack.raftDeckWood,
       roughness: 0.82,
       metalness: 0.02,
       flatShading: true,

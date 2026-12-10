@@ -66,6 +66,23 @@ test('same-room host/guest recovery requires the same account, preserves state, 
 
   await waitFor(() => hostTicket, 'host did not receive an app resume ticket');
   assert.match(hostTicket, /^[A-Za-z0-9_-]{32}$/);
+  let sharedRaft, savedRaft, bag, dip;
+  guest.onMessage(ServerMessage.RAFT_CONSTRUCT, raft => { sharedRaft = raft; });
+  guest.onMessage(ServerMessage.RAFT_MOTION, motion => { if (motion.heave < 0) dip = motion; });
+  host.onMessage(ServerMessage.RAFT_MOTION, () => {});
+  host.onMessage(ServerMessage.RAFT_CONSTRUCT, () => {});
+  host.onMessage(ServerMessage.INVENTORY_SYNC, inventory => { bag = inventory.slots; });
+  host.onMessage(ServerMessage.SNAPSHOT_SYNC, current => { savedRaft = current.snapshot.constructs[0]; });
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 1 });
+  host.send(ClientMessage.BUILD_RAFT_PART, { kind:'pontoon',gx:0,gz:0,side:0 });
+  host.send(ClientMessage.BUILD_RAFT_PART, { kind:'pontoon',gx:0,gz:0,side:1 });
+  await waitFor(() => sharedRaft?.blocks['0,0,0'].pontoons === 3 &&
+    savedRaft?.blocks['0,0,0'].pontoons === 3 && bag?.[1] === null, 'pontoon state did not reach guest and host snapshot');
+  host.send(ClientMessage.PLAYER_MOVE, { x:.5,y:.32,z:.5,yaw:0,pitch:0,posture:'jump',moving:false,sprinting:false,seq:1 });
+  await waitFor(() => dip, 'jump reaction did not reach guest');
+  assert.equal(dip.x,0);
+  host.send(ClientMessage.PLAYER_MOVE, { x:.5,y:.11,z:.5,yaw:0,pitch:0,posture:'stand',moving:false,sprinting:false,seq:2 });
+
   const reserve = (id, token, versionOverride = version) => fetch(`${url}/api/rooms/${roomId}/resume`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(id ? { Authorization: 'Bearer ' + jwtFor(id) } : {}) },
@@ -134,7 +151,7 @@ test('an expired host seat is never authorized, and expiry finalizes its old roo
     worldClock: { pausedAtMs: null },
     sessionToUser: new Map([['session', { userId: 'host', username: 'Host' }]]),
     userToClient: new Map([['host', host]]),
-    lastMoveAt: new Map(), disconnected: new Map(), closingRoom: false,
+    lastMoveAt: new Map(), lastRaftImpact: new Map(), disconnected: new Map(), closingRoom: false,
     resumeTickets: new Map([['host', host._reconnectionToken]]),
     changeWorldPause: () => {}, broadcast: () => {}, trySendSnapshot: () => {}, broadcastSystemMessage: () => {},
     allowReconnection: () => new Promise((_, reject) => { resolveWait = reject; }),

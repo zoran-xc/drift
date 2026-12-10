@@ -19,6 +19,8 @@ import {
   type SeaState,
   type PlayerMovePayload,
   type RoomClockState,
+  type RaftBuildTarget,
+  type RaftMotion,
   type UserSettings,
   type WorldDropData,
   type WorldSnapshot,
@@ -302,7 +304,7 @@ export class DriftSceneManager {
       username: 'navigator',
       heldItemId: null,
     });
-    this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+    this.menuPlayer.position.copy(this.menuSpawn());
     this.menuPlayer.rotation.y = 0.52;
     this.raftRenderer.playerMountGroup.add(this.menuPlayer);
 
@@ -447,7 +449,7 @@ export class DriftSceneManager {
     const player = this.getMenuSavePlayer();
     applyAvatarDNA(this.menuPlayer, player?.avatarDna ?? this.menuAvatarDna);
     if (!saved) {
-      this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+      this.menuPlayer.position.copy(this.menuSpawn());
       this.menuPlayer.rotation.y = 0.52;
       return;
     }
@@ -489,16 +491,42 @@ export class DriftSceneManager {
     this.onAnimDebugCb = cb;
   }
 
+  private lastRaftMotion: RaftMotion | null = null;
+
+  public setRaftMotion(next: RaftMotion | null): void {
+    const old = this.lastRaftMotion;
+    if (this.mode === 'room' && next && old) this.controller.carryWithRaft(next.x - old.x, next.z - old.z);
+    this.lastRaftMotion = next;
+    this.raftRenderer.setMotion(this.mode === 'room' ? next : null);
+  }
+
+  public setBuildMarker(target: RaftBuildTarget | null): void {
+    this.raftRenderer.setBuildMarker(this.mode === 'room' ? target : null);
+  }
+
   public setConstruct(construct: ConstructData | null): void {
     this.roomConstruct = construct;
     if (this.mode === 'room') {
       this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
+      this.raftRenderer.setMotion(this.lastRaftMotion);
       this.remotePlayers.sync(
         this.roomPlayersData,
         this.localUserId,
         this.raftRenderer.getCurrentConstruct(),
       );
     }
+  }
+
+  private menuSpawn(): { x: number; y: number; z: number } {
+    const ship = this.raftRenderer.getCurrentConstruct();
+    const point = getRaftSpawnPoint(ship);
+    if (!ship) return point;
+    const dx = point.x - ship.origin.x, dz = point.z - ship.origin.z;
+    return {
+      x: dx * Math.cos(ship.yaw) - dz * Math.sin(ship.yaw),
+      y: point.y - ship.origin.y,
+      z: dx * Math.sin(ship.yaw) + dz * Math.cos(ship.yaw),
+    };
   }
 
   public setPlayers(players: RoomPlayerVisual[]): void {
@@ -642,6 +670,9 @@ export class DriftSceneManager {
   private applyModeVisuals(): void {
     this.hasPrevLocalPos = false;
     if (this.mode === 'menu' || this.mode === 'studio') {
+      this.lastRaftMotion = null;
+      this.raftRenderer.setMotion(null);
+      this.raftRenderer.setBuildMarker(null);
       this.controller.setInputEnabled(false);
       this.controller.exitPointerLock();
       this.underwater = false;
@@ -653,7 +684,8 @@ export class DriftSceneManager {
         this.studioTerrainStage.update(false, 'flat', 0);
       } else {
         this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
-        this.menuPlayer.position.set(1.12, RAFT_DECK_TOP_Y, 1.05);
+        this.raftRenderer.setMotion(null);
+        this.menuPlayer.position.copy(this.menuSpawn());
         this.menuPlayer.rotation.y = 0.52;
         applyAvatarDNA(this.menuPlayer, this.menuAvatarDna);
         setPlayerHeldItem(this.menuPlayer, this.studioConfig.heldItemId);
@@ -847,7 +879,18 @@ export class DriftSceneManager {
       this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
       this.oceanRenderer.update(sky.waveTime);
     }
-    this.raftRenderer.update(sky.waveTime, sky.sea);
+    const hull = this.raftRenderer.getCurrentConstruct();
+    let riders = this.mode === 'menu' ? 1 : 0;
+    if (this.mode === 'room' && hull) {
+      for (const player of this.roomPlayersData) {
+        if (player.x === undefined || player.y === undefined || player.z === undefined) continue;
+        const dy = player.y - hull.origin.y - RAFT_DECK_TOP_Y;
+        if (player.posture !== 'swim' && dy >= -.10 && dy <= .32 &&
+            isPositionOverRaft(hull, player.x, player.z, .06)) riders++;
+      }
+    }
+    this.raftRenderer.setRiderCount(riders);
+    this.raftRenderer.update(sky.waveTime, sky.sea, visualDt);
     this.flotsamAmbience.update(
       visualDt,
       this.elapsedSec,

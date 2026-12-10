@@ -11,8 +11,11 @@ export function isRaftFoundation(typeId: string): boolean {
   return typeId === 'wood_foundation' || typeId === 'foundation';
 }
 
-export function getRaftBlockDimensions(typeId: string): { width: number; bottom: number; top: number } {
-  const size = GAME_CONFIG.BLOCK_SIZE;
+export function getConstructGridSize(construct: ConstructData): number {
+  return construct.gridSize === 1 ? GAME_CONFIG.BLOCK_SIZE : GAME_CONFIG.LEGACY_BLOCK_SIZE;
+}
+
+export function getRaftBlockDimensions(typeId: string, size: number = GAME_CONFIG.BLOCK_SIZE): { width: number; bottom: number; top: number } {
   if (isRaftFoundation(typeId)) {
     return { width: size, bottom: FOUNDATION_BOTTOM_Y, top: RAFT_DECK_TOP_Y };
   }
@@ -39,7 +42,7 @@ export function isPositionOverRaft(
   radius = GAME_CONFIG.PLAYER_RADIUS * 0.75,
 ): boolean {
   if (!construct) return false;
-  const size = GAME_CONFIG.BLOCK_SIZE;
+  const size = getConstructGridSize(construct);
   const half = size * 0.5;
   const dx = x - construct.origin.x;
   const dz = z - construct.origin.z;
@@ -87,7 +90,7 @@ export function resolveRaftMovement(
   const { x: ox, y: oy, z: oz } = construct.origin;
   const cos = Math.cos(construct.yaw);
   const sin = Math.sin(construct.yaw);
-  const size = GAME_CONFIG.BLOCK_SIZE;
+  const size = getConstructGridSize(construct);
   const x = (from.x - ox) * cos - (from.z - oz) * sin;
   const z = (from.x - ox) * sin + (from.z - oz) * cos;
   const y = from.y - oy;
@@ -104,7 +107,7 @@ export function resolveRaftMovement(
     const cx = gx * size;
     const cy = gy * size;
     const cz = gz * size;
-    const { width, bottom, top } = getRaftBlockDimensions(block.typeId);
+    const { width, bottom, top } = getRaftBlockDimensions(block.typeId, size);
     const half = width * 0.5;
     return [{
       minX: cx - half, maxX: cx + half,
@@ -166,9 +169,9 @@ export function resolveRaftMovement(
  */
 export function getRaftSpawnPoint(construct: ConstructData | null | undefined): Vec3 {
   if (!construct) {
-    return { x: 0.75, y: RAFT_DECK_TOP_Y, z: 0.75 };
+    return { x: 0.5, y: RAFT_DECK_TOP_Y, z: 0.5 };
   }
-  const size = GAME_CONFIG.BLOCK_SIZE;
+  const size = getConstructGridSize(construct);
   let sumX = 0;
   let sumZ = 0;
   let count = 0;

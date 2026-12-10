@@ -21,3 +21,4 @@ export * from './world/raft-collision.js';
 export * from './world/player-physics.js';
 export * from './world/terrain.js';
 export * from './world/factory.js';
+export * from './world/raft-building.js';

@@ -1,6 +1,6 @@
 import { GAME_CONFIG, WORLD_GRAVITY_MPS2 } from '../config/game-config.js';
 import type { PlayerPosture } from '../protocol/messages.js';
-import type { ConstructData } from '../types/world.js';
+import type { ConstructData, Vec3 } from '../types/world.js';
 import { getBuoyancyRatio } from './buoyancy.js';
 import { RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
 
@@ -14,6 +14,9 @@ const GROUND_ACCELERATION = 13;
 const GROUND_BRAKING = 17;
 const AIR_STEERING = 3.5;
 const SWIM_ACCELERATION = 4.8;
+const SWIM_ASCENT_SPEED = GAME_CONFIG.SWIM_SPEED * 0.94;
+const SWIM_KICK_VELOCITY = 2.25;
+const SWIM_KICK_COOLDOWN_S = 0.32;
 const CLIMB_REACH = 0.65;
 const CLIMB_HEADROOM = 0.045;
 
@@ -30,6 +33,9 @@ export interface PlayerPhysicsState {
   leapingOutOfWater: boolean;
   surfaceTreading?: boolean;
   climbNeedsRelease?: boolean;
+  swimSpaceHeld?: boolean;
+  swimKickCooldownS?: number;
+  raftContact?: Vec3;
   posture: PlayerPosture;
   moving: boolean;
   sprinting: boolean;
@@ -47,6 +53,14 @@ function updateSwimVertical(state: PlayerPhysicsState, input: PlayerMoveInput, d
   const gap = PLAYER_SWIM_SURFACE_Y - state.y;
   const ascend = input.jumpHeld && !input.crouchActive;
   const dive = input.crouchActive;
+  state.swimKickCooldownS = Math.max(0, (state.swimKickCooldownS ?? 0) - dt);
+  if (ascend && !state.swimSpaceHeld && state.swimKickCooldownS === 0 && gap > 0.15) {
+    // A distinct leg stroke on the press; repeats must recover before adding momentum.
+    const kickLimit = Math.min(SWIM_ASCENT_SPEED, gap * 4.8);
+    if (state.vy < kickLimit) state.vy = Math.min(kickLimit, state.vy + SWIM_KICK_VELOCITY);
+    state.swimKickCooldownS = SWIM_KICK_COOLDOWN_S;
+  }
+  state.swimSpaceHeld = input.jumpHeld;
   if (dive || Math.abs(gap) > 0.30) state.surfaceTreading = false;
   else if (Math.abs(gap) < 0.13 && state.vy >= (ascend ? -0.6 : -0.12)) state.surfaceTreading = true;
 
@@ -61,7 +75,9 @@ function updateSwimVertical(state: PlayerPhysicsState, input: PlayerMoveInput, d
   const activeSpeed = GAME_CONFIG.SWIM_SPEED * 0.95;
   const opposingDrag = linearDrag + wetness * 2.2 * Math.max(0, Math.abs(state.vy) - activeSpeed);
   // Upward stroke slows as the collar approaches the waterline; no bounce or air state.
-  const target = dive ? -activeSpeed : Math.max(-0.85, Math.min(activeSpeed, gap * 2));
+  const target = dive ? -activeSpeed : ascend
+    ? Math.max(-0.85, Math.min(SWIM_ASCENT_SPEED, gap * 4.8))
+    : Math.max(-0.85, Math.min(activeSpeed, gap * 2));
   // Stroke effort tracks the requested speed, compensating weight as the body becomes immersed.
   const thrust = active ? linearDrag * target - buoyancyForce * wetness : 0;
   const acceleration = buoyancyForce + thrust;
@@ -145,13 +161,16 @@ export function stepPlayerPhysics(
   let targetY = state.y + state.vy * dt;
   if (state.swimming) {
     // A high injected velocity may reach this minimum wet volume, but can never launch from it.
-    const swimCeiling = Math.max(state.y, MIN_SWIM_IMMERSION_Y);
+    const controlledAscent = (input.jumpHeld && !input.crouchActive) || state.surfaceTreading;
+    const swimCeiling = Math.max(state.y, controlledAscent ? PLAYER_SWIM_SURFACE_Y : MIN_SWIM_IMMERSION_Y);
     const boundedY = Math.max(WATER_MIN_Y, Math.min(targetY, swimCeiling));
     if (boundedY !== targetY) state.vy = 0;
     targetY = boundedY;
   }
   const target = { x: state.x + state.vx * dt, y: targetY, z: state.z + state.vz * dt };
   const next = resolveRaftMovement(construct, state, target);
+  const cx = (target.x - next.x) / dt, cy = Math.max(0, (target.y - next.y) / dt), cz = (target.z - next.z) / dt;
+  state.raftContact = state.swimming && Math.hypot(cx, cy, cz) > .20 ? { x: cx, y: cy, z: cz } : undefined;
   state.onRaft = next.y > targetY && !state.swimming;
   state.vx = (next.x - state.x) / dt;
   state.vz = (next.z - state.z) / dt;
@@ -169,7 +188,11 @@ export function stepPlayerPhysics(
     state.y = Math.max(WATER_MIN_Y, state.y);
   }
   if (state.swimming || state.onRaft) state.leapingOutOfWater = false;
-  if (!state.swimming) state.surfaceTreading = false;
+  if (!state.swimming) {
+    state.surfaceTreading = false;
+    state.swimSpaceHeld = false;
+    state.swimKickCooldownS = 0;
+  }
 
   state.moving = Math.hypot(state.vx, state.vz) > 0.08;
   state.sprinting = sprinting && state.moving;

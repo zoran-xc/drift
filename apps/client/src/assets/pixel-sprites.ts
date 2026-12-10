@@ -29,41 +29,6 @@ function hash2(x: number, y: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export function drawRaftPlankCanvas(seed = 11): HTMLCanvasElement {
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  const palette = ['#b7844d', '#c59259', '#aa7742', '#cc9c64', '#9c6a38'];
-
-  for (let y = 0; y < 16; y++) {
-    const isSeam = y === 0 || y === 4 || y === 8 || y === 12;
-    for (let x = 0; x < 16; x++) {
-      if (isSeam) {
-        px(ctx, x, y, '#6e4926');
-        continue;
-      }
-      const n = hash2(Math.floor(x / 2), y, seed);
-      const idx = Math.min(palette.length - 1, Math.floor(n * palette.length));
-      px(ctx, x, y, palette[idx] ?? '#b7844d');
-      if (y === 1 || y === 5 || y === 9 || y === 13) {
-        if (hash2(x, y, seed + 7) > 0.45) {
-          px(ctx, x, y, '#d4a66e');
-        }
-      }
-    }
-  }
-  const splits = [
-    [5, 1, 3],
-    [11, 5, 3],
-    [3, 9, 3],
-    [13, 13, 3],
-  ] as const;
-  for (const [sx, sy, sh] of splits) {
-    px(ctx, sx, sy, '#734d28', 1, sh);
-    px(ctx, (sx + 1) % 16, sy + 1, '#543519', 1, 1);
-    px(ctx, (sx + 15) % 16, sy + 1, '#543519', 1, 1);
-  }
-  return canvas;
-}
-
 /** One board per UV island. The gaps between boards come from the mesh. */
 export function drawRaftDeckWoodCanvas(seed = 41): HTMLCanvasElement {
   const width = 24, length = 64;

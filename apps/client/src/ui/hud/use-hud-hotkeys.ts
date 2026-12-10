@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { GAME_CONFIG, HOTBAR_ACTIONS } from '@drift/shared';
-import { sendInventoryDrop, sendPickupDrop, sendSelectHotbar } from '../../net/room-client.js';
+import { sendInventoryDrop, sendPickupDrop, sendRaftBuild, sendSelectHotbar } from '../../net/room-client.js';
 import { useAppStore } from '../../stores/app-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
+import { getHudRaftBuildTarget } from './raft-build-target.js';
 import { getHotbarWheelStep } from './hotbar-wheel.js';
 
 /**
@@ -45,6 +46,12 @@ export function useHudHotkeys(): void {
         if (s.focusedDrop) {
           event.preventDefault();
           sendPickupDrop(s.focusedDrop.id);
+        } else if (s.pointerLocked && !event.repeat) {
+          const build = getHudRaftBuildTarget(s);
+          if (build?.ready) {
+            event.preventDefault();
+            sendRaftBuild(build.target);
+          }
         }
         return;
       }

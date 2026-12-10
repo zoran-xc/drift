@@ -4,10 +4,12 @@ import {
   GAME_CONFIG,
   type AvatarDNA,
   type ChatBroadcastPayload,
+  type ConstructData,
   type FlotsamPosition,
   type InventorySlot,
   type PlayerPosture,
   type RoomMetaPayload,
+  type RaftMotion,
   type RoomClockState,
   type UserProfile,
   type WorldDropData,
@@ -71,6 +73,10 @@ export interface AppState {
 
   inRoom: boolean;
   roomMeta: RoomMetaPayload | null;
+  roomConstruct: ConstructData | null;
+  setRoomConstruct: (construct: ConstructData | null) => void;
+  raftMotion: RaftMotion | null;
+  setRaftMotion: (motion: RaftMotion | null) => void;
   roomRecovery: RoomRecovery | null;
   setRoomRecovery: (value: RoomRecovery | null) => void;
   roomClock: RoomClockState | null;
@@ -148,6 +154,8 @@ export const useAppStore = create<AppState>()((set) => ({
 
   inRoom: false,
   roomMeta: null,
+  roomConstruct: null,
+  raftMotion: null,
   roomRecovery: null,
   roomClock: null,
   players: [],
@@ -193,6 +201,8 @@ export const useAppStore = create<AppState>()((set) => ({
       focusedDrop: null,
       inRoom: false,
       roomMeta: null,
+      roomConstruct: null,
+      raftMotion: null,
       roomRecovery: null,
       roomClock: null,
       players: [],
@@ -207,6 +217,8 @@ export const useAppStore = create<AppState>()((set) => ({
 
   setWorlds: (worlds) => set({ worlds }),
   setActiveSnapshot: (activeSnapshot) => set({ activeSnapshot }),
+  setRoomConstruct: (roomConstruct) => set({ roomConstruct }),
+  setRaftMotion: (raftMotion) => set({ raftMotion }),
 
   setConnecting: (connecting) => set({ connecting }),
   enterRoom: (isHost, lastSavedAt = null, snapshot = null) =>
@@ -228,6 +240,8 @@ export const useAppStore = create<AppState>()((set) => ({
       players: [],
       chatMessages: [],
       roomMeta: null,
+      roomConstruct: null,
+      raftMotion: null,
       roomClock: null,
       telemetry: DEFAULT_TELEMETRY,
     }),
@@ -256,6 +270,8 @@ export const useAppStore = create<AppState>()((set) => ({
       focusedDrop: null,
       activeSnapshot: null,
       roomMeta: null,
+      roomConstruct: null,
+      raftMotion: null,
       roomClock: null,
       players: [],
       chatMessages: [],

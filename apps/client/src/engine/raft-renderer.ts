@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
   GAME_CONFIG,
-  getRaftBlockDimensions,
+  getRaftBlockDimensions, getConstructGridSize,
   getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
@@ -10,14 +10,17 @@ import {
   type BlockData,
   type ConstructData,
   type RaftWaveTransform,
+  type RaftBuildTarget,
+  type RaftMotion,
   type SeaState,
 } from '@drift/shared';
 import { getPixelTexturePack } from './pixel-textures.js';
+import { RaftPontoons } from './raft-pontoons.js';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 
 export { RAFT_DECK_TOP_Y };
 
-const TILE_SIZE = GAME_CONFIG.BLOCK_SIZE;
+const MODEL_TILE = GAME_CONFIG.LEGACY_BLOCK_SIZE;
 const MAX_TILE_CAPACITY = 256;
 const PLANKS_PER_TILE = 4;
 const BEAMS_PER_TILE = 2;
@@ -84,16 +87,24 @@ export class RaftRenderer {
   public readonly group = new THREE.Group();
   public readonly playerMountGroup = new THREE.Group();
 
-  private readonly plankGeometry = new THREE.BoxGeometry(0.32, 0.125, TILE_SIZE - 0.04);
+  private readonly plankGeometry = new THREE.BoxGeometry(0.32, 0.125, MODEL_TILE - 0.04);
   private readonly plankMesh: THREE.InstancedMesh;
 
-  private readonly beamGeometry = new THREE.BoxGeometry(TILE_SIZE - 0.06, 0.085, 0.15);
+  private readonly beamGeometry = new THREE.BoxGeometry(MODEL_TILE - 0.06, 0.085, 0.15);
   private readonly beamMesh: THREE.InstancedMesh;
 
   private readonly ropeGeometry = new THREE.BoxGeometry(0.145, 0.165, 0.18);
   private readonly ropeMaterial: THREE.MeshStandardMaterial;
   private readonly ropeMesh: THREE.InstancedMesh;
 
+  private readonly buildMarker = new THREE.LineLoop(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([
+      -.48, 0, -.48, .48, 0, -.48, .48, 0, .48, -.48, 0, .48,
+    ], 3)), new THREE.LineBasicMaterial({ color: 0xb2eee5, transparent: true, opacity: .90 }),
+  );
+  private readonly pontoons = new RaftPontoons(this.group);
+  private gridSize: number = MODEL_TILE;
+  private riderCount = 0;
   private waterline: WaterlineProbe[] = [];
   private readonly extrasGroup = new THREE.Group();
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
@@ -104,12 +115,14 @@ export class RaftRenderer {
   private readonly tmpColor = new THREE.Color();
 
   private readonly floorTiles: LocalTilePosition[] = [];
-  private readonly boundsCenter = new THREE.Vector3(TILE_SIZE * 0.5, 0, TILE_SIZE * 0.5);
-  private boundingRadius = TILE_SIZE * 1.2;
+  private readonly boundsCenter = new THREE.Vector3(MODEL_TILE * 0.5, 0, MODEL_TILE * 0.5);
+  private boundingRadius = MODEL_TILE * 1.2;
 
   private originX = 0;
   private originZ = 0;
   private constructYaw = 0;
+  private motion: RaftMotion | null = null;
+  private targetDraftY = 0;
   private visualDraftY = 0;
   private currentConstruct: ConstructData | null = null;
   private readonly currentWaveTransform: RaftWaveTransform = { y: 0, pitch: 0, roll: 0 };
@@ -153,7 +166,9 @@ export class RaftRenderer {
     this.ropeMesh.count = 0;
 
 
+    this.buildMarker.visible = false;
     this.group.add(
+      this.buildMarker,
       this.beamMesh,
       this.plankMesh,
       this.ropeMesh,
@@ -163,8 +178,11 @@ export class RaftRenderer {
   }
 
   public setConstruct(construct: ConstructData): void {
+    this.gridSize = getConstructGridSize(construct);
+    this.targetDraftY = getConstructBuoyancy(construct, this.riderCount).visualY;
+    if (!this.currentConstruct || this.currentConstruct.id !== construct.id) this.visualDraftY = this.targetDraftY;
     this.currentConstruct = construct;
-    this.visualDraftY = getConstructBuoyancy(construct).visualY;
+    this.pontoons.sync(construct);
     this.originX = construct.origin.x;
     this.originZ = construct.origin.z;
     this.constructYaw = construct.yaw;
@@ -192,14 +210,14 @@ export class RaftRenderer {
       if (!coords) continue;
 
       const [gx, gy, gz] = coords;
-      const localX = gx * TILE_SIZE;
-      const localY = gy * TILE_SIZE;
-      const localZ = gz * TILE_SIZE;
+      const localX = gx * this.gridSize;
+      const localY = gy * this.gridSize;
+      const localZ = gz * this.gridSize;
 
-      minX = Math.min(minX, localX - TILE_SIZE * 0.5);
-      maxX = Math.max(maxX, localX + TILE_SIZE * 0.5);
-      minZ = Math.min(minZ, localZ - TILE_SIZE * 0.5);
-      maxZ = Math.max(maxZ, localZ + TILE_SIZE * 0.5);
+      minX = Math.min(minX, localX - this.gridSize * 0.5);
+      maxX = Math.max(maxX, localX + this.gridSize * 0.5);
+      minZ = Math.min(minZ, localZ - this.gridSize * 0.5);
+      maxZ = Math.max(maxZ, localZ + this.gridSize * 0.5);
 
       if (isRaftFoundation(block.typeId) && tileCount < MAX_TILE_CAPACITY) {
         this.appendFoundationTile(tileCount, gx, gy, gz, localX, localY, localZ, block, foundations);
@@ -222,10 +240,10 @@ export class RaftRenderer {
 
     if (Number.isFinite(minX) && Number.isFinite(maxX)) {
       this.boundsCenter.set((minX + maxX) * 0.5, 0.25, (minZ + maxZ) * 0.5);
-      this.boundingRadius = Math.max(TILE_SIZE, Math.hypot(maxX - minX, maxZ - minZ) * 0.5);
+      this.boundingRadius = Math.max(this.gridSize, Math.hypot(maxX - minX, maxZ - minZ) * 0.5);
     } else {
       this.boundsCenter.set(0, 0.25, 0);
-      this.boundingRadius = TILE_SIZE;
+      this.boundingRadius = this.gridSize;
     }
   }
 
@@ -242,7 +260,8 @@ export class RaftRenderer {
   ): void {
     this.tilePivot.position.set(localX, localY, localZ);
     this.tilePivot.rotation.set(0, block.rotation * (Math.PI * 0.5), 0);
-    this.tilePivot.scale.set(1, 1, 1);
+    const ratio = this.gridSize / MODEL_TILE;
+    this.tilePivot.scale.set(ratio, 1, ratio);
     this.tilePivot.updateMatrix();
     const cos = Math.cos(this.tilePivot.rotation.y);
     const sin = Math.sin(this.tilePivot.rotation.y);
@@ -312,7 +331,7 @@ export class RaftRenderer {
   private appendExtraBlock(localX: number, localY: number, localZ: number, block: BlockData): void {
     const def = BLOCK_REGISTRY[block.typeId];
     const pack = getPixelTexturePack();
-    const { width, bottom, top } = getRaftBlockDimensions(block.typeId);
+    const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
     const height = top - bottom;
     const isPillar = block.typeId === 'pillar';
     const isCrate = block.typeId === 'crate';
@@ -363,21 +382,49 @@ export class RaftRenderer {
     return this.currentConstruct;
   }
 
+  public setMotion(motion: RaftMotion | null): void {
+    this.motion = motion;
+    if (motion && this.currentConstruct) {
+      this.originX = motion.x;
+      this.originZ = motion.z;
+      this.currentConstruct = { ...this.currentConstruct, origin: { ...this.currentConstruct.origin, x: motion.x, z: motion.z } };
+    }
+  }
+
+  public setBuildMarker(target: RaftBuildTarget | null): void {
+    this.buildMarker.visible = target !== null;
+    if (!target) return;
+    const mount = target.kind === 'pontoon';
+    const offset = mount ? (target.side === 0 ? -.25 : .25) : 0;
+    this.buildMarker.position.set((target.gx + offset) * this.gridSize, RAFT_DECK_TOP_Y + .006, target.gz * this.gridSize);
+    this.buildMarker.scale.set(this.gridSize * (mount ? .5 : 1), 1, this.gridSize);
+  }
+
+  public setRiderCount(count: number): void {
+    if (count === this.riderCount) return;
+    this.riderCount = count;
+    if (this.currentConstruct) this.targetDraftY = getConstructBuoyancy(this.currentConstruct, count).visualY;
+  }
+
   public getCurrentWaveTransform(): RaftWaveTransform {
     return this.currentWaveTransform;
   }
 
-  public update(elapsedSec: number, sea?: SeaState): void {
+  public update(elapsedSec: number, sea?: SeaState, dt = 1 / 60): void {
     const span = Math.max(1.25, Math.min(6, this.boundingRadius * 0.58));
     const wave = getRaftWaveTransform(this.originX, this.originZ, elapsedSec, span, sea, this.constructYaw);
-    this.currentWaveTransform.y = wave.y + this.visualDraftY;
-    this.currentWaveTransform.pitch = wave.pitch;
-    this.currentWaveTransform.roll = wave.roll;
+    this.visualDraftY = THREE.MathUtils.damp(this.visualDraftY, this.targetDraftY, 3.5, dt);
+    this.currentWaveTransform.y = wave.y + this.visualDraftY + (this.motion?.heave ?? 0);
+    this.currentWaveTransform.pitch = wave.pitch + (this.motion?.pitch ?? 0);
+    this.currentWaveTransform.roll = wave.roll + (this.motion?.roll ?? 0);
     this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
-    this.group.rotation.set(wave.pitch, this.constructYaw, wave.roll, 'YXZ');
+    this.group.rotation.set(this.currentWaveTransform.pitch, this.constructYaw, this.currentWaveTransform.roll, 'YXZ');
   }
 
   public dispose(): void {
+    this.buildMarker.geometry.dispose();
+    this.buildMarker.material.dispose();
+    this.pontoons.dispose();
     this.clearExtras();
     this.plankGeometry.dispose();
     (this.plankMesh.material as THREE.Material).dispose();

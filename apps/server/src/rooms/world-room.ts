@@ -22,6 +22,8 @@ import {
   setRoomClockPaused,
   createInitialPlayerSave,
   getRaftSpawnPoint,
+  isPositionOverRaft,
+  RAFT_DECK_TOP_Y,
   getSurfaceCurrent,
   migrateWorldSnapshot,
   sanitizeAvatarDNA,
@@ -37,6 +39,8 @@ import {
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
 import { recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { DROP_RADIUS, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
+import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
+import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { normalizeInventory } from '../systems/inventory-system.js';
 import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
@@ -65,6 +69,8 @@ const hostedWorlds = new Map<string, string>();
 
 export class WorldRoom extends Room<WorldRoomState> {
   private snapshot!: WorldSnapshot;
+  private readonly raftReaction = new RaftReaction();
+  private readonly lastRaftImpact = new Map<string, number>();
   private creatorUserId = '';
   private snapshotRevision = 0;
   private draining = false;
@@ -197,6 +203,18 @@ export class WorldRoom extends Room<WorldRoomState> {
       elapsedSec += dt;
       const current = getSurfaceCurrent(this.state.worldSeed, elapsedSec);
       const swimmers = [...this.state.players.values()];
+      if (construct) {
+        const { motion, dx, dz, riders } = this.raftReaction.step(construct, swimmers, dt);
+        for (const player of riders) {
+          player.x += dx; player.z += dz;
+          const save = this.snapshot.players[player.userId];
+          if (save) { save.position.x = player.x; save.position.z = player.z; }
+        }
+        if (dx || dz) this.state.drops.forEach(drop => {
+          if (drop.phase === 'raft') { drop.x += dx; drop.z += dz; }
+        });
+        if (motion) this.broadcast(ServerMessage.RAFT_MOTION, motion);
+      }
       this.state.flotsam.forEach((body, index) => {
         const radius = FLOTSAM_SEEDS[index]?.kind === 'barrel' ? 0.30 : 0.39;
         stepFloatingBody(body, radius, swimmers, construct, current, dt);
@@ -298,6 +316,20 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (sender && this.worldClock.pausedAtMs === null) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
     });
 
+    this.onMessage(ClientMessage.BUILD_RAFT_PART, (client, raw: unknown) => {
+      if (this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null) return;
+      const userId = this.sessionToUser.get(client.sessionId)?.userId;
+      if (!userId) return;
+      const raft = this.snapshot.constructs[0];
+      const player = this.state.players.get(userId);
+      const save = this.snapshot.players[userId];
+      if (!raft || !player || !save || !applyRaftBuild(raft, save.inventory, player.selectedHotbar, player, raw)) return;
+      this.snapshot.updatedAt = Date.now();
+      this.sendInventoryToClient(client, userId);
+      this.broadcast(ServerMessage.RAFT_CONSTRUCT, raft);
+      this.sendSnapshotToHost('player_change');
+    });
+
     this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
       if (sender && this.worldClock.pausedAtMs === null) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
@@ -329,7 +361,19 @@ export class WorldRoom extends Room<WorldRoomState> {
     const dtSec = prevMoveAt !== undefined ? (now - prevMoveAt) / 1000 : 0.05;
     this.lastMoveAt.set(sender.userId, now);
 
-    if (!applyValidatedMovement(playerState, payload, dtSec, this.snapshot.constructs[0])) return;
+    const raft = this.snapshot.constructs[0];
+    const before = { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture };
+    if (!applyValidatedMovement(playerState, payload, dtSec, raft)) return;
+    if (raft && now - (this.lastRaftImpact.get(sender.userId) ?? 0) >= 300) {
+      const impact = detectRaftImpact(raft, before, playerState, payload, Math.max(.05, Math.min(.15, dtSec)));
+      if (impact) {
+        this.lastRaftImpact.set(sender.userId, now);
+        const riders = [...this.state.players.values()].filter(p =>
+          (p.posture === 'stand' || p.posture === 'crouch') && Math.abs(p.y - raft.origin.y - RAFT_DECK_TOP_Y) < .12
+          && isPositionOverRaft(raft, p.x, p.z, .06)).length;
+        this.raftReaction.hit(raft, before, impact, riders);
+      }
+    }
 
     const playerSave = this.snapshot.players[sender.userId];
     if (playerSave) {
@@ -462,6 +506,8 @@ export class WorldRoom extends Room<WorldRoomState> {
       worldName: this.state.worldName,
       worldSeed: this.state.worldSeed,
       clock: this.worldClock,
+      raftConstruct: this.snapshot.constructs[0],
+      raftMotion: this.snapshot.constructs[0] ? this.raftReaction.sample(this.snapshot.constructs[0]) : undefined,
       serverVersion: APP_VERSION,
       protocolVersion: PROTOCOL_VERSION,
     };
@@ -499,6 +545,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const wasPaused = this.worldClock.pausedAtMs !== null;
     this.userToClient.delete(user.userId);
     this.lastMoveAt.delete(user.userId);
+    this.lastRaftImpact.delete(user.userId);
     updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);
 
     if (!consented && !this.closingRoom && !this.draining) {

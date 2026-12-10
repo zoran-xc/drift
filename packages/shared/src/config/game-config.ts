@@ -9,7 +9,8 @@ export const WORLD_DROP_HALF_HEIGHT = 0.12;
  */
 export const GAME_CONFIG = {
   // 网格与木筏尺度（第一阶段纯木筏，无基地系统）
-  BLOCK_SIZE: 1.5,
+  BLOCK_SIZE: 1,
+  LEGACY_BLOCK_SIZE: 1.5,
   SEA_LEVEL: 0,
   /** 第一阶段单木筏底盘格子上限（后续可通过科技升级解锁） */
   MAX_RAFT_TILES: 100,

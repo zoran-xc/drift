@@ -17,6 +17,8 @@ export interface BlockData {
   rotation: 0 | 1 | 2 | 3;
   hp: number;
   meta?: Record<string, unknown>;
+  /** Low two bits represent the two underside mounts. */
+  pontoons?: 1 | 2 | 3;
 }
 
 export interface ConstructData {
@@ -26,6 +28,8 @@ export interface ConstructData {
   origin: Vec3;
   yaw: number;
   radius: number;
+  /** Absent on legacy saves: those worlds keep their original 1.5 m grid. */
+  gridSize?: 1;
   /** key 格式为 "gx,gy,gz" 局部整数坐标 */
   blocks: Record<string, BlockData>;
 }

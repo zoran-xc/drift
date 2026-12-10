@@ -1,5 +1,5 @@
 import type { AvatarDNA } from '../types/avatar.js';
-import type { DropPhase, InventorySlot, WorldSnapshot } from '../types/world.js';
+import type { ConstructData, DropPhase, InventorySlot, Vec3, WorldSnapshot } from '../types/world.js';
 import type { RoomClockState } from '../world/room-clock.js';
 
 export const WORLD_ROOM_NAME = 'world' as const;
@@ -24,6 +24,7 @@ export const ClientMessage = {
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
   PICKUP_DROP: 'pickup_drop',
+  BUILD_RAFT_PART: 'build_raft_part',
   /** 地基测试用：发放占位测试物品 */
   DEBUG_GIVE_ITEM: 'debug_give_item',
   /** 更新玩家自定义形象 DNA 并广播全房间 */
@@ -37,6 +38,8 @@ export const ServerMessage = {
   /** 房间元信息（房间码、房主 ID、世界名、种子、版本） */
   ROOM_META: 'room_meta',
   ROOM_CLOCK: 'room_clock',
+  RAFT_CONSTRUCT: 'raft_construct',
+  RAFT_MOTION: 'raft_motion',
   /** 聊天/系统通知广播 */
   CHAT_BROADCAST: 'chat_broadcast',
   /** 服务端单发给本人的权威背包状态 */
@@ -55,6 +58,8 @@ export interface PlayerMovePayload {
   moving: boolean;
   sprinting: boolean;
   seq: number;
+  /** Velocity rejected by the local swept hull collider; server verifies contact independently. */
+  raftContact?: Vec3;
 }
 
 export interface SelectHotbarPayload {
@@ -101,6 +106,8 @@ export interface WorldDropData {
   waterImpactSpeed?: number;
 }
 
+export interface RaftMotion { x: number; z: number; heave: number; pitch: number; roll: number }
+
 export interface RoomMetaPayload {
   roomCode: string;
   roomId: string;
@@ -109,6 +116,8 @@ export interface RoomMetaPayload {
   worldName: string;
   worldSeed: number;
   clock?: RoomClockState;
+  raftConstruct?: ConstructData;
+  raftMotion?: RaftMotion;
   serverVersion: string;
   protocolVersion: number;
 }

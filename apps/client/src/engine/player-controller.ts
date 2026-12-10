@@ -70,6 +70,7 @@ export class FirstPersonController {
     sprintRequested: false,
   };
 
+  private pendingRaftContact: PlayerMovePayload['raftContact'];
   private pitch = 0;
   private underwater = false;
   private seq = 0;
@@ -163,6 +164,9 @@ export class FirstPersonController {
     this.phys.leapingOutOfWater = false;
     this.phys.surfaceTreading = false;
     this.phys.climbNeedsRelease = false;
+    this.phys.swimSpaceHeld = false;
+    this.phys.swimKickCooldownS = 0;
+    this.pendingRaftContact = undefined;
     this.phys.swimming = pose.y <= WATER_SURFACE_Y;
     this.phys.onRaft = !this.phys.swimming && pose.y >= RAFT_DECK_TOP_Y - 0.08;
     this.phys.posture = this.phys.swimming ? 'swim' : this.phys.onRaft ? 'stand' : 'jump';
@@ -171,6 +175,8 @@ export class FirstPersonController {
 
   public getNetworkPose(): PlayerMovePayload {
     this.seq += 1;
+    const raftContact = this.pendingRaftContact;
+    this.pendingRaftContact = undefined;
     return {
       x: this.phys.x,
       y: this.phys.y,
@@ -181,7 +187,14 @@ export class FirstPersonController {
       moving: this.phys.moving,
       sprinting: this.phys.sprinting,
       seq: this.seq,
+      ...(raftContact ? { raftContact } : {}),
     };
+  }
+
+  public carryWithRaft(dx: number, dz: number): void {
+    if (!this.phys.onRaft) return;
+    this.phys.x += dx;
+    this.phys.z += dz;
   }
 
   public getHudState(): LocalPlayerHudState {
@@ -220,6 +233,9 @@ export class FirstPersonController {
       this.poseNeedsGroundCheck = false;
     }
     stepPlayerPhysics(this.phys, this.moveInput, dt, construct);
+    const hit = this.phys.raftContact;
+    const old = this.pendingRaftContact;
+    if (hit && (!old || Math.hypot(hit.x, hit.y, hit.z) > Math.hypot(old.x, old.y, old.z))) this.pendingRaftContact = hit;
   }
 
   public updateCamera(platformTilt: THREE.Quaternion, waveTime: number, waveScale: number): void {

@@ -12,6 +12,9 @@ import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
 
+// Different salvage silhouettes, all representing the same one-unit material.
+const SALVAGE_LENGTHS = [.48, .71, .95] as const;
+
 interface FlotsamItem {
   mesh: THREE.Group;
   hasRoomPosition: boolean;
@@ -47,14 +50,14 @@ export class FlotsamAmbience {
 
     this.woodMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: pack.raftPlankTop,
+      map: pack.raftDeckWood,
       roughness: 0.86,
       metalness: 0.02,
       flatShading: true,
     });
     this.darkWoodMaterial = new THREE.MeshStandardMaterial({
       color: 0xd9c3aa,
-      map: pack.raftPlankTop,
+      map: pack.raftDeckWood,
       roughness: 0.88,
       metalness: 0.02,
       flatShading: true,
@@ -68,7 +71,7 @@ export class FlotsamAmbience {
     });
     this.barrelCapMaterial = new THREE.MeshStandardMaterial({
       color: 0xcab092,
-      map: pack.raftPlankTop,
+      map: pack.raftDeckWood,
       roughness: 0.88,
       metalness: 0.02,
       flatShading: true,
@@ -85,7 +88,7 @@ export class FlotsamAmbience {
     for (let i = 0; i < FLOTSAM_SEEDS.length; i += 1) {
       const seed = FLOTSAM_SEEDS[i];
       if (!seed) continue;
-      const itemGroup = this.createProp(seed.kind);
+      const itemGroup = this.createProp(seed.kind, i);
       itemGroup.position.set(seed.x, 0, seed.z);
       this.group.add(itemGroup);
       this.items.push({
@@ -100,16 +103,18 @@ export class FlotsamAmbience {
     }
   }
 
-  private createProp(kind: FlotsamKind): THREE.Group {
+  private createProp(kind: FlotsamKind, index: number): THREE.Group {
     const prop = new THREE.Group();
     if (kind === 'plank') {
       const mainPlank = new THREE.Mesh(this.plankGeometry, this.woodMaterial);
+      const scale = (SALVAGE_LENGTHS[index % SALVAGE_LENGTHS.length] ?? .95) / .95;
+      mainPlank.scale.x = scale;
       mainPlank.castShadow = true;
       mainPlank.receiveShadow = true;
       prop.add(mainPlank);
 
       const crossPlank = new THREE.Mesh(this.plankGeometry, this.darkWoodMaterial);
-      crossPlank.scale.set(0.62, 0.85, 0.85);
+      crossPlank.scale.set(.62 * scale, 0.85, 0.85);
       crossPlank.position.set(0.1, 0.03, 0.08);
       crossPlank.rotation.y = 0.52;
       crossPlank.castShadow = true;

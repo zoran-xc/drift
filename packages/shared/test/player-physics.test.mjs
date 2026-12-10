@@ -176,9 +176,9 @@ test('solid block volumes respect the raft transform and match their narrow geom
     ...raft, yaw: Math.PI / 2, origin: { x: 5, y: 0, z: 8 },
     blocks: { '1,0,0': { typeId: 'pillar', rotation: 0, hp: 100 } },
   };
-  const from = { x: 4, y: 0.2, z: 6.5 };
+  const from = { x: 4, y: 0.2, z: 8 - GAME_CONFIG.BLOCK_SIZE };
   assert.ok(Math.abs(resolveRaftMovement(rotated, from, { ...from, x: 6 }).x - 4.54) < 1e-8);
-  const outside = { ...from, z: 5.95 };
+  const outside = { ...from, z: from.z - .55 };
   assert.equal(resolveRaftMovement(rotated, outside, { ...outside, x: 6 }).x, 6);
 });
 
@@ -195,10 +195,10 @@ test('diagonal descent slides beside a corner while the hull overlaps the body',
   const side = -GAME_CONFIG.BLOCK_SIZE * 0.5 - GAME_CONFIG.PLAYER_RADIUS;
   const next = resolveRaftMovement(
     raft,
-    { x: -2, y: -0.65, z: -0.95 },
+    { x: -2, y: -0.65, z: -GAME_CONFIG.BLOCK_SIZE * .5 - .2 },
     { x: 0.2, y: -0.95, z: 0.2 },
   );
-  assert.ok(next.x < -0.75);
+  assert.ok(next.x < -GAME_CONFIG.BLOCK_SIZE * .5);
   assert.ok(next.z < 0.2);
   assert.equal(next.y, -0.95);
 
