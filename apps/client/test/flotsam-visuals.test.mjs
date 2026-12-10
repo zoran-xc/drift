@@ -20,6 +20,13 @@ test('flag uses the authoritative local anchor and animated cloth stays attached
   assert.ok(anchor && flag.group.visible);
   assert.deepEqual(flag.group.position.toArray(), [anchor.x, anchor.y, anchor.z]);
   const cloth = flag.group.getObjectByName('red-cloth-pennant');
+  const stick = flag.group.getObjectByName('flagpole-glow-stick');
+  assert.ok(stick?.isMesh && stick.position.y > 1.9);
+  assert.ok(stick.geometry.parameters.radiusTop <= .012 && stick.geometry.parameters.height > .2);
+  assert.ok(stick.material.emissiveIntensity > 0 && stick.material.emissiveIntensity < .35);
+  let castsLight = false;
+  flag.group.traverse(node => { castsLight ||= !!node.isLight; });
+  assert.equal(castsLight, false);
   const attrs = cloth.geometry.getAttribute('position');
   const join = [...attrs.array.slice(0, 12)];
   const end = attrs.getZ(attrs.count - 1);
