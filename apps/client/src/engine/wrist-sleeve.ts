@@ -46,29 +46,22 @@ export function readWristProfile(mesh: THREE.SkinnedMesh, alignment: THREE.Matri
   return { center, radius };
 }
 
-function sections(profile: WristProfile, spec: GenderAnatomySpec, overlay: boolean): Section[] {
-  const wristY = -(spec.upperArmLen + spec.forearmLen);
+function sections(profile: WristProfile, spec: GenderAnatomySpec): Section[] {
   const forearm = spec.armRings.filter(r => r.pos < -spec.upperArmLen).slice(-3).reverse();
-  const [a, b, c] = forearm;
-  const shape = [
+  const [a, b] = forearm;
+  const join = forearmJoinRing(spec);
+  return [
     { distance: profile.center.x, width: 0, depth: 0 },
     { distance: -.014, width: 0, depth: 0 },
     { distance: .004, width: a!.rz, depth: a!.rx * .75 },
     { distance: .024, width: b!.rz, depth: b!.rx },
+    { distance: .045, width: join.rz * .95, depth: join.rx * .90 },
+    { distance: FOREARM_JOIN_DEPTH, width: join.rz, depth: join.rx },
   ];
-  if (overlay) shape.push({ distance: .062, width: .034, depth: .030 },
-    { distance: c!.pos - wristY, width: c!.rz, depth: c!.rx },
-    { distance: spec.forearmLen, width: .041, depth: .039 });
-  else {
-    const join = forearmJoinRing(spec);
-    shape.push({ distance: .045, width: join.rz * .95, depth: join.rx * .90 },
-      { distance: FOREARM_JOIN_DEPTH, width: join.rz, depth: join.rx });
-  }
-  return shape;
 }
 
-export function createWristSleeve(overlay: boolean, mirror: boolean): THREE.BufferGeometry {
-  const rings = overlay ? 7 : 6;
+export function createWristSleeve(mirror: boolean): THREE.BufferGeometry {
+  const rings = 6;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rings * SIDES * 3), 3));
   const indices: number[] = [];
@@ -84,17 +77,15 @@ export function createWristSleeve(overlay: boolean, mirror: boolean): THREE.Buff
 const offset = new THREE.Vector3();
 const radial = new THREE.Vector3();
 
-/** Distal rings follow the wrist joint; progressively hand twist off to the forearm. */
+/** Bridge the contour of the licensed wrist to the procedural forearm. */
 export function updateWristSleeve(geometry: THREE.BufferGeometry, profile: WristProfile, spec: GenderAnatomySpec,
-  wrist: THREE.Bone, height: number, overlay: boolean, mirror: boolean): void {
+  wrist: THREE.Bone, mirror: boolean): void {
   const positions = geometry.getAttribute('position');
-  const anatomy = sections(profile, spec, overlay);
-  const twist = wrist.rotation.x;
+  const anatomy = sections(profile, spec);
   for (const [i, section] of anatomy.entries()) {
     const d = section.distance;
-    const axialScale = d <= 0 ? wrist.scale.x : height;
+    const axialScale = d <= 0 ? wrist.scale.x : 1;
     const mix = THREE.MathUtils.smoothstep(d, -.015, .041);
-    const roll = twist * (1 - THREE.MathUtils.smoothstep(d, -.016, .123) * .74);
     for (let j = 0; j < SIDES; j++) {
       const angle = j * (2 * Math.PI / SIDES);
       const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -102,11 +93,9 @@ export function updateWristSleeve(geometry: THREE.BufferGeometry, profile: Wrist
       // Nudge only the initial skin ring inside the hand to avoid z-fighting.
       const handY = (profile.center.y + cos * r * .991) * wrist.scale.y;
       const handZ = (profile.center.z + sin * r * .991) * wrist.scale.z;
-      const y = THREE.MathUtils.lerp(handY, cos * (section.width || r) * height, mix);
-      const z = THREE.MathUtils.lerp(handZ, sin * (section.depth || r) * height, mix);
-      const side = mirror ? -y : y;
-      const cr = Math.cos(roll), sr = Math.sin(roll);
-      radial.set(0, cr * side - sr * z, sr * side + cr * z);
+      const y = THREE.MathUtils.lerp(handY, cos * (section.width || r), mix);
+      const z = THREE.MathUtils.lerp(handZ, sin * (section.depth || r), mix);
+      radial.set(0, mirror ? -y : y, z);
       offset.copy(wrist.position).add(radial);
       offset.x += d * axialScale;
       positions.setXYZ(i * SIDES + j, offset.x, offset.y, offset.z);

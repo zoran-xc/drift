@@ -699,6 +699,13 @@ export function updatePlayerLocomotionAnimation(
       out.headRotX = -0.32;
       out.headRotY = Math.sin(t * 0.85) * 0.14;
     }
+    if (hasHeldItem) {
+      // The occupied hand holds the object close while the free hand swims normally.
+      out.rightArmRotX = -0.70;
+      out.rightArmRotY = -0.08;
+      out.rightArmRotZ = -0.27;
+      out.rightForearmRotX = -0.78;
+    }
   } else {
     // IDLE：绝区零式地形自适应 2-Bone Foot IK（支持平地海浪 / 阶梯跨步 / 18° 斜坡贴面）
     state.leftPlanted = true;

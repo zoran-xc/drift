@@ -55,7 +55,6 @@ export function useHudHotkeys(): void {
         event.preventDefault();
         if (event.repeat) return;
         s.setCraftingOpen(!s.craftingOpen);
-        if (document.pointerLockElement) document.exitPointerLock();
         return;
       }
 
@@ -64,7 +63,6 @@ export function useHudHotkeys(): void {
         if (event.repeat) return;
         const next = !s.inventoryOpen;
         s.setInventoryOpen(next);
-        if (next && document.pointerLockElement) document.exitPointerLock();
         return;
       }
       if (s.inventoryOpen) return;
@@ -72,7 +70,6 @@ export function useHudHotkeys(): void {
       if (event.code === 'Enter') {
         event.preventDefault();
         s.setChatOpen(true);
-        if (document.pointerLockElement) document.exitPointerLock();
         return;
       }
       if (event.code === keyBindings.interact) {

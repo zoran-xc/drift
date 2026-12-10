@@ -98,7 +98,6 @@ export function RaftBuildHud() {
       if (e.button !== 0 || !item) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (state().open) { clickMenu(); return; }
-      if (s.focusedDrop) return;
       const b = getHudRaftBuildTarget(s, state().mode, state().rotation);
       if (b?.ready) sendRaftBuild(b.target);
     };
@@ -156,9 +155,9 @@ export function RaftBuildHud() {
     {!open && hud.wear !== null && <div className="raft-build-wear" role="status">{t('耐久 {0}%', hud.wear)}</div>}
     {!open && hud.item && <div className="raft-build-hint">
       {hud.reason && <span className="raft-build-warning">{t(hud.reason === 'materials' ? '材料不足' : '此处不可放置')}</span>}
-      {hud.item === 'tool_hammer' && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}
-      {(hud.item !== 'tool_hammer' || isDeckMode(activeMode)) && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
       <span><KeyCap code="Mouse0" size="sm" />{t(hud.item === 'tool_hammer' ? (isDeckMode(activeMode) ? choices[activeMode].variant : choices[activeMode].type) : '放置')}</span>
+      {(hud.item !== 'tool_hammer' || isDeckMode(activeMode)) && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
+      {hud.item === 'tool_hammer' && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}
     </div>}
     {open && <>
       <div ref={menu} className="raft-build-menu" aria-label={t('木工锤建造')}>
@@ -181,7 +180,7 @@ export function RaftBuildHud() {
               </button>;
             })}
           </div>
-          <p>{t('保持右键，左键选择')}</p>
+          <p>{t('左键选择，右键保持按住')}</p>
         </section>
       </div>
       <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: `translate(${point.current.x}px,${point.current.y}px)` }} />

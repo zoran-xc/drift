@@ -7,9 +7,12 @@ import {
   disposePlayerMesh,
   getPlayerHeadPivot,
   setPlayerHatVisible,
+  setLocalAvatarTrunkVisible,
   updatePlayerLocomotionAnimation,
   type PlayerLocomotionParams,
 } from './player-asset.js';
+import { BodyHandMotion, type BodyHandAction } from './body-hand-motion.js';
+import { COMPASS_NEEDLE_NAME } from './compass-model.js';
 
 const SWIM_EYE_HEIGHT = 1.22;
 const NECK_PITCH_AXIS = new Vector3(1, 0, 0);
@@ -23,6 +26,7 @@ export class FirstPersonBody {
   public readonly platformTilt = new Quaternion();
   public readonly group = createStylizedPlayerMesh({ firstPerson: true });
   private readonly head = getPlayerHeadPivot(this.group);
+  private readonly hands = new BodyHandMotion(this.group);
   private swimBlend = 0;
   private crouchEye: number | undefined;
 
@@ -36,12 +40,28 @@ export class FirstPersonBody {
     setPlayerHatVisible(this.group, false);
   }
 
+  public setHeldItem(itemId: string | null, immediately = false): void {
+    this.hands.select(itemId, immediately);
+  }
+
+  public playAction(action: BodyHandAction, onContact?: () => void): boolean {
+    return this.hands.play(action, onContact);
+  }
+
+  public setCompassHeading(heading: number | null): void {
+    const needle = this.group.getObjectByName(COMPASS_NEEDLE_NAME);
+    if (!needle) return;
+    needle.visible = heading !== null;
+    if (heading !== null) needle.rotation.z = -heading;
+  }
+
   public update(
     feet: { x: number; y: number; z: number },
     params: PlayerLocomotionParams,
     construct: ConstructData | null,
     wave: RaftWaveTransform,
     lookPitch = 0,
+    blocked = false,
   ): void {
     const yaw = params.facingYaw ?? Math.PI;
     const swimming = params.posture === 'swim';
@@ -64,6 +84,7 @@ export class FirstPersonBody {
     this.yawRotation.setFromEuler(this.platformEuler.set(0, yaw, 0));
     this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
+    this.hands.update(params.dtSec ?? 1 / 60, swimming, lookPitch, blocked);
 
     // Eye aim can rotate farther than the neck; only the neck portion moves the eye socket.
     const bend = MathUtils.clamp(-lookPitch * 0.62, -0.34, 0.72) * (swimming ? 0.45 : 1);
@@ -96,8 +117,8 @@ export class FirstPersonBody {
       this.crouchEye = undefined;
     }
     this.camera.position.copy(this.eye);
-    // Leave only hands/held items in the local swim view, including while changing strokes.
-    this.group.visible = !swimming && this.swimBlend < 0.5;
+    setLocalAvatarTrunkVisible(this.group, !swimming && this.swimBlend < 0.5);
+    this.group.visible = true;
   }
 
   public dispose(): void {

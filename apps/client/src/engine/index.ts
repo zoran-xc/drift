@@ -9,7 +9,6 @@ export {
   type TwoBoneLegIKParams,
   type TwoBoneLegIKResult,
 } from './foot-ik.js';
-export { FirstPersonHand } from './first-person-hand.js';
 export {
   createHeldItemVisual,
   createNameplateSprite,

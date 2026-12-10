@@ -9,6 +9,7 @@ import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import type { OceanDebugState } from './OceanDebugPanel.js';
 import { bindDebugCamera } from './bind-debug-camera.js';
+import { bindGameplayInput, requestGameplayPointerLock } from './gameplay-input.js';
 
 /**
  * 全屏 100vw x 100vh Three.js 海洋、木筏与第一人称操控视口。
@@ -45,14 +46,6 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const firstConstruct = roomConstruct ?? activeSnapshot?.constructs[0];
   const players = useAppStore((s) => s.players);
   const paused = useAppStore((s) => s.paused);
-  const localLife = players.find(player => player.userId === user?.id)?.life ?? 'alive';
-  const inventoryOpen = useAppStore((s) => s.inventoryOpen);
-  const activeModal = useAppStore((s) => s.activeModal);
-  const chatOpen = useAppStore((s) => s.chatOpen);
-  const inventory = useAppStore((s) => s.inventory);
-  const selectedHotbar = useAppStore((s) => s.selectedHotbar);
-  const heldItemId = inventory[selectedHotbar]?.itemId ?? null;
-  const compassTarget = inventory[selectedHotbar]?.compassTarget;
 
   const avatarDna = useAvatarStore((s) => s.dna);
   const previewAction = useAvatarStore((s) => s.previewAction);
@@ -93,6 +86,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   // 懒加载并初始化 Three.js 场景管理器
   useEffect(() => {
     let disposed = false;
+    let unbindInput: (() => void) | undefined;
     const container = containerRef.current;
     if (!container) return undefined;
 
@@ -126,25 +120,6 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
         useAvatarStore.getState().setAnimDebug(debug);
       });
 
-      let wasLocked = false;
-      mgr.setOnPointerLockChange((locked) => {
-        const current = useAppStore.getState();
-        current.setPointerLocked(locked);
-        if (
-          wasLocked &&
-          !locked &&
-          current.inRoom &&
-          !current.players.some(p => p.userId === current.user?.id && p.life !== 'alive') &&
-          current.isHost &&
-          current.players.length === 1 &&
-          !current.chatOpen &&
-          !current.inventoryOpen &&
-          current.activeModal === 'none'
-        ) {
-          current.setPaused(true);
-        }
-        wasLocked = locked;
-      });
       mgr.setOnHudUpdate((hud) => {
         useAppStore.getState().setTelemetry(hud);
       });
@@ -179,13 +154,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       mgr.setFlotsam(state.flotsam);
       const held = state.inventory[state.selectedHotbar];
       mgr.setLocalHeldItem(held?.itemId ?? null, held?.compassTarget);
-      mgr.setInputEnabled(
-        state.inRoom && local?.life !== 'dead' && local?.life !== 'downed' &&
-          !state.paused && state.roomClock?.pausedAtMs == null &&
-          !state.inventoryOpen &&
-          state.activeModal === 'none' &&
-          !state.chatOpen,
-      );
+      unbindInput = bindGameplayInput(mgr, container);
       window.requestAnimationFrame(() => {
         if (!disposed) window.dispatchEvent(new Event('drift:scene-ready'));
       });
@@ -193,6 +162,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
 
     return () => {
       disposed = true;
+      unbindInput?.();
       managerRef.current?.dispose();
       managerRef.current = null;
     };
@@ -205,26 +175,6 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   useEffect(() => {
     if (inRoom && isHost && roomMeta) sendWorldPaused(paused && players.length === 1);
   }, [inRoom, isHost, roomMeta, paused, players.length]);
-
-  useEffect(() => {
-    if (!inRoom) return;
-    const pauseSinglePlayer = () => {
-      const state = useAppStore.getState();
-      if (state.inRoom && state.isHost && state.players.length === 1 && !state.paused
-          && !state.players.some(p => p.userId === state.user?.id && p.life !== 'alive')) {
-        state.setPaused(true);
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (document.hidden) pauseSinglePlayer();
-    };
-    window.addEventListener('blur', pauseSinglePlayer);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      window.removeEventListener('blur', pauseSinglePlayer);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [inRoom]);
 
   // 同步当前登录用户 ID
   useEffect(() => {
@@ -284,11 +234,11 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       const state = useAppStore.getState();
       const select = useRaftBuildStore.getState();
       const active = state.inRoom && state.pointerLocked && !state.paused && !state.chatOpen && !state.inventoryOpen &&
-        state.activeModal === 'none' && !state.focusedDrop && !state.roomRecovery && !select.open;
+        state.activeModal === 'none' && !state.roomRecovery && !select.open;
       managerRef.current?.setBuildPreview(active ? getHudRaftBuildTarget(state, select.mode, select.rotation) : null);
     };
     const app = useAppStore.subscribe((state, previous) => {
-      if (state.players === previous.players && state.inventory === previous.inventory &&
+      if (state.telemetry === previous.telemetry && state.players === previous.players && state.inventory === previous.inventory &&
           state.selectedHotbar === previous.selectedHotbar && state.roomConstruct === previous.roomConstruct &&
           state.raftMotion === previous.raftMotion && state.pointerLocked === previous.pointerLocked &&
           state.focusedDrop === previous.focusedDrop && state.inRoom === previous.inRoom && state.roomRecovery === previous.roomRecovery &&
@@ -355,8 +305,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   );
 
   useEffect(() => {
-    const pickup = () => managerRef.current?.playLocalHandAction('pickup');
-    const interact = () => managerRef.current?.playLocalHandAction('interact');
+    const handAction = (action: 'pickup' | 'interact') => (event: Event) => {
+      const contact = (event as CustomEvent<() => void>).detail;
+      if (typeof contact === 'function' && managerRef.current?.playLocalHandAction(action, contact)) {
+        event.preventDefault();
+      }
+    };
+    const pickup = handAction('pickup');
+    const interact = handAction('interact');
     window.addEventListener('drift:hand-pickup', pickup);
     window.addEventListener('drift:hand-interact', interact);
     return () => {
@@ -365,41 +321,14 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     };
   }, []);
 
-  // 同步当前快捷栏手持物品到第一人称（仅显示物品本身）
-  useEffect(() => {
-    managerRef.current?.setLocalHeldItem(heldItemId, compassTarget);
-  }, [heldItemId, compassTarget]);
-
-  // 控制输入开关与暂停/背包/弹窗时的 Pointer Lock 释放
-  useEffect(() => {
-    const mgr = managerRef.current;
-    if (!mgr) return;
-    const lockAllowed = inRoom && localLife === 'alive' && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
-    mgr.setInputEnabled(lockAllowed && roomClock?.pausedAtMs == null);
-    if (!lockAllowed) {
-      mgr.exitPointerLock();
-    }
-  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused, roomClock, localLife]);
-
-  // 响应暂停菜单「继续漂流」请求 Pointer Lock
-  useEffect(() => {
-    const handleRequestLock = () => {
-      const state = useAppStore.getState();
-      if (
-        state.inRoom && !state.players.some(p => p.userId === state.user?.id && p.life !== 'alive') &&
-        !state.paused &&
-        !state.inventoryOpen &&
-        state.activeModal === 'none' &&
-        !state.chatOpen
-      ) {
-        managerRef.current?.requestPointerLock();
-      }
-    };
-    window.addEventListener('drift:request-pointer-lock', handleRequestLock);
-    return () => {
-      window.removeEventListener('drift:request-pointer-lock', handleRequestLock);
-    };
-  }, []);
+  // The selected inventory item drives the local avatar hand, not the camera.
+  useEffect(() => useAppStore.subscribe((state, previous) => {
+    const selected = state.inventory[state.selectedHotbar];
+    const prior = previous.inventory[previous.selectedHotbar];
+    if (selected?.itemId === prior?.itemId && selected?.compassTarget === prior?.compassTarget) return;
+    const removed = state.selectedHotbar === previous.selectedHotbar && Boolean(prior) && !selected;
+    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, selected?.compassTarget, removed);
+  }), []);
 
   // 20Hz 上报本地玩家位姿到服务端
   useEffect(() => {
@@ -437,16 +366,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   }, [settings.graphics.showFps]);
 
   function handleCanvasClick(): void {
-    const state = useAppStore.getState();
-    if (
-      state.inRoom &&
-      !state.paused &&
-      !state.inventoryOpen &&
-      state.activeModal === 'none' &&
-      !state.chatOpen
-    ) {
-      managerRef.current?.requestPointerLock();
-    }
+    if (managerRef.current) requestGameplayPointerLock(managerRef.current);
   }
 
   return (
@@ -455,7 +375,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
         ref={containerRef}
         className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${debugActive ? 'is-debug-camera' : ''}`}
         onClick={handleCanvasClick}
-        tabIndex={debugActive ? -1 : undefined}
+        tabIndex={-1}
       />
       <div className="viewport-vignette" aria-hidden="true" />
       {settings.graphics.showFps && <div className="fps-badge">{fps} FPS</div>}

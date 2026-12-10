@@ -154,7 +154,27 @@ export function getAimedRaftBuildTarget(
   const relZ = player.z - Math.cos(player.yaw) * flat - raft.origin.z;
   const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
   const size = getConstructGridSize(raft);
-  const gx = Math.floor((relX * c - relZ * s) / size + .5);
-  const gz = Math.floor((relX * s + relZ * c) / size + .5);
-  return Number.isFinite(gx) && Number.isFinite(gz) ? { kind, gx, gz, rotation } : null;
+  const localX = (relX * c - relZ * s) / size;
+  const localZ = (relX * s + relZ * c) / size;
+  const gx = Math.floor(localX + .5), gz = Math.floor(localZ + .5);
+  if (!Number.isFinite(gx) || !Number.isFinite(gz)) return null;
+  const exact = { kind, gx, gz, rotation };
+  if (kind !== 'deck' && kind !== 'deck_standard') return exact;
+  if (getRaftBuildPlan(raft, exact, player, RAFT_HAMMER_ITEM)) return exact;
+
+  // Aim can overlap a neighboring empty grid cell even when the center ray hits the deck.
+  // Measure the distance to the cell edge, not the center, and keep the normal build rules.
+  let best = exact, bestGap = .46;
+  for (let x = gx - 1; x <= gx + 1; x++) {
+    for (let z = gz - 1; z <= gz + 1; z++) {
+      const gap = Math.hypot(Math.max(0, Math.abs(x-localX)-.5),
+        Math.max(0, Math.abs(z-localZ)-.5));
+      if (gap >= bestGap || (x === gx && z === gz)) continue;
+      const candidate = { kind, gx: x, gz: z, rotation };
+      if (!getRaftBuildPlan(raft, candidate, player, RAFT_HAMMER_ITEM)) continue;
+      best = candidate;
+      bestGap = gap;
+    }
+  }
+  return best;
 }

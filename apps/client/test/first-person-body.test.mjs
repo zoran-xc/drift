@@ -32,7 +32,14 @@ test('the local body uses player DNA and locomotion without head geometry or cam
     assert.ok(local.geometry.getAttribute('position').count < full.geometry.getAttribute('position').count);
     local.geometry.computeBoundingBox();
     full.geometry.computeBoundingBox();
-    assert.ok(local.geometry.boundingBox.max.y <= BASE_POSE_Y + 0.446 + 1e-6, local.name);
+    const geometry = local.geometry;
+    const xyz = geometry.getAttribute('position');
+    const skinIndex = geometry.getAttribute('skinIndex');
+    const torsoVertices = Array.from({ length: xyz.count }, (_, i) => i)
+      .filter(i => skinIndex.getX(i) === 1 && skinIndex.getY(i) === 0);
+    assert.ok(torsoVertices.length > 0);
+    assert.ok(Math.max(...torsoVertices.map(i => xyz.getY(i))) <= BASE_POSE_Y + 0.446 + 1e-6, local.name);
+    assert.ok(geometry.groups.some(group => group.materialIndex === 4), 'arms use the regular avatar arm geometry');
     assert.ok(full.geometry.boundingBox.max.y > BASE_POSE_Y + 0.7, full.name);
     assert.deepEqual(full.material[0].clippingPlanes, null);
   }
@@ -60,7 +67,9 @@ test('the local body uses player DNA and locomotion without head geometry or cam
       const socket = eye();
       assert.ok(Math.hypot(camera.position.x - socket.x, camera.position.z - socket.z) < 1e-7, posture);
     }
-    assert.equal(body.group.visible, posture !== 'swim');
+    assert.equal(body.group.visible, true);
+    assert.equal(local.material[0].visible, posture !== 'swim');
+    assert.equal(local.material[4].visible, true);
     if (posture === 'crouch') assert.ok(Math.abs(camera.position.y - feet.y - 1.15) < .01);
     if (posture === 'crouch-low') assert.ok(Math.abs(camera.position.y - feet.y - .81) < .01);
     if (posture === 'swim') {

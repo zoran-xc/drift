@@ -41,6 +41,9 @@ export interface RoomPlayerItem {
 }
 
 export interface LocalPlayerTelemetry {
+  yaw?: number;
+  pitch?: number;
+  eyeHeight?: number;
   posture: PlayerPosture;
   onRaft: boolean;
   underwater: boolean;

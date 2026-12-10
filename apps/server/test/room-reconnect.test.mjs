@@ -85,7 +85,7 @@ test('same-room host/guest recovery requires the same account, preserves state, 
   host.send(ClientMessage.SELECT_HOTBAR, { slot: 3 });
   host.send(ClientMessage.BUILD_RAFT_PART, { kind:'upgrade',gx:0,gz:0,rotation:0 });
   await waitFor(() => sharedRaft?.blocks['0,0,0'].pontoons === 3 &&
-    savedRaft?.blocks['0,0,0'].pontoons === 3 && bag?.[1] === null, 'pontoon state did not reach guest and host snapshot');
+    savedRaft?.blocks['0,0,0'].pontoons === 3 && bag?.[1]?.count === 4, 'pontoon state did not reach guest and host snapshot');
   const beforeDip = await waitFor(() => surfaceMotion, 'raft motion did not reach the guest');
   host.send(ClientMessage.PLAYER_MOVE, { x:.5,y:.32,z:.5,yaw:0,pitch:0,posture:'jump',moving:false,sprinting:false,seq:1 });
   await waitFor(() => dip, 'jump reaction did not reach guest');
