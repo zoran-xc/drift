@@ -59,6 +59,7 @@ import type { OceanDemoDrop } from './ocean-demo-drops.js';
 import { RenderedWaterSampler } from './rendered-water-sampler.js';
 import { UnderwaterPass } from './underwater-pass.js';
 import { WeatherEffects } from './weather-effects.js';
+import { StormLightning } from './storm-lightning.js';
 import { createFftWater } from './spectral-water/index.js';
 
 export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestMode };
@@ -129,6 +130,7 @@ export class DriftSceneManager {
   private readonly oceanRenderer: OceanRenderer;
   private readonly contactEffects: OceanContactEffects;
   private readonly weatherEffects = new WeatherEffects();
+  private readonly stormLightning = new StormLightning();
   private readonly skipInRefraction: readonly THREE.Object3D[];
   private underwater = false;
   private underwaterPass: UnderwaterPass | null = null;
@@ -299,9 +301,10 @@ export class DriftSceneManager {
     this.raftRenderer = new RaftRenderer();
     this.scene.add(this.raftRenderer.group);
     this.contactEffects = new OceanContactEffects(this.quality);
-    this.scene.add(this.contactEffects.group, this.weatherEffects.rain, this.weatherEffects.impacts.mesh);
+    this.scene.add(this.contactEffects.group, this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.stormLightning.group);
     this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry,
-      this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.raftRenderer.buildPreviewOverlay, this.pickupOutline.mesh];
+      this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.stormLightning.group,
+      this.raftRenderer.buildPreviewOverlay, this.pickupOutline.mesh];
     this.weatherEffects.addCloudShadowsTo(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
     this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
@@ -648,6 +651,7 @@ export class DriftSceneManager {
   public applyUserSettings(settings: UserSettings): void {
     this.applyGraphics(settings.graphics);
     this.controller.applySettings(settings);
+    this.stormLightning.setAudio(settings.audio);
   }
 
   public setInputEnabled(enabled: boolean): void {
@@ -835,6 +839,7 @@ export class DriftSceneManager {
         const waterVisible = this.oceanRenderer.mesh.visible || this.oceanExperiment?.mesh?.visible === true;
         this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater,
           this.sampleDebrisWater, waterVisible);
+        this.stormLightning.update(visualDt, sky.sky.storm, sky.precipitation, this.camera, waterVisible && !this.underwater);
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
           this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
@@ -1250,6 +1255,7 @@ export class DriftSceneManager {
     this.skyDome.dispose();
     this.contactEffects.dispose();
     this.weatherEffects.dispose();
+    this.stormLightning.dispose();
     this.raftRenderer.dispose();
     this.pickupOutline.dispose();
     this.flotsamAmbience.dispose();
