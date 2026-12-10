@@ -1,3 +1,5 @@
+import { CONVECTIVE_GLSL } from './convective-volume.js';
+
 /**
  * One bounded convective volume, with filtered footprints for distant clouds
  * and the stratiform layers. Marine altitude is measured in relative units.
@@ -15,21 +17,6 @@ export const CLOUD_GLSL = /* glsl */ `
     vec2 dy = dFdy(projected);
     float texels = float(textureSize(uCloudNoise, 0).x);
     return clamp(log2(max(1., max(length(dx), length(dy)) * texels)), 0., 3.);
-  }
-
-  float cloudMass(vec3 field, float h, float threshold, float tower) {
-    if (h <= 0. || h >= 1.) return 0.;
-    // Low flat condensation level, then increasingly broken lobes at the crown.
-    float base = smoothstep(0., .13, h);
-    float crown = smoothstep(.25, 1., h);
-    float edge = field.r + (field.g - .50) * .33 - crown * mix(.19, .11, tower) - threshold;
-    float erosion = (field.b - .54) * mix(.47,.39,tower);
-    return base * smoothstep(-.012, .105, edge + erosion);
-  }
-
-  float cloudVolumeMass(vec3 p, float h, float threshold, float tower) {
-    if (h <= 0. || h >= 1.) return 0.;
-    return cloudMass(textureLod(uCloudNoise, p, 0.).rgb, h, threshold, tower);
   }
 
   // Thin edges stay wispy; condensed cloud rapidly gains optical depth
@@ -93,93 +80,7 @@ export const CLOUD_GLSL = /* glsl */ `
     return vec4(cloudLighting(palette, light, .37), alpha);
   }
 
-  vec4 convectiveImpostor(vec2 enter, vec2 delta, float lod, float threshold,
-                          float tower, float opacity, CloudPalette palette) {
-    // The same footprint and extinction as the nearby volume, filtered when distant.
-    vec3 field = textureLod(uCloudNoise, vec3(enter + delta * .31, .25), lod).rgb;
-    float density = cloudMass(field, .32, threshold - .027, tower);
-    float light = .67 - .28 * density + .27 * (field.b - .50);
-    return vec4(cloudLighting(palette, light, .42),
-      1. - exp(-cloudExtinction(density) * mix(4.8, 6.2, tower) * opacity * sqrt(uCloudAltitudes.y)));
-  }
-
-  vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette) {
-    float y = dir.y;
-    float reach = 1. / (y + .085);
-    float tower = max(smoothstep(.23, .87, uStorm) * (1. - uCloudStructure.x), uCloudStructure.y);
-    // Start at the same base; storm growth extends upward instead of scaling the whole slab.
-    vec2 enter = projection + uCloudDrift.xy;
-    vec2 delta = projection * mix(.57, 1.88, tower) * uCloudAltitudes.y / uCloudAltitudes.x;
-    float opacity = smoothstep(.04,.28,uCloudCover) * smoothstep(.105,.28,y);
-    float threshold = mix(.623, .49, smoothstep(.26,.92,uCloudCover));
-    float nearWeight = smoothstep(.13, .35, y);
-    float farMip = max(mip, mix(1.65, 0., nearWeight));
-    #if DRIFT_CLOUD_QUALITY == 0
-      return convectiveImpostor(enter, delta, farMip, threshold, tower, opacity, palette);
-    #else
-      vec4 farCloud = vec4(0.);
-      if (nearWeight < .999) {
-        farCloud = convectiveImpostor(enter, delta, farMip, threshold, tower, opacity, palette);
-        if (nearWeight < .001) return farCloud;
-      }
-      #if DRIFT_CLOUD_QUALITY == 1
-        const int STEPS = 5;
-      #else
-        const int STEPS = 10;
-      #endif
-      float probeWeight = smoothstep(.40, .81, nearWeight);
-      float depth = mix(.205, .44, tower) * uCloudAltitudes.y;
-      float rise = .11 + .24 * max(key.y,0.);
-      vec3 lightOffset = vec3(key.xz * .115, rise * depth);
-      #if DRIFT_CLOUD_QUALITY == 1
-        float direct = 1.;
-        if (probeWeight > .001) {
-          // Stable point within the cloud base profile. Latching to the first
-          // nonzero march step makes neighboring pixels jump between probes.
-          const float LIGHT_H = .40;
-          vec3 probe = vec3(enter + delta * LIGHT_H, .16 + LIGHT_H * depth) + lightOffset;
-          float blocker = cloudVolumeMass(probe, LIGHT_H + rise, threshold, tower);
-          direct = mix(1., exp(-1.76 * blocker), probeWeight);
-        }
-      #endif
-      vec3 accum = vec3(0.);
-      float transmission = 1.;
-      float stepCount = floor(mix(2., float(STEPS), smoothstep(.16,.85,nearWeight)) + .5);
-      float stepOpacity = min(2.1, .87 + reach * .21) * mix(6.6, 8.2, tower) * opacity * sqrt(uCloudAltitudes.y) / stepCount;
-      float jitter = (volumeField(vec3(dir.xz * 1.3 + .19, .87)).g - .5) * .60;
-      for (int i = 0; i < STEPS; ++i) {
-        if (float(i) >= stepCount) break;
-        float h = (float(i) + .5 + jitter) / stepCount;
-        vec3 samplePos = vec3(enter + delta * h, .16 + h * depth);
-        float density = cloudVolumeMass(samplePos, h, threshold, tower);
-        if (density < .002) continue;
-        // Beer attenuation through the sunward sample dims interiors, while
-        // a thin directly lit crest still receives most of the key light.
-        float light = .93 - .40 * density;
-        // Resolve small billows in the lit face only where a volume sample
-        // contributes. The horizon footprints never pay for these details.
-        if (probeWeight > .08) {
-          float billow = textureLod(uCloudNoise, samplePos * 2.41 + vec3(.19,.63,.31), .25).b;
-          light *= mix(1., mix(.77, 1.19, smoothstep(.27,.73,billow)), probeWeight);
-        }
-        #if DRIFT_CLOUD_QUALITY == 1
-          light *= direct;
-        #else
-          if (probeWeight > .001) {
-            float blocker = cloudVolumeMass(samplePos + lightOffset, h + rise, threshold, tower);
-            light *= mix(1., exp(-1.76 * blocker), probeWeight);
-          }
-        #endif
-        float absorbed = 1. - exp(-cloudExtinction(density) * stepOpacity);
-        accum += transmission * absorbed * cloudLighting(palette, light, h);
-        transmission *= 1. - absorbed;
-        if (transmission < .025) break;
-      }
-      float alpha = mix(farCloud.a, 1. - transmission, nearWeight);
-      vec3 light = mix(farCloud.rgb * farCloud.a, accum, nearWeight);
-      return vec4(light / max(alpha, .0001), alpha);
-    #endif
-  }
+  ${CONVECTIVE_GLSL}
 
   vec4 middleClouds(vec3 dir, float mip) {
     vec2 p = dir.xz * (.68 * uCloudAltitudes.z / (dir.y + .10));
