@@ -14,7 +14,7 @@ const GROUND_ACCELERATION = 13;
 const GROUND_BRAKING = 17;
 const AIR_STEERING = 3.5;
 const SWIM_ACCELERATION = 4.8;
-const SWIM_ASCENT_SPEED = GAME_CONFIG.SWIM_SPEED * 0.94;
+const SWIM_ASCENT_SPEED = 4.4;
 const SWIM_KICK_VELOCITY = 2.25;
 const SWIM_KICK_COOLDOWN_S = 0.32;
 const CLIMB_REACH = 0.65;
@@ -44,12 +44,15 @@ export interface PlayerPhysicsState {
 export interface PlayerMoveInput {
   forward: number;
   strafe: number;
+  lookPitch?: number;
   jumpHeld: boolean;
   crouchActive: boolean;
   sprintRequested: boolean;
 }
 
-function updateSwimVertical(state: PlayerPhysicsState, input: PlayerMoveInput, dt: number): void {
+function updateSwimVertical(
+  state: PlayerPhysicsState, input: PlayerMoveInput, dt: number, aimedVelocityY: number | undefined,
+): void {
   const gap = PLAYER_SWIM_SURFACE_Y - state.y;
   const ascend = input.jumpHeld && !input.crouchActive;
   const dive = input.crouchActive;
@@ -61,7 +64,8 @@ function updateSwimVertical(state: PlayerPhysicsState, input: PlayerMoveInput, d
     state.swimKickCooldownS = SWIM_KICK_COOLDOWN_S;
   }
   state.swimSpaceHeld = input.jumpHeld;
-  if (dive || Math.abs(gap) > 0.30) state.surfaceTreading = false;
+  const aimingDown = !ascend && (aimedVelocityY ?? 0) < -0.02;
+  if (dive || aimingDown || Math.abs(gap) > 0.30) state.surfaceTreading = false;
   else if (Math.abs(gap) < 0.13 && state.vy >= (ascend ? -0.6 : -0.12)) state.surfaceTreading = true;
 
   const immersion = Math.max(0, Math.min(1, (GAME_CONFIG.SEA_LEVEL - state.y) / GAME_CONFIG.PLAYER_HEIGHT));
@@ -70,14 +74,16 @@ function updateSwimVertical(state: PlayerPhysicsState, input: PlayerMoveInput, d
   const buoyancyForce = WORLD_GRAVITY_MPS2 * (buoyancy - wetness)
     - GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * (1 - wetness);
   const treading = ascend || state.surfaceTreading;
-  const active = treading || dive;
-  const linearDrag = (active ? 9 : 5) * wetness;
-  const activeSpeed = GAME_CONFIG.SWIM_SPEED * 0.95;
-  const opposingDrag = linearDrag + wetness * 2.2 * Math.max(0, Math.abs(state.vy) - activeSpeed);
-  // Upward stroke slows as the collar approaches the waterline; no bounce or air state.
-  const target = dive ? -activeSpeed : ascend
+  const active = treading || dive || aimedVelocityY !== undefined;
+  const linearDrag = (treading || dive ? 9 : aimedVelocityY !== undefined ? SWIM_ACCELERATION : 5) * wetness;
+  const diveSpeed = GAME_CONFIG.SWIM_SPEED * 0.95;
+  // Approach the waterline without overshoot; movement aimed down can leave the tread zone.
+  const target = dive ? -diveSpeed : ascend
     ? Math.max(-0.85, Math.min(SWIM_ASCENT_SPEED, gap * 4.8))
-    : Math.max(-0.85, Math.min(activeSpeed, gap * 2));
+    : state.surfaceTreading ? Math.max(-0.85, Math.min(diveSpeed, gap * 2))
+      : Math.min(aimedVelocityY ?? 0, Math.max(0, gap * 4.8));
+  const speedLimit = Math.max(diveSpeed, Math.abs(target));
+  const opposingDrag = linearDrag + wetness * 2.2 * Math.max(0, Math.abs(state.vy) - speedLimit);
   // Stroke effort tracks the requested speed, compensating weight as the body becomes immersed.
   const thrust = active ? linearDrag * target - buoyancyForce * wetness : 0;
   const acceleration = buoyancyForce + thrust;
@@ -125,14 +131,19 @@ export function stepPlayerPhysics(
       : grounded && sprinting ? GAME_CONFIG.SPRINT_SPEED : GAME_CONFIG.WALK_SPEED;
   const forward = input.forward / Math.max(1, inputLength);
   const strafe = input.strafe / Math.max(1, inputLength);
+  // The vertical keys override pitch, but let W/A/S/D continue to steer horizontally.
+  const aim = state.swimming && !input.jumpHeld && !input.crouchActive && hasInput;
+  const pitch = aim && input.lookPitch !== undefined && Number.isFinite(input.lookPitch) ? input.lookPitch : 0;
+  const horizontalForward = forward * Math.cos(pitch);
+  const aimedVelocityY = aim ? Math.sin(pitch) * forward * speed : undefined;
   const sin = Math.sin(state.yaw);
   const cos = Math.cos(state.yaw);
   const rate = state.swimming ? SWIM_ACCELERATION
     : grounded ? (hasInput ? GROUND_ACCELERATION : GROUND_BRAKING)
       : hasInput ? AIR_STEERING : 0;
   const steer = 1 - Math.exp(-rate * dt);
-  state.vx += ((-sin * forward + cos * strafe) * speed - state.vx) * steer;
-  state.vz += ((-cos * forward - sin * strafe) * speed - state.vz) * steer;
+  state.vx += ((-sin * horizontalForward + cos * strafe) * speed - state.vx) * steer;
+  state.vz += ((-cos * horizontalForward - sin * strafe) * speed - state.vz) * steer;
 
   if (!input.jumpHeld) state.climbNeedsRelease = false;
   if (state.swimming) {
@@ -150,7 +161,7 @@ export function stepPlayerPhysics(
       state.vx = dx / directionLen * push;
       state.vz = dz / directionLen * push;
     } else {
-      updateSwimVertical(state, input, dt);
+      updateSwimVertical(state, input, dt, aimedVelocityY);
     }
   } else if (grounded && input.jumpHeld && !state.climbNeedsRelease) {
     state.vy = GAME_CONFIG.JUMP_VELOCITY;
@@ -161,7 +172,7 @@ export function stepPlayerPhysics(
   let targetY = state.y + state.vy * dt;
   if (state.swimming) {
     // A high injected velocity may reach this minimum wet volume, but can never launch from it.
-    const controlledAscent = (input.jumpHeld && !input.crouchActive) || state.surfaceTreading;
+    const controlledAscent = (input.jumpHeld && !input.crouchActive) || (aimedVelocityY ?? 0) > 0 || state.surfaceTreading;
     const swimCeiling = Math.max(state.y, controlledAscent ? PLAYER_SWIM_SURFACE_Y : MIN_SWIM_IMMERSION_Y);
     const boundedY = Math.max(WATER_MIN_Y, Math.min(targetY, swimCeiling));
     if (boundedY !== targetY) state.vy = 0;
@@ -194,7 +205,7 @@ export function stepPlayerPhysics(
     state.swimKickCooldownS = 0;
   }
 
-  state.moving = Math.hypot(state.vx, state.vz) > 0.08;
+  state.moving = Math.hypot(state.vx, state.vz) > 0.08 || (aim && Math.abs(state.vy) > 0.08);
   state.sprinting = sprinting && state.moving;
   state.posture = state.swimming ? 'swim' : !state.onRaft ? 'jump' : input.crouchActive ? 'crouch' : 'stand';
 }

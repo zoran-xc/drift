@@ -227,6 +227,7 @@ export class FirstPersonController {
       if (this.heldCodes.has(kb.moveLeft)) this.moveInput.strafe -= 1;
       this.moveInput.jumpHeld = this.heldCodes.has(kb.jumpSwimUp);
     }
+    this.moveInput.lookPitch = this.pitch;
     this.moveInput.crouchActive = this.inputEnabled && this.isCrouchActive();
     this.moveInput.sprintRequested = this.inputEnabled && this.isSprintActive();
 

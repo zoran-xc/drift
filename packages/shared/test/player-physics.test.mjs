@@ -71,7 +71,7 @@ test('held Space coasts to the surface without overshoot, release treads, Ctrl i
     assert.ok(state.y <= PLAYER_SWIM_SURFACE_Y + 1e-7);
     fastest = Math.max(fastest, state.vy);
   }
-  assert.ok(fastest > 2.5 && fastest < 3.5);
+  assert.ok(fastest > 4.3 && fastest < 4.45);
   assert.ok(Math.abs(state.y - PLAYER_SWIM_SURFACE_Y) < 0.001 && Math.abs(state.vy) < 0.001);
   assert.equal(state.surfaceTreading, true);
 

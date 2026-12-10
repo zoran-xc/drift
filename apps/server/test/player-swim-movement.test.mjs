@@ -34,3 +34,27 @@ test('server validator accepts client swim, climb, and landing poses sampled at 
   assert.equal(client.y, RAFT_DECK_TOP_Y);
   assert.equal(server.y, RAFT_DECK_TOP_Y);
 });
+
+test('server preserves pitched swim and faster Space ascent sampled at room cadence', () => {
+  const client = {
+    x: 8, y: -12, z: 8, yaw: 0, vx: 0, vy: 0, vz: 0,
+    swimming: true, onRaft: false, leapingOutOfWater: false, posture: 'swim',
+    moving: false, sprinting: false,
+  };
+  const server = Object.assign(new PlayerRoomState(), { x: client.x, y: client.y, z: client.z, posture: 'swim' });
+  const pitch = -0.9;
+  for (let frame = 1; frame <= 120; frame++) {
+    const jumpHeld = frame > 60;
+    const move = { forward: 1, strafe: 0, lookPitch: pitch, jumpHeld, crouchActive: false, sprintRequested: true };
+    stepPlayerPhysics(client, move, 1 / 60, null);
+    if (frame === 60) assert.ok(client.y < -14 && client.z < 6);
+    if (frame % 3 !== 0) continue;
+    assert.ok(applyValidatedMovement(server, {
+      x: client.x, y: client.y, z: client.z, yaw: client.yaw, pitch,
+      posture: client.posture, moving: client.moving, sprinting: client.sprinting, seq: frame,
+    }, 0.05, undefined));
+    assert.ok(Math.hypot(server.x - client.x, server.y - client.y, server.z - client.z) < 1e-8);
+  }
+  assert.ok(client.vy > 4.3 && server.y > -12.5);
+  assert.equal(server.pitch, pitch);
+});
