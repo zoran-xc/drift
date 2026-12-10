@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
-  getWorldDropBody, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
+  getWorldDropBody, isParcelResource, isResourceParcel, RAFT_LANTERN_ITEM, RESOURCE_PARCEL_MIN,
   type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { createResourceDropModel } from './resource-drop-model.js';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
+import { createLanternVisual } from './lantern-model.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
@@ -145,7 +146,7 @@ export class DropsRenderer {
       const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return isSalvageItem(drop.itemId) ? drop.itemId : null;
+    return drop.itemId === RAFT_LANTERN_ITEM || isSalvageItem(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {
@@ -472,7 +473,17 @@ export class DropsRenderer {
       let model = this.solidModels.get(modelKey);
       if (!model) {
         const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8);
-        model = resource ?? (isSalvageItem(drop.itemId)
+        if (drop.itemId === RAFT_LANTERN_ITEM) {
+          const lantern = createLanternVisual();
+          const halfHeight = new THREE.Box3().setFromObject(lantern.group).max.y * .62 / 2;
+          for (const piece of lantern.group.children) {
+            piece.scale.multiplyScalar(.62);
+            piece.position.multiplyScalar(.62);
+            piece.position.y -= halfHeight;
+          }
+          model = { ...lantern, halfHeight };
+        }
+        model ??= resource ?? (isSalvageItem(drop.itemId)
           ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
         if (model) this.solidModels.set(modelKey, model);
       }

@@ -378,6 +378,8 @@ export const english: Readonly<Record<string, string>> = {
   "植物纤维（地基占位资源）": "Plant fiber (prototype foundation material)",
   "浮木甲板": "Raft deck",
   "用于在核心建造范围内扩展甲板": "Expands the deck within the core's build range",
+  "甲板灯": "Deck Lantern",
+  "放在空甲板上，照亮周围。只有安装后才会发光。": "Place it on an empty deck tile to illuminate the area. It only emits light once installed.",
   "木箱": "Wooden crate",
   "基础方块容器占位": "Basic container (prototype)",
   "木柱": "Wooden pillar",

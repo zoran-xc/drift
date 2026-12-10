@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RAFT_LANTERN_ITEM } from '@drift/shared';
+import { createLanternVisual } from './lantern-model.js';
 import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -166,6 +168,12 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
+  if (itemId === RAFT_LANTERN_ITEM) {
+    const model = createLanternVisual(false, castShadow);
+    model.group.position.set(.01, -.085, -.12);
+    model.group.scale.setScalar(.55);
+    return model;
+  }
   if (isSalvageItem(itemId)) {
     const model = createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
       itemId === 'tool_hammer' ? 'held' : 'drop', castShadow);

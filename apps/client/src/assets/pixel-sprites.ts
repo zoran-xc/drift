@@ -384,6 +384,17 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawDenseItemCanvas(true);
     case 'stone':
       return drawDenseItemCanvas(false);
+    case 'deck_lantern_item': {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      const ctx = canvas.getContext('2d')!;
+      px(ctx, 6, 2, '#77543a', 4, 3);
+      px(ctx, 4, 5, '#45372d', 8, 2);
+      px(ctx, 5, 7, '#9c7346', 6, 5);
+      px(ctx, 6, 7, '#d8a25b', 4, 4);
+      px(ctx, 4, 12, '#774f32', 8, 2);
+      return canvas;
+    }
     case 'debug_wand':
     default:
       return drawWandItemCanvas();

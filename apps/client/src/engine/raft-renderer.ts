@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
+  RAFT_LANTERN_BLOCK,
+  type GraphicsQuality,
   getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
   getConstructBuoyancy,
   getRaftWaveTransform,
@@ -13,6 +15,7 @@ import {
   type RaftMotion,
   type SeaState,
 } from '@drift/shared';
+import { RaftLanterns } from './raft-lanterns.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { RaftBuildPreview, type RaftBuildPreviewModel } from './raft-build-preview.js';
 import { RaftFlag } from './raft-flag.js';
@@ -91,6 +94,7 @@ export class RaftRenderer {
   private gridSize: number = MODEL_TILE;
   private riderCount = 0;
   private waterline: WaterlineProbe[] = [];
+  private readonly lanterns = new RaftLanterns();
   private readonly extrasGroup = new THREE.Group();
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
   private readonly extraMaterials: THREE.Material[] = [];
@@ -163,6 +167,7 @@ export class RaftRenderer {
       this.ropeMesh,
       this.flag.group,
       this.extrasGroup,
+      this.lanterns.group,
       this.playerMountGroup,
     );
   }
@@ -320,6 +325,10 @@ export class RaftRenderer {
   }
 
   private appendExtraBlock(localX: number, localY: number, localZ: number, block: BlockData): void {
+    if (block.typeId === RAFT_LANTERN_BLOCK) {
+      this.lanterns.add(localX, localY + RAFT_DECK_TOP_Y, localZ, this.gridSize, block.rotation);
+      return;
+    }
     const def = BLOCK_REGISTRY[block.typeId];
     const pack = getPixelTexturePack();
     const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
@@ -347,6 +356,7 @@ export class RaftRenderer {
 
   private clearExtras(): void {
     this.extrasGroup.clear();
+    this.lanterns.clear();
     for (let i = 0; i < this.extraGeometries.length; i += 1) this.extraGeometries[i]?.dispose();
     for (let i = 0; i < this.extraMaterials.length; i += 1) this.extraMaterials[i]?.dispose();
     this.extraGeometries.length = 0;
@@ -437,7 +447,12 @@ export class RaftRenderer {
     if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2);
   }
 
+  public updateLocalLights(eye: THREE.Vector3, quality: GraphicsQuality, enabled = true): void {
+    this.lanterns.update(eye, quality, enabled);
+  }
+
   public dispose(): void {
+    this.lanterns.dispose();
     this.buildPreview.dispose();
     this.flag.dispose();
     this.pontoons.dispose();
