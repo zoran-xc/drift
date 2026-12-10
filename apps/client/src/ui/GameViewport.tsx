@@ -118,6 +118,8 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
           wasLocked &&
           !locked &&
           current.inRoom &&
+          current.isHost &&
+          current.players.length === 1 &&
           !current.chatOpen &&
           !current.inventoryOpen &&
           current.activeModal === 'none'
@@ -177,6 +179,25 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   useEffect(() => {
     if (inRoom && isHost && roomMeta) sendWorldPaused(paused && players.length === 1);
   }, [inRoom, isHost, roomMeta, paused, players.length]);
+
+  useEffect(() => {
+    if (!inRoom) return;
+    const pauseSinglePlayer = () => {
+      const state = useAppStore.getState();
+      if (state.inRoom && state.isHost && state.players.length === 1 && !state.paused) {
+        state.setPaused(true);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) pauseSinglePlayer();
+    };
+    window.addEventListener('blur', pauseSinglePlayer);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', pauseSinglePlayer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [inRoom]);
 
   // 同步当前登录用户 ID
   useEffect(() => {
@@ -286,10 +307,9 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   useEffect(() => {
     const mgr = managerRef.current;
     if (!mgr) return;
-    const canControl =
-      inRoom && !paused && roomClock?.pausedAtMs == null && !inventoryOpen && activeModal === 'none' && !chatOpen;
-    mgr.setInputEnabled(canControl);
-    if (!canControl) {
+    const lockAllowed = inRoom && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
+    mgr.setInputEnabled(lockAllowed && roomClock?.pausedAtMs == null);
+    if (!lockAllowed) {
       mgr.exitPointerLock();
     }
   }, [activeModal, chatOpen, inRoom, inventoryOpen, paused, roomClock]);
@@ -300,7 +320,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
       const state = useAppStore.getState();
       if (
         state.inRoom &&
-        !state.paused && state.roomClock?.pausedAtMs == null &&
+        !state.paused &&
         !state.inventoryOpen &&
         state.activeModal === 'none' &&
         !state.chatOpen

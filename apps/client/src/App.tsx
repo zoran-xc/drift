@@ -13,6 +13,7 @@ import { AuthModal, JoinRoomModal, WorldsModal } from './ui/GameModals.js';
 import { GameViewport } from './ui/GameViewport.js';
 import { SettingsModal } from './ui/SettingsModal.js';
 import { TitleMenu } from './ui/TitleMenu.js';
+import { resumeGameplay } from './ui/resume-gameplay.js';
 import { CloseIcon } from './ui/icons.js';
 
 export function App() {
@@ -36,7 +37,6 @@ export function App() {
   const setVersionReport = useAppStore((s) => s.setVersionReport);
   const setWorlds = useAppStore((s) => s.setWorlds);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
-  const setPaused = useAppStore((s) => s.setPaused);
   const setError = useAppStore((s) => s.setError);
   const setNotice = useAppStore((s) => s.setNotice);
 
@@ -91,11 +91,16 @@ export function App() {
   // 全局 ESC 控制：优先关闭弹窗，其次在游戏内切换暂停菜单
   useEffect(() => {
     const handleEsc = (event: KeyboardEvent) => {
-      if (event.code !== 'Escape') return;
+      if (event.code !== 'Escape' || event.repeat || event.defaultPrevented) return;
       const state = useAppStore.getState();
       if (state.activeModal !== 'none') {
         event.preventDefault();
         state.setActiveModal(state.activeModal === 'studio' ? 'settings' : 'none');
+        return;
+      }
+      if (state.inRoom && state.paused) {
+        event.preventDefault();
+        resumeGameplay();
         return;
       }
       if (state.inventoryOpen) {
@@ -105,7 +110,7 @@ export function App() {
       }
       if (state.inRoom) {
         event.preventDefault();
-        state.setPaused(!state.paused);
+        state.setPaused(true);
       }
     };
 

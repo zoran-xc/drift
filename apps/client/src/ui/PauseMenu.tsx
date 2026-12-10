@@ -1,6 +1,7 @@
 import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import { getLastRoomCheckpoint, leaveCurrentRoom, requestManualSave } from '../net/room-client.js';
+import { resumeGameplay } from './resume-gameplay.js';
 import { useAppStore } from '../stores/app-store.js';
 import { formatTimestamp } from './format.js';
 import { CopyIcon, LogOutIcon, PlayIcon, SaveIcon, SettingsIcon, UsersIcon } from './icons.js';
@@ -14,7 +15,6 @@ export function PauseMenu() {
   const lastSavedAt = useAppStore((s) => s.lastSavedAt);
   const isHost = useAppStore((s) => s.isHost);
   const user = useAppStore((s) => s.user);
-  const setPaused = useAppStore((s) => s.setPaused);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
   const setNotice = useAppStore((s) => s.setNotice);
   const [leaving, setLeaving] = useState(false);
@@ -53,11 +53,6 @@ export function PauseMenu() {
     }
   }
 
-  function handleResume(): void {
-    setPaused(false);
-    window.dispatchEvent(new CustomEvent('drift:request-pointer-lock'));
-  }
-
   return (
     <div
       className="dx-stage dx-stage--pause"
@@ -81,7 +76,7 @@ export function PauseMenu() {
             <button
               type="button"
               className="dx-nav-item dx-nav-item--primary"
-              onClick={handleResume}
+              onClick={resumeGameplay}
             >
               <span className="dx-nav-icon"><PlayIcon size={17} /></span>
               <span className="dx-nav-text">
