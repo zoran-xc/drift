@@ -740,7 +740,21 @@ export class DriftSceneManager {
     const roomView = this.mode === 'room' && !(sky.preview && this.splashCloseup);
     const eye = this.camera.position;
     const depth = roomView ? getWaveHeight(eye.x, eye.z, sky.waveTime, sky.sea.waveScale) - eye.y : -.5;
-    const nearWaterline = Math.abs(depth) < NEAR_WATERLINE;
+    // Match the FFT shader's shared-height bias for the broad phase; the actual
+    // lens mask reads the displaced mesh. Offshore that bias goes to zero.
+    let renderDepth = depth;
+    let waveAllowance = 0;
+    if (roomView && this.oceanExperiment?.mesh) {
+      const raft = this.raftRenderer.group.position;
+      const offshore = THREE.MathUtils.smoothstep(Math.hypot(eye.x - raft.x, eye.z - raft.z), 2.5, 16);
+      const seaLevel = GAME_CONFIG.SEA_LEVEL;
+      renderDepth = seaLevel + (depth + eye.y - seaLevel) * .76 * (1 - offshore) - eye.y;
+      waveAllowance = .11 + .22 * sky.sea.waveScale;
+    } else if (roomView) {
+      // The procedural mesh retains the shared waves and adds wind crests.
+      waveAllowance = .05 + .40 * sky.sea.waveScale * sky.sea.chop;
+    }
+    const nearWaterline = roomView && Math.abs(renderDepth) < NEAR_WATERLINE + waveAllowance;
 
     if (depth > .12) {
       this.hasDived = true;
@@ -752,7 +766,7 @@ export class DriftSceneManager {
     this.wetLensRemaining = depth < -.40 ? 0 : Math.max(0, this.wetLensRemaining - dtSec);
     const wetLens = this.wetLensRemaining / WET_LENS_DURATION;
 
-    if (depth >= 0 || nearWaterline || wetLens > 0) {
+    if (renderDepth >= 0 || nearWaterline || wetLens > 0) {
       if (nearWaterline) {
         // Use the same wave as the player's immersion and estimate its local tangent.
         const d = .35;
@@ -761,7 +775,7 @@ export class DriftSceneManager {
           sample(eye.x, eye.z - d) - sample(eye.x, eye.z + d)).normalize();
       }
       this.underwaterPass ??= new UnderwaterPass(this.renderer);
-      this.underwaterPass.render(this.scene, this.camera, depth, sky.daylight, sky.lightDirection,
+      this.underwaterPass.render(this.scene, this.camera, renderDepth, sky.daylight, sky.lightDirection,
         nearWaterline, this.localWaterNormal, wetLens, this.oceanExperiment?.mesh ?? this.oceanRenderer.mesh);
     } else {
       this.renderer.render(this.scene, this.camera);

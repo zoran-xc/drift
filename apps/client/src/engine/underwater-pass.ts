@@ -67,14 +67,16 @@ export class UnderwaterPass {
         void main() {
           vec3 sceneColor = texture2D(uColor, vUv).rgb;
           vec3 direction = uViewToWorld * normalize(vRay);
-          float wetSide = step(0., uDepthBelowSurface);
+          float eyeDepth = uDepthBelowSurface;
+          float wetSide = step(0., eyeDepth);
           float meniscus = 0.;
           if (uWaterline) {
             // The thin texture stores one continuous lens edge per screen column.
             const float band = .024;
             if (uHasMask) {
-              vec2 packedEdge = texture2D(uWaterlineMask, vec2(vUv.x, .5)).rg;
-              float edge = packedEdge.r + packedEdge.g / 255.;
+              vec4 lensSample = texture2D(uWaterlineMask, vec2(vUv.x, .5));
+              float edge = lensSample.r + lensSample.g / 255.;
+              eyeDepth = 24. * (lensSample.b + lensSample.a / 255. - .5);
               if (edge < .001) wetSide = 0.;
               else if (edge > .999) wetSide = 1.;
               else {
@@ -119,10 +121,10 @@ export class UnderwaterPass {
           float sunFacing = max(0., dot(direction, uLightDirection));
           float facingUp = smoothstep(-.38, .83, direction.y);
           float light = (.53 + .40 * facingUp + .21 * pow(sunFacing, 5.))
-            * exp(-.11 * max(0., uDepthBelowSurface));
+            * exp(-.11 * max(0., eyeDepth));
           vec3 scatter = mix(vec3(.002, .015, .028), vec3(.014, .105, .145), uDaylight) * light;
           vec3 color = sceneColor * transmittance + scatter * (1. - transmittance);
-          float maskFade = 1. - smoothstep(.075, .135, abs(uDepthBelowSurface));
+          float maskFade = 1. - smoothstep(.075, .135, abs(eyeDepth));
           vec3 composite = mix(sceneColor, color, wetSide);
           gl_FragColor = vec4(composite * (1. - meniscus * maskFade * .065), 1.);
           #include <tonemapping_fragment>
@@ -146,7 +148,7 @@ export class UnderwaterPass {
     } finally {
       this.renderer.setRenderTarget(previous);
     }
-    this.waterline.warm(this.renderer, water, this.target.width, this.target.height);
+    this.waterline.warm(this.renderer, water, this.target.width);
   }
 
   private resize(): void {
@@ -165,7 +167,7 @@ export class UnderwaterPass {
     let hasMask = false;
     try {
       if (nearWaterline) {
-        hasMask = this.waterline.render(renderer, camera, water, this.target.width, this.target.height, depth, surfaceNormal);
+        hasMask = this.waterline.render(renderer, camera, water, this.target.width, depth);
       }
       renderer.setRenderTarget(this.target);
       renderer.render(scene, camera);
