@@ -12,9 +12,41 @@ function makeCloudTexture(bytes: Uint8Array<ArrayBuffer>, size: number): THREE.D
   return texture;
 }
 
-/** One RG volume with hardware-filtered mips; fine volume rays sample level zero. */
+const CLOUD_NOISE_SIZE = 40;
+let cachedCloudBytes: Uint8Array<ArrayBuffer> | undefined;
+
+function makeBillowField(cells: number, size: number) {
+  const points = new Float32Array(cells ** 3 * 3);
+  let state = 0x137c921d;
+  for (let i = 0; i < points.length; i++) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    points[i] = .12 + .76 * ((state >>> 0) / 0x100000000);
+  }
+  const wrap = (n: number) => (n + cells) % cells;
+  return (x: number, y: number, z: number) => {
+    const px = x * cells / size, py = y * cells / size, pz = z * cells / size;
+    const ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz);
+    let nearest = 3;
+    for (let k = iz - 1; k <= iz + 1; k++)
+      for (let j = iy - 1; j <= iy + 1; j++)
+        for (let i = ix - 1; i <= ix + 1; i++) {
+          const sample = ((wrap(k) * cells + wrap(j)) * cells + wrap(i)) * 3;
+          const dx = i + points[sample]! - px;
+          const dy = j + points[sample + 1]! - py;
+          const dz = k + points[sample + 2]! - pz;
+          nearest = Math.min(nearest, dx * dx + dy * dy + dz * dz);
+        }
+    return Math.max(0, 1 - Math.sqrt(nearest) * .93);
+  };
+}
+
+/** One cached RG volume: low frequencies shape the mass, cellular billows break up the contours. */
 export function createCloudNoise(): THREE.Data3DTexture {
-  const size = 40;
+  const size = CLOUD_NOISE_SIZE;
+  if (cachedCloudBytes) return makeCloudTexture(cachedCloudBytes, size);
+  const billowField = makeBillowField(7, size);
   const octaves = [5, 11, 21].map((cells, index) => {
     let seed = 0x7d19c237 ^ ((index + 1) * 0x1247611);
     const values = new Float32Array(cells ** 3);
@@ -48,12 +80,14 @@ export function createCloudNoise(): THREE.Data3DTexture {
         const coarse = octaves[0]!(x, y, z);
         const mids = octaves[1]!(x, y, z);
         const fine = octaves[2]!(x, y, z);
+        const billow = billowField(x, y, z);
         const i = ((z * size + y) * size + x) * 2;
-        bytes[i] = Math.round(255 * (0.61 * coarse + 0.27 * mids + 0.12 * fine));
-        bytes[i + 1] = Math.round(255 * (0.45 * coarse + 0.55 * fine));
+        bytes[i] = Math.round(255 * (.46 * coarse + .20 * mids + .10 * fine + .24 * billow));
+        bytes[i + 1] = Math.round(255 * (.31 * coarse + .49 * fine + .20 * billow));
       }
     }
   }
 
+  cachedCloudBytes = bytes;
   return makeCloudTexture(bytes, size);
 }

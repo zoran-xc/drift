@@ -939,6 +939,7 @@ export class DriftSceneManager {
       fogColor: sky.fogColor,
       seaFog: sky.seaFog,
       cloudDrift: sky.cloudDrift,
+      highCloudDrift: sky.highCloudDrift,
     });
   }
 

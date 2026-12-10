@@ -42,6 +42,7 @@ export class OceanAtmosphere {
   public readonly groundColor = new THREE.Color();
   public readonly fillColor = new THREE.Color();
   public readonly cloudDrift = new THREE.Vector4();
+  public readonly highCloudDrift = new THREE.Vector2();
   public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
   public precipitation = 0;
   public shadowRadius = 1;
@@ -117,6 +118,10 @@ export class OceanAtmosphere {
       wrapCloud(sz - clock * this.cloudWind.y * .0024),
       wrapCloud(sz - clock * .0051),
       wrapCloud(sx + clock * .0023),
+    );
+    this.highCloudDrift.set(
+      wrapCloud(sx + sz - clock * .0072),
+      wrapCloud(sz - sx + clock * .0036),
     );
     const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
     const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);

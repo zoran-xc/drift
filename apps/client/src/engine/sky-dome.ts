@@ -25,6 +25,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform float uCloudLayers;
   uniform float uStorm;
   uniform vec4 uCloudDrift;
+  uniform vec2 uHighCloudDrift;
 
   varying vec3 vSkyDirection;
 
@@ -144,6 +145,7 @@ export interface SkyAtmosphere {
   fogColor?: THREE.Color;
   seaFog?: number;
   cloudDrift?: THREE.Vector4;
+  highCloudDrift?: THREE.Vector2;
 }
 
 const CLOUD_QUALITY: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2 };
@@ -167,6 +169,7 @@ export class SkyDome {
     uCloudLayers: { value: 0.2 },
     uStorm: { value: 0 },
     uCloudDrift: { value: new THREE.Vector4() },
+    uHighCloudDrift: { value: new THREE.Vector2() },
   };
   private readonly domeMesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
 
@@ -209,6 +212,7 @@ export class SkyDome {
     this.uniforms.uSeaFog.value = state.seaFog ?? 0;
     if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
     if (state.cloudDrift) this.uniforms.uCloudDrift.value.copy(state.cloudDrift);
+    if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);
   }
 
   public dispose(): void {
