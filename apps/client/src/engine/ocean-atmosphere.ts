@@ -29,6 +29,7 @@ const FILL_OVERCAST = new THREE.Color(0xb5c8dc);
 const MIST_DAY = new THREE.Color(0xb0c0c5);
 const MIST_NIGHT = new THREE.Color(0x29364d);
 const MENU_HOUR = 15.4;
+const wrapCloud = (value: number): number => value - Math.floor(value);
 
 export class OceanAtmosphere {
   public readonly sunDirection = new THREE.Vector3();
@@ -40,6 +41,7 @@ export class OceanAtmosphere {
   public seaFog = 0;
   public readonly groundColor = new THREE.Color();
   public readonly fillColor = new THREE.Color();
+  public readonly cloudDrift = new THREE.Vector4();
   public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
   public precipitation = 0;
   public shadowRadius = 1;
@@ -74,6 +76,7 @@ export class OceanAtmosphere {
     const world = room || saved;
     const time = world ? getOceanTimeSec(saved ? savedTimeMs : worldTimeMs) : elapsed;
     const autoTime = p ? this.previewTime + 25 : time;
+    const environmentSeed = world && !p ? this.seed : 0;
     const env = getOceanEnvironment(autoTime, world ? this.seed : 0);
     const seaBlend = typeof p?.sea === 'number' ? THREE.MathUtils.clamp(p.sea, 0, SEA_STATES.length - 1) : null;
     const skyBlend = typeof p?.sky === 'number' ? THREE.MathUtils.clamp(p.sky, 0, SKY_STATES.length - 1) : null;
@@ -104,6 +107,17 @@ export class OceanAtmosphere {
     this.weatherTime = saved ? time : this.spectralTime;
     const windAngle = 0.44 + (world ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
     this.cloudWind.set(Math.cos(windAngle) * 1.55, Math.sin(windAngle) * 1.55);
+    // Periodic texture space: wrap each layer independently before uploading
+    // to GPU floats. Saved preview and room use the same world-time position.
+    const clock = p ? this.previewTime + 25 : time;
+    const sx = wrapCloud(environmentSeed * .61803398875 + .13);
+    const sz = wrapCloud(environmentSeed * .41421356237 + .42);
+    this.cloudDrift.set(
+      wrapCloud(sx - clock * this.cloudWind.x * .0024),
+      wrapCloud(sz - clock * this.cloudWind.y * .0024),
+      wrapCloud(sz - clock * .0051),
+      wrapCloud(sx + clock * .0023),
+    );
     const squall = 0.88 + 0.12 * Math.sin(this.weatherTime * 0.095);
     const autoRain = smoothStep(0.14, 0.84, (storm * 0.86 + cover * 0.14) * squall);
     const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)

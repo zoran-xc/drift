@@ -62,3 +62,34 @@ test('rain and sea fog can be previewed independently and vary independently in 
   assert.ok(!impacts.mesh.visible);
   assert.ok([...falling, ...splashes].every((i) => drops.getW(i) >= .47));
 });
+
+test('clouds have the same first-frame layout in the save preview and room at the same world time', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { OceanAtmosphere } = await vite.ssrLoadModule('/src/engine/ocean-atmosphere.ts');
+  const save = new OceanAtmosphere();
+  const room = new OceanAtmosphere();
+  save.seed = room.seed = 881;
+  const savedAt = Date.UTC(2026, 11, 10) + 324_500;
+  save.update(.015, 180, false, savedAt + 3600_000, savedAt);
+  // Paused rooms may draw for the first time with zero elapsed frame time.
+  room.update(0, 0, true, savedAt);
+  assert.deepEqual(room.sky, save.sky);
+  assert.deepEqual(room.cloudDrift.toArray(), save.cloudDrift.toArray());
+  assert.ok(room.cloudDrift.toArray().every((v) => v >= 0 && v < 1));
+  assert.ok(room.cloudDrift.toArray().some((v) => v > 0.1));
+  const original = room.cloudDrift.toArray();
+  room.update(.015, 0, true, savedAt + 15);
+  const change = room.cloudDrift.toArray().map((v, i) => ((v - original[i] + 1.5) % 1) - .5);
+  assert.ok(change.every((v) => Math.abs(v) < .001));
+  assert.ok(change[0] < 0 && change[3] > 0);
+  const other = new OceanAtmosphere();
+  other.seed = 882;
+  other.update(0, 0, true, savedAt);
+  assert.notDeepEqual(other.cloudDrift.toArray(), save.cloudDrift.toArray());
+});

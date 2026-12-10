@@ -24,7 +24,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform float uCloudCover;
   uniform float uCloudLayers;
   uniform float uStorm;
-  uniform vec2 uCloudDrift;
+  uniform vec4 uCloudDrift;
 
   varying vec3 vSkyDirection;
 
@@ -61,7 +61,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sun = normalize(uSunDirection);
     vec3 moon = normalize(uMoonDirection);
     float elev = max(dir.y, 0.0);
-    vec2 cloudProjection = dir.xz * (.34 / (elev + .085));
+    vec2 cloudProjection = dir.xz * (.33 / (elev + .085));
     // Derivatives must run before the sky/horizon branches diverge.
     float cloudMip = cloudPixelMip(cloudProjection);
     float warmBand = (1.0 - smoothstep(0.015, 0.32, abs(sun.y + 0.045)));
@@ -104,12 +104,21 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
     // Composite from farther to nearer. Cloud transmittance also obscures the stars.
     if (uCloudCover > .018 && dir.y > .008) {
-      if (uCloudLayers > .025) {
+      if (uCloudLayers > .18) {
         vec4 cirrus = upperClouds(dir, cloudMip);
         sky = mix(sky, cirrus.rgb, cirrus.a);
       }
-      vec4 marine = lowClouds(dir, cloudProjection, cloudMip, sun, moon, sunColor, sunAlign, warmBand);
-      sky = mix(sky, marine.rgb, marine.a);
+      if (uCloudLayers > .34) {
+        vec4 middle = middleClouds(dir, cloudMip);
+        sky = mix(sky, middle.rgb, middle.a);
+      }
+      CloudPalette palette = cloudPalette(sunAlign, sunColor, warmBand);
+      vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette);
+      sky = mix(sky, towers.rgb, towers.a);
+      if (uCloudCover > .34) {
+        vec4 deck = marineDeck(dir, cloudMip, palette);
+        sky = mix(sky, deck.rgb, deck.a);
+      }
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
       sky = mix(sky, mix(horizon,zenith,.49), closing * .24);
     }
@@ -134,7 +143,7 @@ export interface SkyAtmosphere {
   horizonColor?: THREE.Color;
   fogColor?: THREE.Color;
   seaFog?: number;
-  cloudWind?: THREE.Vector2;
+  cloudDrift?: THREE.Vector4;
 }
 
 const CLOUD_QUALITY: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2 };
@@ -143,9 +152,6 @@ export class SkyDome {
   public readonly group = new THREE.Group();
   public readonly sunDirection = new THREE.Vector3(0.55, 0.42, -0.72).normalize();
 
-  private readonly cloudDrift = new THREE.Vector2();
-  private readonly cloudWind = new THREE.Vector2();
-  private hasCloudWind = false;
   private readonly cloudNoise = createCloudNoise();
   private quality: GraphicsQuality = 'medium';
   private readonly uniforms = {
@@ -160,7 +166,7 @@ export class SkyDome {
     uCloudCover: { value: 0.42 },
     uCloudLayers: { value: 0.2 },
     uStorm: { value: 0 },
-    uCloudDrift: { value: this.cloudDrift },
+    uCloudDrift: { value: new THREE.Vector4() },
   };
   private readonly domeMesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
 
@@ -202,19 +208,7 @@ export class SkyDome {
     if (state.horizonColor) this.uniforms.uHorizonColor.value.copy(state.horizonColor);
     this.uniforms.uSeaFog.value = state.seaFog ?? 0;
     if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
-    this.hasCloudWind = Boolean(state.cloudWind);
-    if (state.cloudWind) this.cloudWind.copy(state.cloudWind);
-  }
-
-  public update(dtSec: number): void {
-    // Integrate speed rather than multiplying by elapsed time, so storm transitions never snap.
-    if (this.hasCloudWind) {
-      this.cloudDrift.addScaledVector(this.cloudWind, -dtSec * 0.024);
-    } else {
-      const windSpeed = 0.022 + this.uniforms.uStorm.value * 0.068;
-      this.cloudDrift.x -= dtSec * windSpeed;
-      this.cloudDrift.y -= dtSec * windSpeed * 0.31;
-    }
+    if (state.cloudDrift) this.uniforms.uCloudDrift.value.copy(state.cloudDrift);
   }
 
   public dispose(): void {

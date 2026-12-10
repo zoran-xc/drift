@@ -336,7 +336,10 @@ export class DriftSceneManager {
   }
 
   public setEnvironmentSeed(seed: number): void {
+    if (this.atmosphere.seed === seed) return;
     this.atmosphere.seed = seed;
+    this.atmosphere.resetTransition();
+    this.frozenSceneNeedsDraw = true;
   }
 
   private syncOceanQuality(): void {
@@ -474,6 +477,8 @@ export class DriftSceneManager {
     if (this.mode === mode) return;
     this.resetDebugCamera();
     this.mode = mode;
+    this.atmosphere.resetTransition();
+    this.frozenSceneNeedsDraw = true;
     this.hasDived = false;
     this.wetLensRemaining = 0;
     this.applyModeVisuals();
@@ -803,8 +808,8 @@ export class DriftSceneManager {
       this.frozenSceneNeedsDraw = false;
       this.restoreRoomViewAfterDebug = false;
 
+      const worldTimeMs = getRoomTimeMs(this.worldClock, Date.now());
       if (running || refresh) {
-        const worldTimeMs = getRoomTimeMs(this.worldClock, Date.now());
         const step = running ? dtSec : 0;
         this.update(step, nowMs, worldTimeMs, worldFrozen);
         if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, this.getDebugFocusDistance(), dtSec)) {
@@ -843,6 +848,8 @@ export class DriftSceneManager {
               eye.x, eye.z, sky.waveTime, nowMs * .001);
           }
         }
+      } else {
+        this.updateAtmosphere(0, worldTimeMs);
       }
       const surface = this.oceanExperiment;
       const shadow = this.renderer.shadowMap;
@@ -911,10 +918,8 @@ export class DriftSceneManager {
     }
   }
 
-  private update(dtSec: number, nowMs: number, worldTimeMs: number, worldFrozen: boolean): void {
+  private updateAtmosphere(dtSec: number, worldTimeMs: number): void {
     const sky = this.atmosphere;
-    const visualDt = sky.preview?.playing === false ? 0 : dtSec;
-    if (!worldFrozen) this.elapsedSec += visualDt;
     sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs, this.mode === 'menu' ? this.menuWorldTimeMs : null);
     this.updateExposure();
     this.skyFogColor.copy(sky.fogColor);
@@ -933,9 +938,15 @@ export class DriftSceneManager {
       horizonColor: sky.horizonColor,
       fogColor: sky.fogColor,
       seaFog: sky.seaFog,
-      cloudWind: sky.cloudWind,
+      cloudDrift: sky.cloudDrift,
     });
-    this.skyDome.update(visualDt);
+  }
+
+  private update(dtSec: number, nowMs: number, worldTimeMs: number, worldFrozen: boolean): void {
+    const sky = this.atmosphere;
+    const visualDt = sky.preview?.playing === false ? 0 : dtSec;
+    if (!worldFrozen) this.elapsedSec += visualDt;
+    this.updateAtmosphere(dtSec, worldTimeMs);
     this.sunLight.color.copy(sky.sunColor);
     this.sunLight.intensity = sky.keyIntensity;
     this.sunLight.shadow.radius = sky.shadowRadius;
