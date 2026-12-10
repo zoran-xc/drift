@@ -399,6 +399,23 @@ export class DriftSceneManager {
   }
 
   private readonly debugCamera = new DebugCamera();
+  private readonly debugViewRay = new THREE.Vector3();
+  private readonly debugFocusPoint = new THREE.Vector3();
+
+  private getDebugFocusDistance(): number {
+    if (this.debugCamera.active) return 0;
+    const camera = this.camera;
+    if (this.mode === 'studio') return camera.position.distanceTo(this.studioFocusWorld);
+    if (this.splashCloseup || this.mode === 'menu') return camera.position.distanceTo(this.debugFocusPoint);
+
+    const { x, y, z } = camera.position;
+    const sky = this.atmosphere;
+    camera.getWorldDirection(this.debugViewRay);
+    const baseline = getWaveHeight(x, z, sky.waveTime, sky.sea.waveScale) - y;
+    const depth = baseline / this.debugViewRay.y;
+    // The sea anchors a downward view. At the horizon use a comfortable local pivot.
+    return depth >= 1.5 && depth <= 32 ? depth : 9;
+  }
 
   public setDebugCameraKey(code: string, down: boolean): boolean {
     if (!isDebugMoveKey(code)) return false;
@@ -407,9 +424,9 @@ export class DriftSceneManager {
   }
 
   public releaseDebugCameraKeys(): void { this.debugCamera.releaseKeys(); }
-  public resetDebugCamera(): void { this.debugCamera.reset(this.camera); }
-  public rotateDebugCamera(dx: number, dy: number): void { this.debugCamera.rotate(this.camera, dx, dy); }
-  public zoomDebugCamera(pixels: number): void { this.debugCamera.scroll(this.camera, pixels); }
+  public resetDebugCamera(): void { this.debugCamera.reset(); }
+  public rotateDebugCamera(dx: number, dy: number): void { this.debugCamera.rotate(this.camera, this.getDebugFocusDistance(), dx, dy); }
+  public zoomDebugCamera(pixels: number): void { this.debugCamera.scroll(this.camera, this.getDebugFocusDistance(), pixels); }
 
   public setWorldClock(clock: RoomClockState | null): void {
     if (this.worldClock.pausedAtMs === null && clock?.pausedAtMs != null) {
@@ -434,7 +451,8 @@ export class DriftSceneManager {
   private aimAtWaterline(): void {
     const { x, y, z } = this.raftRenderer.group.position;
     this.camera.position.set(x + 6.55, y + 2.10, z + 5.42);
-    this.camera.lookAt(x + 3.15, y + 0.52, z + 2.55);
+    this.debugFocusPoint.set(x + 3.15, y + 0.52, z + 2.55);
+    this.camera.lookAt(this.debugFocusPoint);
   }
 
   public setMode(mode: SceneMode): void {
@@ -774,7 +792,7 @@ export class DriftSceneManager {
         const worldTimeMs = getRoomTimeMs(this.worldClock, Date.now());
         const step = running ? dtSec : 0;
         this.update(step, nowMs, worldTimeMs, worldFrozen);
-        if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, dtSec)) {
+        if ((sky.preview || this.mode === 'studio') && this.debugCamera.update(this.camera, this.getDebugFocusDistance(), dtSec)) {
           this.firstPersonBody.group.visible = false;
           this.firstPersonHand.group.visible = false;
           const eye = this.camera.position;
@@ -1019,7 +1037,8 @@ export class DriftSceneManager {
           this.aimAtWaterline();
         } else {
           this.camera.position.set(7.9, 3.9, 9.3);
-          this.camera.lookAt(0.2, 0.48, -0.8);
+          this.debugFocusPoint.set(0.2, 0.48, -0.8);
+          this.camera.lookAt(this.debugFocusPoint);
         }
       } else {
         this.raftRenderer.getLocalBoundsCenter(this.menuFocusWorld);

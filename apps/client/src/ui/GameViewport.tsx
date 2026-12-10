@@ -29,7 +29,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
   }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
-  const dragRef = useRef<{ id: number; button: number; x: number; y: number } | null>(null);
+  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const [fps, setFps] = useState<number>(60);
 
   const inRoom = useAppStore((s) => s.inRoom);
@@ -432,11 +432,11 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
     if (!debugActive || dragRef.current ||
-        !(event.button === 2 || (studioActive && event.button === 0))) return;
+        (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
     if (document.activeElement instanceof HTMLElement &&
         document.activeElement.closest('input, textarea, select, [contenteditable]')) document.activeElement.blur();
-    dragRef.current = { id: event.pointerId, button: event.button, x: event.clientX, y: event.clientY };
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -446,12 +446,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
-    if (drag.button === 2) {
-      managerRef.current?.rotateDebugCamera(dx, dy);
-    } else {
-      const s = useAvatarStore.getState();
-      s.setOrbitAngles(s.orbitYaw - dx * .011, s.orbitPitch + dy * .008);
-    }
+    managerRef.current?.rotateDebugCamera(dx, dy);
   }
 
   function handlePointerEnd(event: PointerEvent<HTMLDivElement>): void {
@@ -464,7 +459,7 @@ export function GameViewport({ avatarDebug, oceanDebug, previewWorld = null }: {
     <>
       <div
         ref={containerRef}
-        className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${studioActive ? 'is-orbit' : ''}`}
+        className={`game-viewport ${inRoom || debugActive ? 'is-interactive' : ''} ${debugActive ? 'is-orbit' : ''}`}
         onClick={handleCanvasClick}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
