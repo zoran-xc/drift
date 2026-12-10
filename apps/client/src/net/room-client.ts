@@ -3,6 +3,7 @@ import { t } from '../i18n/language.js';
 import { Client, type Room } from 'colyseus.js';
 import {
   APP_VERSION,
+  isFlotsamKind,
   ClientMessage,
   type ConstructData,
   type RaftBuildTarget,
@@ -20,7 +21,7 @@ import {
   type ChatBroadcastPayload,
   type CreateWorldRoomOptions,
   type DebugGiveItemPayload,
-  type FlotsamPosition,
+  type FlotsamBody,
   type InventoryDropPayload,
   type InventoryMovePayload,
   type InventorySyncPayload,
@@ -122,7 +123,7 @@ interface DropsMapLike {
 interface WorldRoomStateLike {
   players?: PlayersMapLike;
   drops?: DropsMapLike;
-  flotsam?: ArrayLike<{ x?: unknown; z?: unknown }>;
+  flotsam?: ArrayLike<{ x?: unknown; z?: unknown; kind?: unknown; active?: unknown; generation?: unknown }>;
   hostUserId?: unknown;
 }
 
@@ -318,9 +319,12 @@ function extractDropsFromState(state: WorldRoomStateLike | undefined): WorldDrop
 function syncRoomState(state: WorldRoomStateLike | undefined): void {
   const store = useAppStore.getState();
   const hostUserId = store.roomMeta?.hostUserId ?? null;
-  const flotsam: FlotsamPosition[] = Array.from(state?.flotsam ?? [], (body) => ({
+  const flotsam: FlotsamBody[] = Array.from(state?.flotsam ?? [], (body) => ({
     x: finiteOr(body?.x, 0),
     z: finiteOr(body?.z, 0),
+    kind: isFlotsamKind(body?.kind) ? body.kind : 'plank',
+    active: body?.active === true && isFlotsamKind(body.kind),
+    generation: finiteOr(body?.generation, 0),
   }));
   const players = extractPlayersFromState(state, hostUserId);
   const playersUnchanged = players.length === store.players.length && players.every((player, i) => {

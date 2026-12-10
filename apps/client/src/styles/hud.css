@@ -201,6 +201,9 @@
   transition: transform 0.16s var(--hud-ease), filter 0.16s;
 }
 
+.hud-slot .pixel-item-img[data-item-art='model'] { width: 90%; max-width: none; }
+.hud-slot:has(.hud-slot-count) .pixel-item-img[data-item-art='model'] { translate: -2.5% -2.5%; }
+
 /* 选中态：原位不变，高对比度高亮边框与底色，内部物品放大 */
 .hud-slot.is-active {
   z-index: 1;
@@ -216,6 +219,8 @@
   transform: scale(1.22);
   filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.72));
 }
+
+.hud-slot.is-active .pixel-item-img[data-item-art='model'] { transform: scale(1.03); }
 
 /* ---------- 聊天：仅在有消息或输入时出现 ---------- */
 .hud-chat {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createInitialWorldSnapshot, createStarterShipConstruct, FLOTSAM_SEEDS, FLOTSAM_WATER_BODIES,
+  createInitialWorldSnapshot, createStarterShipConstruct, FLOTSAM_SEEDS, FLOTSAM_VARIANTS,
   getItemWaterBody, getRaftSpawnPoint, migrateWorldSnapshot, sampleOceanCurrent,
 } from '@drift/shared';
 import { RaftReaction } from '../dist/systems/raft-reaction-system.js';
@@ -45,13 +45,13 @@ test('an unsailed raft carries its deck rider while drift and debris survive ser
     physics.step(raft, [], 0.05, 42).motion);
 });
 
-test('plank, barrel, stacked drops and loaded hulls respond differently to the same water velocity', () => {
+test('plank, large log, stacked drops and loaded hulls respond differently to the same water velocity', () => {
   const speed = ({ massKg, volumeM3 }, count = 1) => {
     const body = { vx: 0, vz: 0 };
     followCurrent(body, { x: 0.5, z: -0.1 }, floatingResponse(volumeM3 * count, massKg * count), 0.35);
     return Math.hypot(body.vx, body.vz);
   };
-  assert.ok(speed(FLOTSAM_WATER_BODIES.plank) > speed(FLOTSAM_WATER_BODIES.barrel));
+  assert.ok(speed(FLOTSAM_VARIANTS.plank.waterBody) > speed(FLOTSAM_VARIANTS['heavy-log'].waterBody));
   const drop = getItemWaterBody('plank');
   assert.ok(speed(drop) > speed(drop, 10));
   assert.ok(hullResponse(60, 168) > hullResponse(135, 168));

@@ -60,7 +60,7 @@ const HELD_ITEMS: readonly { id: string | null; label: string }[] = [
   { id: null, label: '空手' },
   { id: 'plank', label: '木板' },
   { id: 'plastic', label: '塑料瓶' },
-  { id: 'palm_leaf', label: '棕榈叶' },
+  { id: 'palm_leaf', label: '植物纤维' },
 ];
 
 const STATE_LABEL_MAP: Record<string, string> = {

@@ -33,7 +33,7 @@ export const developerEnglish: Readonly<Record<string, string>> = {
   "空手": "Empty hands",
   "木板": "Plank",
   "塑料瓶": "Plastic bottle",
-  "棕榈叶": "Palm leaf",
+  "植物纤维": "Plant fiber",
   "IDLE · 站立": "IDLE · Standing",
   "WALK · 行走": "WALK · Walking",
   "JOG · 小跑": "JOG · Jogging",

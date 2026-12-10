@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
@@ -177,26 +178,13 @@ export function createHeldItemVisual(itemId: string, castShadow = true): HeldIte
   };
 
   if (itemId === 'palm_leaf') {
-    const leafMat = makeMat({ color: 0x5ca842, roughness: 0.78, side: THREE.DoubleSide });
-    const stemMat = makeMat({ color: 0x3b7827, roughness: 0.84 });
-    const stem = trackMesh(res, new THREE.CapsuleGeometry(0.01, 0.34, 4, 8), stemMat, castShadow);
-    stem.rotation.set(0.95, 0.18, 0.12);
-    stem.position.set(0.01, 0.03, -0.14);
-    group.add(stem);
-
-    for (let i = 0; i < 4; i++) {
-      const blade = trackMesh(
-        res,
-        new THREE.ConeGeometry(0.042 - i * 0.004, 0.18, 5),
-        leafMat,
-        castShadow,
-      );
-      blade.scale.set(1.0, 1.0, 0.24);
-      blade.position.set((i % 2 === 0 ? 1 : -1) * 0.05, 0.03 + i * 0.025, -0.1 - i * 0.055);
-      blade.rotation.set(1.15, 0, (i % 2 === 0 ? -1 : 1) * 0.72);
-      group.add(blade);
-    }
-  } else if (itemId === 'crate_block') {
+    const leaf = createPlantFiberModel();
+    leaf.group.position.set(.012, -.044, -.15);
+    leaf.group.rotation.set(.48, .38, .28);
+    leaf.group.traverse(part => { part.castShadow = castShadow; });
+    return leaf;
+  }
+  if (itemId === 'crate_block') {
     const mat = makeMat({ map: pack.crate, roughness: 0.86, metalness: 0.04 });
     const mesh = trackMesh(res, new THREE.BoxGeometry(0.24, 0.24, 0.24), mat, castShadow);
     mesh.position.set(0.01, 0.0, -0.12);

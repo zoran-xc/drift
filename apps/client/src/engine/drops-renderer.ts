@@ -3,6 +3,7 @@ import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_DROP_HALF_HEIGHT, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
   type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
+import { createPlantFiberModel } from './flotsam-models.js';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
@@ -14,6 +15,9 @@ const CLOSE_FOCUS_DISTANCE = 1.8;
 const FAR_MIN_DOT = 0.88;
 const CLOSE_MIN_DOT = 0.65;
 const DROP_FOCUS_CENTER_Y = 0.14;
+
+type SolidDropId = SalvageItemId | 'palm_leaf';
+const isSolidDrop = (id: string): id is SolidDropId => isSalvageItem(id) || id === 'palm_leaf';
 
 const ITEM_SLICE_OFFSETS: readonly number[] = [-0.012, -0.004, 0.004, 0.012];
 const HIGHLIGHT_FRAME_HALF = 0.258;
@@ -64,7 +68,7 @@ export class DropsRenderer {
   private readonly scene: THREE.Scene;
   private readonly raftMountGroup: THREE.Group;
   private readonly entries = new Map<string, DropEntry>();
-  private readonly salvageModels = new Map<SalvageItemId, ReturnType<typeof createSalvageItemModel>>();
+  private readonly salvageModels = new Map<SolidDropId, ReturnType<typeof createSalvageItemModel>>();
   private readonly itemMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly itemDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
   private readonly wetMaterials = new Map<DropMaterial, Map<string, DropMaterial>>();
@@ -206,7 +210,7 @@ export class DropsRenderer {
         const kind = Array.isArray(original) ? body.material : (original.userData['waterMaterial'] as WaterImpactMaterial | undefined) ?? body.material;
         surfaces.push({ mesh: child, original, kind });
       }
-      const solid = isSalvageItem(drop.itemId) ? this.salvageModels.get(drop.itemId) : undefined;
+      const solid = isSolidDrop(drop.itemId) ? this.salvageModels.get(drop.itemId) : undefined;
       let halfHeight = solid?.halfHeight ?? DROP_FOCUS_CENTER_Y;
       if (drop.phase && !solid) {
         const first = surfaces[0]?.mesh;
@@ -295,7 +299,7 @@ export class DropsRenderer {
       for (const entry of this.entries.values()) {
         if (entry.data.phase === 'air') continue;
         this.dropWorldPos.copy(entry.group.position);
-        if (!entry.data.phase && !isSalvageItem(entry.data.itemId)) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
+        if (!entry.data.phase && !isSolidDrop(entry.data.itemId)) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
         if (entry.data.onRaft) {
           this.dropWorldPos.applyMatrix4(this.raftMountGroup.matrixWorld);
         }
@@ -510,10 +514,11 @@ export class DropsRenderer {
     const group = new THREE.Group();
     group.name = `drop-${drop.itemId}`;
 
-    if (isSalvageItem(drop.itemId)) {
+    if (isSolidDrop(drop.itemId)) {
       let model = this.salvageModels.get(drop.itemId);
       if (!model) {
-        model = createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true);
+        model = drop.itemId === 'palm_leaf' ? createPlantFiberModel()
+          : createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true);
         this.salvageModels.set(drop.itemId, model);
       }
       return model.group.clone();
@@ -549,7 +554,7 @@ export class DropsRenderer {
       return group;
     }
 
-    // 其他非实体物品（palm_leaf / debug_wand 等）：有厚度的多层双面像素片
+    // 其他非实体物品（debug_wand 等）：有厚度的多层双面像素片
     const { material, depthMaterial } = this.getItemSpriteMaterial(drop.itemId);
     for (let i = 0; i < ITEM_SLICE_OFFSETS.length; i += 1) {
       const zOffset = ITEM_SLICE_OFFSETS[i] ?? 0;

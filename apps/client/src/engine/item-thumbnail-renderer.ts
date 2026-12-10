@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createHeldItemVisual } from './player-gear.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -45,7 +46,7 @@ function frameModel(model: THREE.Group, camera: THREE.OrthographicCamera, eye: T
   if (projected.isEmpty()) throw new Error('No item geometry to frame');
   const centerX = (projected.min.x + projected.max.x) * .5;
   const centerY = (projected.min.y + projected.max.y) * .5;
-  const half = Math.max(projected.max.x - projected.min.x, projected.max.y - projected.min.y) * .59;
+  const half = Math.max(projected.max.x - projected.min.x, projected.max.y - projected.min.y) * .538;
   camera.left = centerX - half;
   camera.right = centerX + half;
   camera.top = centerY + half;
@@ -58,7 +59,7 @@ export function renderItemThumbnail(itemId: string): string {
   const target = getRenderer();
   const visual = isSalvageItem(itemId)
     ? createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood, 'drop', false)
-    : createHeldItemVisual(itemId, false);
+    : itemId === 'palm_leaf' ? createPlantFiberModel() : createHeldItemVisual(itemId, false);
   try {
     const scene = new THREE.Scene();
     scene.add(visual.group, new THREE.HemisphereLight(0xe7f5ff, 0xb3a489, 2.2));
@@ -68,7 +69,7 @@ export function renderItemThumbnail(itemId: string): string {
     rim.position.set(4, 2, -3);
     scene.add(key, rim);
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
-    const eye = isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
+    const eye = itemId === 'plastic' || itemId === 'palm_leaf' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
     frameModel(visual.group, camera, eye);
     target.render(scene, camera);
     return target.domElement.toDataURL('image/png');

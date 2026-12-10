@@ -1,5 +1,5 @@
 import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
-import { RAFT_DECK_TOP_Y, type DropPhase, type PlayerPosture } from '@drift/shared';
+import { RAFT_DECK_TOP_Y, type DropPhase, type FlotsamKind, type PlayerPosture } from '@drift/shared';
 
 export class PlayerRoomState extends Schema {
   userId = '';
@@ -40,11 +40,18 @@ export class FlotsamRoomState extends Schema {
   z = 0;
   vx = 0;
   vz = 0;
+  kind: FlotsamKind = 'plank';
+  active = true;
+  generation = 0;
+  respawnAt = 0;
 }
 
 defineTypes(FlotsamRoomState, {
   x: 'number',
   z: 'number',
+  kind: 'string',
+  active: 'boolean',
+  generation: 'number',
 });
 
 export class WorldDropState extends Schema {

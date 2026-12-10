@@ -6,7 +6,7 @@ import {
   type ChatBroadcastPayload,
   type ConstructData,
   type EquipmentSlots,
-  type FlotsamPosition,
+  type FlotsamBody,
   type InventorySlot,
   type PlayerPosture,
   type RoomMetaPayload,
@@ -70,7 +70,7 @@ export interface AppState {
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
   worldDrops: WorldDropData[];
-  flotsam: FlotsamPosition[];
+  flotsam: FlotsamBody[];
   focusedDrop: WorldDropData | null;
   telemetry: LocalPlayerTelemetry;
 

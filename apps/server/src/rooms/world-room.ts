@@ -6,7 +6,7 @@ import {
   ClientMessage,
   DEFAULT_AVATAR_DNA,
   FLOTSAM_SEEDS,
-  FLOTSAM_WATER_BODIES,
+  FLOTSAM_VARIANTS,
   GAME_CONFIG,
   PROTOCOL_VERSION,
   ServerMessage,
@@ -40,7 +40,7 @@ import {
   type WorldSnapshot,
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
-import { placeUpstreamFlotsam, recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
+import { mergeTouchingLeaves, placeUpstreamFlotsam, recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
 import { DROP_RADIUS, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
@@ -197,6 +197,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const seed = this.state.worldSeed;
     for (const [index, slot] of FLOTSAM_SEEDS.entries()) {
       const body = new FlotsamRoomState();
+      body.kind = slot.kind;
       const saved = this.snapshot.flotsam?.[index];
       if (saved) Object.assign(body, saved);
       else if (!placeUpstreamFlotsam(body, index, origin, seed, construct)) {
@@ -225,15 +226,27 @@ export class WorldRoom extends Room<WorldRoomState> {
         });
         if (motion) this.broadcast(ServerMessage.RAFT_MOTION, motion);
       }
+      const now = getRoomTimeMs(this.worldClock, Date.now());
       this.state.flotsam.forEach((body, index) => {
-        const kind = FLOTSAM_SEEDS[index]!.kind;
-        const radius = kind === 'barrel' ? 0.30 : 0.39;
-        const { massKg, volumeM3 } = FLOTSAM_WATER_BODIES[kind];
+        const seedKind = FLOTSAM_SEEDS[index]!.kind;
+        if (!body.active) {
+          if (body.respawnAt <= now && placeUpstreamFlotsam(body, index, origin, seed, construct)) {
+            body.kind = seedKind;
+            body.generation++;
+            body.active = true;
+            body.respawnAt = 0;
+          }
+          return;
+        }
+        const { radius, waterBody: { massKg, volumeM3 } } = FLOTSAM_VARIANTS[body.kind];
         stepFloatingBody(body, radius, swimmers, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
           floatingResponse(volumeM3, massKg), canFloatAt);
-        recycleFlotsam(body, index, origin, seed, swimmers, construct);
+        if (recycleFlotsam(body, index, origin, seed, swimmers, construct)) {
+          body.kind = seedKind;
+          body.generation++;
+        }
       });
-      const now = getRoomTimeMs(this.worldClock, Date.now());
+      mergeTouchingLeaves(this.state.flotsam, now);
       const dropConstruct = this.snapshot.constructs[0];
       supportCheckSec += dt;
       const checkRaftSupports = supportCheckSec >= 0.25;
@@ -688,7 +701,8 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.snapshot.updatedAt = Date.now();
     this.snapshot.drops = [...this.state.drops.values()].map(saveWorldDrop);
     const flotsam: NonNullable<WorldSnapshot['flotsam']> = [];
-    this.state.flotsam.forEach(({ x, z, vx, vz }) => flotsam.push({ x, z, vx, vz }));
+    this.state.flotsam.forEach(({ x, z, vx, vz, kind, active, generation, respawnAt }) =>
+      flotsam.push({ x, z, vx, vz, kind, active, generation, respawnAt }));
     this.snapshot.flotsam = flotsam;
     this.snapshot.worldTimeMs = getRoomTimeMs(this.worldClock, this.snapshot.updatedAt);
     const clockPhase = getOceanEnvironment(getOceanTimeSec(this.snapshot.worldTimeMs), this.snapshot.worldSeed).day;

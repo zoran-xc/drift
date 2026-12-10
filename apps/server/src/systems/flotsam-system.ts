@@ -2,6 +2,9 @@ import {
   FLOTSAM_DRIFT_BOUND,
   GAME_CONFIG,
   FLOTSAM_SEEDS,
+  FLOTSAM_VARIANTS,
+  getFlotsamPickupId,
+  type FlotsamBody,
   getTerrainHeight,
   sampleOceanCurrent,
   isPositionOverRaft,
@@ -14,6 +17,43 @@ import { followCurrent } from './surface-drift-system.js';
 interface FloatingBody extends FlotsamPosition {
   vx: number;
   vz: number;
+}
+
+type CollectableFlotsam = FloatingBody & FlotsamBody & { respawnAt: number };
+const RESPAWN_DELAY_MS = 18_000;
+
+export function retireFlotsam(body: CollectableFlotsam, now: number): void {
+  body.active = false;
+  body.respawnAt = now + RESPAWN_DELAY_MS;
+}
+
+export function findFlotsamForPickup(
+  bodies: ArrayLike<CollectableFlotsam | undefined>, pickupId: string, player: { x: number; y: number; z: number }, maxDistance: number,
+): CollectableFlotsam | undefined {
+  const match = /^flotsam:(\d{1,2}):\d+$/.exec(pickupId);
+  if (!match) return undefined;
+  const index = Number(match[1]);
+  const body = bodies[index];
+  if (!body?.active || getFlotsamPickupId(index, body.generation) !== pickupId) return undefined;
+  return Math.hypot(player.x - body.x, player.y - GAME_CONFIG.SEA_LEVEL, player.z - body.z) <= maxDistance
+    ? body : undefined;
+}
+
+export function mergeTouchingLeaves(bodies: ArrayLike<CollectableFlotsam | undefined>, now: number): void {
+  for (let i = 0; i < bodies.length; i++) {
+    const a = bodies[i];
+    if (!a?.active || (a.kind !== 'leaf' && a.kind !== 'leaf-pair')) continue;
+    for (let j = i + 1; j < bodies.length; j++) {
+      const b = bodies[j];
+      if (!b?.active || (b.kind !== 'leaf' && b.kind !== 'leaf-pair')) continue;
+      const size: number = FLOTSAM_VARIANTS[a.kind].count + FLOTSAM_VARIANTS[b.kind].count;
+      if (size > 3 || Math.hypot(a.x - b.x, a.z - b.z) > .43) continue;
+      a.kind = size === 2 ? 'leaf-pair' : 'leaf-bundle';
+      a.generation++;
+      retireFlotsam(b, now);
+      if (a.kind === 'leaf-bundle') break;
+    }
+  }
 }
 
 interface Swimmer extends FlotsamPosition {
@@ -99,7 +139,7 @@ function slidePinnedBody(
 }
 
 export function placeUpstreamFlotsam(
-  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number, construct?: ConstructData,
+  body: FloatingBody, index: number, origin: FlotsamPosition, seed: number, construct?: ConstructData, radius = FLOTSAM_VARIANTS[FLOTSAM_SEEDS[index]!.kind].radius,
 ): boolean {
   const slot = FLOTSAM_SEEDS[index]!;
   const current = sampleOceanCurrent(seed, origin.x, origin.z);
@@ -111,7 +151,7 @@ export function placeUpstreamFlotsam(
   for (const lane of [slot.z, -slot.z, slot.z * 1.5, -slot.z * 1.5, 0]) {
     const x = origin.x - fx * distance - fz * lane;
     const z = origin.z - fz * distance + fx * lane;
-    if (getTerrainHeight(seed, x, z) >= GAME_CONFIG.SEA_LEVEL || isPositionOverRaft(construct, x, z, 0.42)) continue;
+    if (getTerrainHeight(seed, x, z) >= GAME_CONFIG.SEA_LEVEL || isPositionOverRaft(construct, x, z, radius)) continue;
     Object.assign(body, { x, z, vx: fx * speed, vz: fz * speed });
     return true;
   }
@@ -121,9 +161,9 @@ export function placeUpstreamFlotsam(
 export function recycleFlotsam(
   body: FloatingBody, index: number, origin: FlotsamPosition, seed: number,
   swimmers: readonly Swimmer[], construct?: ConstructData,
-): void {
+): boolean {
   if (Math.hypot(body.x - origin.x, body.z - origin.z) <= FLOTSAM_DRIFT_BOUND
       || swimmers.some((swimmer) => swimmer.posture === 'swim'
-        && Math.hypot(body.x - swimmer.x, body.z - swimmer.z) < 5)) return;
-  placeUpstreamFlotsam(body, index, origin, seed, construct);
+        && Math.hypot(body.x - swimmer.x, body.z - swimmer.z) < 5)) return false;
+  return placeUpstreamFlotsam(body, index, origin, seed, construct);
 }

@@ -16,7 +16,7 @@ import {
   sampleOceanCurrent,
   type AvatarDNA,
   type ConstructData,
-  type FlotsamPosition,
+  type FlotsamBody,
   type GraphicsQuality,
   type SeaState,
   type PlayerMovePayload,
@@ -665,7 +665,7 @@ export class DriftSceneManager {
     this.onHudUpdateCb = cb;
   }
 
-  public setFlotsam(positions: readonly FlotsamPosition[]): void {
+  public setFlotsam(positions: readonly FlotsamBody[]): void {
     this.flotsamAmbience.setRoomPositions(positions);
   }
 
@@ -1144,7 +1144,7 @@ export class DriftSceneManager {
     const underwater = this.controller.getHudState().underwater;
     this.syncFocusedDrop(
       this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
-        construct, this.sampleDebrisWater, this.container.clientHeight),
+        construct, this.sampleDebrisWater, this.container.clientHeight) ?? this.flotsamAmbience.getFocused(this.camera),
     );
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 

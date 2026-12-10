@@ -43,7 +43,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     category: 'resource',
     maxStack: 64,
     colorHex: 0x6ab04c,
-    description: '植物纤维（地基占位资源）',
+    description: '从海上收集的植物纤维',
   },
   foundation_block: {
     id: 'foundation_block',
