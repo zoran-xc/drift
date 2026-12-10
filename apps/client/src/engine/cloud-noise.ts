@@ -42,7 +42,7 @@ function makeBillowField(cells: number, size: number) {
   };
 }
 
-/** One cached RG volume: low frequencies shape the mass, cellular billows break up the contours. */
+/** One cached RGBA volume: low frequencies shape the mass, cellular billows break up the contours. */
 export function createCloudNoise(): THREE.Data3DTexture {
   const size = CLOUD_NOISE_SIZE;
   if (cachedCloudBytes) return makeCloudTexture(cachedCloudBytes, size);

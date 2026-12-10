@@ -93,6 +93,7 @@ export class OceanRenderer {
     this.quality = options.quality;
     this.uniforms = {
       uTime: { value: 0 },
+      uWaveRotation: { value: new THREE.Vector2(1, 0) },
       uCrossCurrent: { value: new THREE.Vector2() },
       uSurfaceNoise: { value: this.surfaceNoise },
       uSeaLevel: { value: GAME_CONFIG.SEA_LEVEL },
@@ -131,6 +132,10 @@ export class OceanRenderer {
     this.uniforms.uTime.value = elapsedSec;
     this.spray.update(elapsedSec, this.uniforms.uWaveScale.value,
       this.quality === 'low' ? 0 : this.uniforms.uChop.value, this.uniforms.uNight.value);
+  }
+
+  public setWaveDirection(radians: number): void {
+    this.uniforms.uWaveRotation.value.set(Math.cos(radians), Math.sin(radians));
   }
 
   public setCurrent(x: number, z: number): void {

@@ -160,3 +160,65 @@ test('clouds have the same first-frame layout in the save preview and room at th
   firstTexture.dispose();
   secondTexture.dispose();
 });
+
+test('marine presets form rain-bearing clouds, then enable rainfall; preview overrides reset', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { OceanAtmosphere } = await vite.ssrLoadModule('/src/engine/ocean-atmosphere.ts');
+  const { MARINE_PRESETS } = await vite.ssrLoadModule('/src/engine/marine-weather.ts');
+  const air = new OceanAtmosphere();
+  const hold = { hour: 12, playing: false };
+  air.preview = { ...MARINE_PRESETS.clear, ...hold };
+  air.update(0, 0, false);
+  assert.ok(air.sky.cloudCover < .1);
+  assert.equal(air.precipitation, 0);
+
+  air.preview = { ...MARINE_PRESETS.clear, ...hold, precipitation: .76, playing: true };
+  air.update(.05, 0, false);
+  assert.ok(air.sky.cloudCover > .1);
+  assert.equal(air.precipitation, 0);
+  for (let i = 0; i < 120; i++) air.update(.05, 0, false);
+  assert.ok(Math.abs(air.precipitation - .76) < .001);
+  assert.ok(air.sky.cloudCover >= .9);
+
+  const recorded = [];
+  for (const id of ['drizzle', 'rain', 'heavy', 'gale', 'cyclone']) {
+    air.preview = { ...MARINE_PRESETS[id], ...hold };
+    air.update(0, 0, false);
+    recorded.push(air.precipitation);
+  }
+  assert.ok(recorded.every((rain, i) => rain > (recorded[i-1] ?? 0)));
+  const highStorm = air.cloudStructure.y;
+  air.preview = { ...MARINE_PRESETS.drizzle, ...hold };
+  air.update(0, 0, false);
+  assert.ok(air.cloudStructure.x > .95 && highStorm > .95);
+  air.preview = {
+    ...MARINE_PRESETS.clear, ...hold, cloudForm: 'cirrus', cloudHigh: 1.5,
+    currentSpeed: 1.2, currentDirection: 90, waveDirection: 90, lightExposure: 0,
+  };
+  air.update(0, 0, false);
+  assert.deepEqual(air.cloudBands.toArray(), [0, .12, 1]);
+  assert.deepEqual(air.cloudAltitudes.toArray(), [1, 1, 1, 1.5]);
+  assert.ok(Math.abs(air.previewCurrent.x) < 1e-8);
+  assert.equal(air.previewCurrent.y, 1.2);
+  assert.equal(air.waveDirection, Math.PI / 2);
+  assert.equal(air.keyIntensity, 0);
+
+  const waveTime = air.spectralTime, weatherTime = air.weatherTime;
+  air.preview = { ...air.preview, playing: true, waveSpeed: 2 };
+  air.update(.4, 0, false);
+  assert.ok(Math.abs(air.spectralTime - waveTime - .8) < 1e-9);
+  assert.ok(Math.abs(air.weatherTime - weatherTime - .4) < 1e-9);
+
+  air.preview = null;
+  air.resetTransition();
+  air.update(0, 0, false);
+  assert.deepEqual(air.cloudAltitudes.toArray(), [1, 1, 1, 1]);
+  assert.equal(air.waveDirection, 0);
+  assert.ok(air.keyIntensity > 0);
+});

@@ -1448,6 +1448,10 @@
   padding: 6px 8px;
   font: inherit;
 }
+.studio-weather-section { border-block-start: 1px solid currentColor; }
+.studio-weather-section > summary { cursor: pointer; font-size: 13px; font-weight: 650; padding: 8px 0; }
+.studio-weather-section > .studio-section { padding-top: 4px; }
+.studio-weather-section > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .studio-ocean-drop { align-items: end; }
 @media (max-width: 640px) {
   .studio-overlay--ocean { align-items: flex-end; padding: 8px; }

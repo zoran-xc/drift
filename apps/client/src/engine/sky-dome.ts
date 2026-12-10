@@ -29,6 +29,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec4 uCloudDrift;
   uniform vec2 uHighCloudDrift;
 
+  uniform vec3 uCloudBands;
+  uniform vec4 uCloudAltitudes;
+  uniform vec2 uCloudStructure;
+  uniform float uCloudLight;
+
   varying vec3 vSkyDirection;
 
   float hash(vec2 p) {
@@ -65,7 +70,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sun = normalize(uSunDirection);
     vec3 moon = normalize(uMoonDirection);
     float elev = max(dir.y, 0.0);
-    vec2 cloudProjection = dir.xz * (.33 / (elev + .085));
+    vec2 cloudProjection = dir.xz * (.245 * uCloudAltitudes.x / (elev + .085));
     // Derivatives must run before the sky/horizon branches diverge.
     float cloudMip = cloudPixelMip(cloudProjection);
     float warmBand = (1.0 - smoothstep(0.015, 0.32, abs(sun.y + 0.045)));
@@ -90,13 +95,14 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     float sunDisc = smoothstep(0.99950, 0.99968, sunAlign);
     float sunHaze = pow(sunAlign, 14.0) * 0.15 + pow(sunAlign, 96.0) * 0.23;
     vec3 sunColor = mix(vec3(1.0, 0.43, 0.16), vec3(1.0, 0.90, 0.68), smoothstep(0.0, 0.48, sun.y));
-    sky += sunColor * sunAbove * (sunDisc * 2.3 + sunHaze) * (1.0 - 0.82 * uStorm);
+    float frontTransmission = (1. - .93 * uCloudStructure.x) * (1. - .85 * uCloudStructure.y);
+    sky += sunColor * sunAbove * (sunDisc * 2.3 + sunHaze) * (1.0 - 0.82 * uStorm) * frontTransmission;
 
     float moonAbove = smoothstep(-0.025, 0.06, moon.y);
     float moonDisc = smoothstep(0.99957, 0.99968, moonAlign);
     float moonTexture = 0.78 + 0.22 * noise(dir.xz * 260.0);
     sky += vec3(0.62, 0.77, 1.0) * (moonDisc * moonTexture + pow(moonAlign, 100.0) * 0.078)
-      * moonAbove * (1.0 - uDaylight) * (1.0 - 0.65 * uStorm);
+      * moonAbove * (1.0 - uDaylight) * (1.0 - 0.65 * uStorm) * frontTransmission;
     if (uDaylight < 0.65 && dir.y > 0.025) {
       float clearNight = 1. - smoothstep(.035,.65,uDaylight);
       float starVis = smoothstep(.025,.25,elev) * clearNight * (1.-moonDisc)
@@ -108,23 +114,25 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
     // Composite from farther to nearer. Cloud transmittance also obscures the stars.
     if (uCloudCover > .018 && dir.y > .008) {
-      if (uCloudLayers > .18) {
+      if (uCloudLayers > .18 && uCloudBands.z > .005) {
         vec4 cirrus = upperClouds(dir, cloudMip);
-        sky = mix(sky, cirrus.rgb, cirrus.a);
+        sky = mix(sky, cirrus.rgb, cirrus.a * uCloudBands.z);
       }
-      if (uCloudLayers > .34) {
+      if (uCloudLayers > .34 && uCloudBands.y > .005) {
         vec4 middle = middleClouds(dir, cloudMip);
-        sky = mix(sky, middle.rgb, middle.a);
+        sky = mix(sky, middle.rgb, middle.a * uCloudBands.y);
       }
       CloudPalette palette = cloudPalette(sunAlign, sunColor, warmBand);
-      vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette);
-      sky = mix(sky, towers.rgb, towers.a);
-      if (uCloudCover > .34) {
+      if (uCloudBands.x > .005 && uCloudStructure.x < .999) {
+        vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette);
+        sky = mix(sky, towers.rgb, towers.a * uCloudBands.x * (1. - uCloudStructure.x));
+      }
+      if (uCloudCover > .34 && uCloudBands.x > .005) {
         vec4 deck = marineDeck(dir, cloudMip, palette);
-        sky = mix(sky, deck.rgb, deck.a);
+        sky = mix(sky, deck.rgb, deck.a * uCloudBands.x * (1. - .8 * uCloudStructure.y));
       }
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
-      sky = mix(sky, mix(horizon,zenith,.49), closing * .24);
+      sky = mix(sky, mix(horizon,zenith,.49), closing * mix(.22, .40, uCloudStructure.y));
     }
 
     if (dir.y < 0.0) sky = mix(sky, horizon, smoothstep(0.0, 0.05, -dir.y));
@@ -151,6 +159,10 @@ export interface SkyAtmosphere {
   lightStrength?: number;
   cloudDrift?: THREE.Vector4;
   highCloudDrift?: THREE.Vector2;
+  cloudBands?: THREE.Vector3;
+  cloudAltitudes?: THREE.Vector4;
+  cloudStructure?: THREE.Vector2;
+  cloudLight?: number;
 }
 
 const CLOUD_QUALITY: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2 };
@@ -176,6 +188,10 @@ export class SkyDome {
     uCloudCover: { value: 0.42 },
     uCloudLayers: { value: 0.2 },
     uStorm: { value: 0 },
+    uCloudBands: { value: new THREE.Vector3(1, 1, 1) },
+    uCloudAltitudes: { value: new THREE.Vector4(1, 1, 1, 1) },
+    uCloudStructure: { value: new THREE.Vector2() },
+    uCloudLight: { value: 1 },
     uCloudDrift: { value: new THREE.Vector4() },
     uHighCloudDrift: { value: new THREE.Vector2() },
   };
@@ -223,6 +239,10 @@ export class SkyDome {
     if (state.lightColor) this.uniforms.uMistLightColor.value.copy(state.lightColor);
     if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
     if (state.cloudDrift) this.uniforms.uCloudDrift.value.copy(state.cloudDrift);
+    if (state.cloudBands) this.uniforms.uCloudBands.value.copy(state.cloudBands);
+    if (state.cloudAltitudes) this.uniforms.uCloudAltitudes.value.copy(state.cloudAltitudes);
+    if (state.cloudStructure) this.uniforms.uCloudStructure.value.copy(state.cloudStructure);
+    this.uniforms.uCloudLight.value = state.cloudLight ?? 1;
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);
   }
 

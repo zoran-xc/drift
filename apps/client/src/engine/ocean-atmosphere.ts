@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { marineCloudTarget, type CloudForm } from './marine-weather.js';
 import {
   getOceanEnvironment, getOceanTimeSec, mixSea, mixSky, SEA_STATES, SKY_STATES, smoothStep, WAVE_PERIOD_SEC,
   type SeaState, type SeaStateId, type SkyState, type SkyStateId,
@@ -11,6 +12,18 @@ export interface OceanPreviewControls {
   playing: boolean;
   precipitation?: number | null;
   fog?: number | null;
+  wind?: number | null;
+  waveDirection?: number;
+  waveSpeed?: number;
+  currentSpeed?: number | null;
+  currentDirection?: number;
+  cloudForm?: CloudForm;
+  cloudBase?: number;
+  cloudDepth?: number;
+  cloudMid?: number;
+  cloudHigh?: number;
+  sunHeading?: number;
+  lightExposure?: number;
 }
 
 const DAY_HORIZON = new THREE.Color(0xa9d7eb);
@@ -45,6 +58,12 @@ export class OceanAtmosphere {
   public readonly highCloudDrift = new THREE.Vector2();
   public readonly cloudWind = new THREE.Vector2(1.42, 0.67);
   public precipitation = 0;
+  public waveDirection = 0;
+  public readonly previewCurrent = new THREE.Vector2();
+  public readonly cloudBands = new THREE.Vector3(1, 1, 1);
+  public readonly cloudAltitudes = new THREE.Vector4(1, 1, 1, 1);
+  public readonly cloudStructure = new THREE.Vector2();
+  public cloudLight = 1;
   public shadowRadius = 1;
   public shadowStrength = 0;
   public weatherTime = 0;
@@ -64,7 +83,9 @@ export class OceanAtmosphere {
   public seed = 0;
   public preview: OceanPreviewControls | null = null;
   private previewTime = 0;
+  private previewWaveTime = 0;
   private previewHour = MENU_HOUR;
+  private previewAdvection = 0;
   private initialized = false;
 
   public resetTransition(): void {
@@ -73,7 +94,11 @@ export class OceanAtmosphere {
 
   public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now(), savedTimeMs: number | null = null): void {
     const p = this.preview;
-    if (p?.playing) this.previewTime += dt;
+    if (p?.playing) {
+      this.previewTime += dt;
+      this.previewWaveTime += dt * (p.waveSpeed ?? 1);
+      this.previewAdvection += dt * (p.wind ?? 1.55) / 1.55;
+    }
     const saved = !room && savedTimeMs !== null && !p;
     const world = room || saved;
     const time = world ? getOceanTimeSec(saved ? savedTimeMs : worldTimeMs) : elapsed;
@@ -91,8 +116,25 @@ export class OceanAtmosphere {
     const ease = this.initialized && p?.playing !== false ? 1 - Math.exp(-2.5 * dt) : 1;
     this.initialized = true;
     this.sea = mixSea(this.sea, sea, ease);
-    this.sky = mixSky(this.sky, sky, ease);
-    this.spectralTime = p ? this.previewTime + 2.2 : time + (saved ? elapsed : 0);
+    const autoRain = smoothStep(.14, .84, (sky.storm * .86 + sky.cloudCover * .14) * .88);
+    const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
+      ? autoRain : THREE.MathUtils.clamp(p.precipitation, 0, 1);
+    const cloud = marineCloudTarget(sky, rain, p?.cloudForm ?? 'auto');
+    this.sky = mixSky(this.sky, cloud.sky, ease);
+    this.cloudStructure.x = THREE.MathUtils.lerp(this.cloudStructure.x, cloud.sheet, ease);
+    this.cloudStructure.y = THREE.MathUtils.lerp(this.cloudStructure.y, cloud.tower, ease);
+    const wet = smoothStep(0, .22, rain);
+    const bands = this.cloudBands;
+    bands.x = THREE.MathUtils.lerp(bands.x, Math.max(cloud.layers[0], wet), ease);
+    bands.y = THREE.MathUtils.lerp(bands.y, Math.max(cloud.layers[1], wet * .72), ease);
+    bands.z = THREE.MathUtils.lerp(bands.z, cloud.layers[2], ease);
+    this.cloudAltitudes.set(p?.cloudBase ?? 1, p?.cloudDepth ?? 1, p?.cloudMid ?? 1, p?.cloudHigh ?? 1);
+    this.cloudLight = p?.lightExposure ?? 1;
+    this.waveDirection = THREE.MathUtils.degToRad(p?.waveDirection ?? 0);
+    const currentAngle = THREE.MathUtils.degToRad(p?.currentDirection ?? 0);
+    const current = p?.currentSpeed ?? 0;
+    this.previewCurrent.set(Math.cos(currentAngle) * current, Math.sin(currentAngle) * current);
+    this.spectralTime = p ? this.previewWaveTime + 2.2 : time + (saved ? elapsed : 0);
     this.waveTime = this.spectralTime % WAVE_PERIOD_SEC;
     if (p) this.previewHour = p.hour ?? (this.previewHour + (p.playing ? dt * 0.2 : 0)) % 24;
     this.hour = p ? this.previewHour : world ? env.day * 24 : MENU_HOUR;
@@ -101,35 +143,41 @@ export class OceanAtmosphere {
     const overhead = Math.sin(angle);
     this.sunDirection.set(0.78 * across - 0.42 * overhead, 0.84 * overhead,
       -0.62 * across - 0.53 * overhead).normalize();
+    const heading = THREE.MathUtils.degToRad(p?.sunHeading ?? 0);
+    if (heading) {
+      this.sunDirection.set(
+        this.sunDirection.x * Math.cos(heading) - this.sunDirection.z * Math.sin(heading),
+        this.sunDirection.y,
+        this.sunDirection.x * Math.sin(heading) + this.sunDirection.z * Math.cos(heading),
+      );
+    }
     this.moonDirection.copy(this.sunDirection).negate();
     this.daylight = smoothStep(-0.16, 0.22, this.sunDirection.y);
     const twilight = (1 - smoothStep(0.02, 0.45, Math.abs(this.sunDirection.y))) * this.daylight;
     const storm = this.sky.storm;
     const cover = this.sky.cloudCover;
-    this.weatherTime = saved ? time : this.spectralTime;
+    this.weatherTime = p ? this.previewTime + 2.2 : saved ? time : this.spectralTime;
     const windAngle = 0.44 + (world ? Math.abs(this.seed % 811) / 811 * 0.62 : 0);
-    this.cloudWind.set(Math.cos(windAngle) * 1.55, Math.sin(windAngle) * 1.55);
+    const windSpeed = p?.wind ?? 1.55;
+    this.cloudWind.set(Math.cos(windAngle) * windSpeed, Math.sin(windAngle) * windSpeed);
     // Periodic texture space: wrap each layer independently before uploading
     // to GPU floats. Saved preview and room use the same world-time position.
-    const clock = p ? this.previewTime + 25 : time;
+    const advection = p ? this.previewAdvection + 25 : time;
     const sx = wrapCloud(environmentSeed * .61803398875 + .13);
     const sz = wrapCloud(environmentSeed * .41421356237 + .42);
     this.cloudDrift.set(
-      wrapCloud(sx - clock * this.cloudWind.x * .0024),
-      wrapCloud(sz - clock * this.cloudWind.y * .0024),
-      wrapCloud(sz - clock * .0051),
-      wrapCloud(sx + clock * .0023),
+      wrapCloud(sx - advection * Math.cos(windAngle) * 1.55 * .0024),
+      wrapCloud(sz - advection * Math.sin(windAngle) * 1.55 * .0024),
+      wrapCloud(sz - advection * .0051),
+      wrapCloud(sx + advection * .0023),
     );
     this.highCloudDrift.set(
-      wrapCloud(sx + sz - clock * .0072),
-      wrapCloud(sz - sx + clock * .0036),
+      wrapCloud(sx + sz - advection * .0072),
+      wrapCloud(sz - sx + advection * .0036),
     );
-    // Rain strength follows the evolving weather, not a synchronous oscillation across all drops.
-    const autoRain = smoothStep(.14, .84, (storm * .86 + cover * .14) * .88);
-    const rain = p?.precipitation == null || !Number.isFinite(p.precipitation)
-      ? autoRain
-      : THREE.MathUtils.clamp(p.precipitation, 0, 1);
-    this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain, ease);
+    // The visible column stays dry until enough cloud has formed overhead.
+    const ready = smoothStep(.48, .82, this.sky.cloudCover);
+    this.precipitation = THREE.MathUtils.lerp(this.precipitation, rain * ready, ease);
     // Maritime fog has its own seeded cycle; neither overcast nor rain forces it on.
     const fogPhase = autoTime / 333 + Math.abs((world ? this.seed : 0) % 563) / 563;
     const mist = 0.5 - 0.5 * Math.cos(fogPhase * 2 * Math.PI);
@@ -153,8 +201,8 @@ export class OceanAtmosphere {
     this.lightDirection.normalize();
     const horizonFade = smoothStep(0, 0.20, Math.abs(this.sunDirection.y));
     // Direct contrast recedes behind cloud while the sky itself becomes the broad fill.
-    this.keyIntensity = (0.13 + 1.96 * this.daylight) * (1 - overcast * 0.79) * horizonFade;
-    this.reflectionStrength = (0.44 + this.daylight * 0.56) * (1 - overcast * 0.89) * horizonFade;
+    this.keyIntensity = (0.13 + 1.96 * this.daylight) * (1 - overcast * 0.79) * horizonFade * this.cloudLight;
+    this.reflectionStrength = (0.44 + this.daylight * 0.56) * (1 - overcast * 0.89) * horizonFade * this.cloudLight;
     this.fillIntensity = 0.15 + 0.19 * this.daylight + 0.10 * overcast * this.daylight;
     this.hemiIntensity = 0.39 + (0.76 + 0.17 * overcast) * this.daylight;
     this.shadowRadius = 0.9 + overcast * 2.6;

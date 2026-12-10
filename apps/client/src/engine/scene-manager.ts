@@ -829,8 +829,10 @@ export class DriftSceneManager {
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
           this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
-        const flow = this.mode === 'room' && sky.sea.chop > .30
-          ? sampleOceanCurrent(sky.seed, this.camera.position.x, this.camera.position.z) : null;
+        const flow = sky.preview?.currentSpeed != null
+          ? { x: sky.previewCurrent.x, z: sky.previewCurrent.y }
+          : this.mode === 'room' && sky.sea.chop > .30
+            ? sampleOceanCurrent(sky.seed, this.camera.position.x, this.camera.position.z) : null;
         if (this.oceanRenderer.mesh.visible) this.oceanRenderer.setCurrent(flow?.x ?? 0, flow?.z ?? 0);
         else this.oceanExperiment?.setCurrent?.(flow?.x ?? 0, flow?.z ?? 0);
         this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
@@ -943,6 +945,10 @@ export class DriftSceneManager {
       lightStrength: sky.reflectionStrength,
       cloudDrift: sky.cloudDrift,
       highCloudDrift: sky.highCloudDrift,
+      cloudBands: sky.cloudBands,
+      cloudAltitudes: sky.cloudAltitudes,
+      cloudStructure: sky.cloudStructure,
+      cloudLight: sky.cloudLight,
     });
   }
 
@@ -973,6 +979,7 @@ export class DriftSceneManager {
         lightStrength: sky.reflectionStrength,
         storm: sky.sky.storm,
       });
+      this.oceanRenderer.setWaveDirection(sky.waveDirection);
       this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
       this.oceanRenderer.update(sky.waveTime);
     }

@@ -45,3 +45,11 @@
 - [Bliss 的云](https://github.com/X0nk/Bliss-Shader/blob/Stable/shaders/lib/volumetricClouds.glsl)和[地表雾](https://github.com/X0nk/Bliss-Shader/blob/Stable/shaders/lib/overworld_fog.glsl)分别计算，但沿用相同的天气参数、光方向。风暴与晴空的差别不是只用一张云贴图变色。
 - Drift 自写的轻量实现：用实际路径长度和海雾随高度下降的密度计算透射，天空和两种水面共用同一公式、同一太阳 / 月亮方向与光色。朝光源方向会亮一些，雾沿海面视线变厚，仰视不会把整片天染成同一色。标准画质对近处云体只额外做一次朝光采样；不新增渲染通道或贴图。前景普通模型仍沿用原本的指数距离雾；没移植 Minecraft 阴影图、逐样本遮挡、体素灯或时间累积。
 - 不把源码或贴图作为 MIT 资产搬入：[Photon 当前授权](https://github.com/sixthsurge/photon/blob/main/LICENSE)是定制协议，部分分发受限制；[Bliss 稳定版仓库授权](https://github.com/X0nk/Bliss-Shader/blob/Stable/LICENSE.md)保留权利。保留设计出处，Drift 自己实现这几条数学与表现规则。
+
+## 游戏内天气调试
+
+从「游戏设置 → 开发者调试 → 海况」进入。晴空静海、晴间多云、小雨、中雨、大雨、暴雨风暴、飓风海况和海雾使用成组参数；需要对比某个单项，选好预设后打开对应区块。时间和画质可以独立对照。光照滑块只调直射强度，保留环境补光，日月方位偏移同时改变天空、浪面和物体的受光方向。
+
+- **海浪与洋流**：海况决定主要波高、白沫和陡度；风浪方向偏移改变风浪分量，不改基础浮力采样的方向。推进时间倍率不改天气时钟；表层流速/方向在预览中只作用于水面渲染，不写入房间或存档，也不推动联机实体。
+- **云层与降雨**：低云云底与厚度、中云、高云使用独立相对倍率，不表示气象观测海拔。积云使用三维密度、边缘侵蚀与朝向日月的遮光；雨层云是较均匀的层状云，积雨云是向上伸展的深对流云体。参考 [NOAA 云属图解](https://www.noaa.gov/jetstream/clouds/ten-basic-clouds) 和 [Guerrilla Nubis](https://www.guerrilla-games.com/read/nubis-authoring-real-time-volumetric-cloudscapes-with-the-decima-engine)。沿用单次天空绘制，不引入外部光影代码或全屏体积雾积分。
+- **雨和风暴**：降雨增加遮蔽、减弱直射光；演变时云量先上升，再逐步放开落雨强度。不同强度保留粒子错时，海雾仍可单独开启。现有预设是一处观察位置的海况，不模拟飓风眼、螺旋雨带、局地降雨雷达或真实气压场。
