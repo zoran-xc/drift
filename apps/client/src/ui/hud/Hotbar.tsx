@@ -37,20 +37,23 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
           const slot = inventory[i] ?? null;
           const def = slot ? getItemDef(slot.itemId) : undefined;
           const active = i === selected;
+          const shortcut = t(formatKeyCode(keyBindings[action]));
+          const label = def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("快捷栏 {0}", i + 1);
           return (
-            <button
-              key={action}
-              type="button"
-              tabIndex={-1}
-              className={`hud-slot${active ? ' is-active' : ''}${slot ? '' : ' is-empty'}`}
-              onClick={() => onSelect(i)}
-              aria-pressed={active}
-              aria-label={def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("快捷栏 {0}", i + 1)}
-            >
-              <span className="hud-slot-key">{t(formatKeyCode(keyBindings[action]))}</span>
-              {slot && <ItemBadge itemId={slot.itemId} size={30} />}
-              {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
-            </button>
+            <div key={action} className="hud-slot-cell">
+              <button
+                type="button"
+                tabIndex={-1}
+                className={`hud-slot${active ? ' is-active' : ''}${slot ? '' : ' is-empty'}`}
+                onClick={() => onSelect(i)}
+                aria-pressed={active}
+                aria-label={`${label} · ${shortcut}`}
+              >
+                {slot && <ItemBadge itemId={slot.itemId} size={30} />}
+                {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
+              </button>
+              <span className={`hud-slot-key${active ? ' is-active' : ''}`} aria-hidden="true">{shortcut}</span>
+            </div>
           );
         })}
       </div>
