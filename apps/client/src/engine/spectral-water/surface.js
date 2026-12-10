@@ -47,12 +47,21 @@ uniform float uChop;
 ${CROSSING_SEAS}
 ${RAFT_WATER}
 varying vec3 vWorld;
-varying vec2 vSample;
+varying vec2 vSample, vFineSample;
+varying mat2 vFineJacobian;
 varying vec3 vDisturbance;
 
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vSample = w.xz;
+  // Break the short FFT tiles in world space: height, normals and folding share the warp.
+  vec2 w0 = vec2(.106,.092), w1 = vec2(-.161,.067), w2 = vec2(.213,-.239);
+  vec2 d0 = vec2(1.9,-1.4), d1 = vec2(1.4,1.8), d2 = vec2(.62,.52);
+  vec3 phase = vec3(dot(w.xz,w0), dot(w.xz,w1), dot(w.xz,w2));
+  vec3 warp = sin(phase), deriv = cos(phase);
+  vFineSample = w.xz + d0 * warp.x + d1 * warp.y + d2 * warp.z;
+  vFineJacobian = mat2(1.0) + outerProduct(d0 * deriv.x, w0)
+    + outerProduct(d1 * deriv.y, w1) + outerProduct(d2 * deriv.z, w2);
   float distanceToEye = distance(w.xz, cameraPosition.xz);
   // Filter displacement by local vertex spacing, not by screen-space triangle edges.
   float grid = max(abs(position.x), abs(position.z));
@@ -60,7 +69,7 @@ void main() {
   vec3 mip = max(vec3(0.0), log2(vec3(spacing * 256.0) / uLength.xyz));
   vec3 displacement = textureLod(uDisp0, w.xz / uLength.x, mip.x).xyz
     + textureLod(uDisp1, w.xz / uLength.y, mip.y).xyz * (1.0 - smoothstep(95.0, 190.0, distanceToEye))
-    + textureLod(uDisp2, w.xz / uLength.z, mip.z).xyz * (1.0 - smoothstep(12.0, 50.0, distanceToEye));
+    + textureLod(uDisp2, vFineSample / uLength.z, mip.z).xyz * (1.0 - smoothstep(12.0, 50.0, distanceToEye));
   vec4 q = raftPhases(vSample);
   float nearRaft = raftBlend(vSample);
   float sharedHeight = dot(vec4(sin(q.x), cos(q.y), sin(q.z), cos(q.w)), vec4(.22,.18,.09,.04)) * uWaveScale;
@@ -101,7 +110,8 @@ uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
 uniform vec3 uFogColor;
 ${RAFT_WATER}
 varying vec3 vWorld;
-varying vec2 vSample;
+varying vec2 vSample, vFineSample;
+varying mat2 vFineJacobian;
 varying vec3 vDisturbance;
 ${UNDERWATER_SURFACE}
 
@@ -111,12 +121,12 @@ void main() {
   vec3 V = view / max(depth, 0.0001);
   vec3 L = normalize(uLightDirection);
   vec2 p0 = vSample / uLength.x, p1 = vSample / uLength.y;
-  vec2 p2 = vSample / uLength.z, p3 = vSample / uLength.w;
+  vec2 p2 = vFineSample / uLength.z, p3 = vFineSample / uLength.w;
   float mid = 1.0 - smoothstep(70.0, 168.0, depth);
   float fine = 1.0 - smoothstep(12.0, 50.0, depth);
   vec4 s0 = texture2D(uSlope0, p0), s1 = texture2D(uSlope1, p1);
   vec4 s2 = texture2D(uSlope2, p2), s3 = texture2D(uSlope3, p3);
-  vec2 slope = clamp(s0.xy + s1.xy * mid + s2.xy * fine + s3.xy * fine * 0.40, -4.0, 4.0);
+  vec2 slope = clamp(s0.xy + s1.xy * mid + ((s2.xy + s3.xy * 0.40) * vFineJacobian) * fine, -4.0, 4.0);
   vec4 q = raftPhases(vSample);
   vec4 g = vec4(cos(q.x), -sin(q.y), cos(q.z), -sin(q.w)) * vec4(.22,.18,.09,.04) * uWaveScale;
   vec2 nearSlope = vec2(dot(g,vec4(.14,0.,.08,.21)), dot(g,vec4(0.,.11,.09,-.17)));
@@ -142,7 +152,10 @@ void main() {
   vec3 H = normalize(L + V + vec3(0.0, 0.0001, 0.0));
   float shininess = mix(185.0, 44.0, clamp(uChop * 0.75 + sqrt(unresolved), 0.0, 1.0));
   float nh = max(0.0, dot(N, H));
-  color += uSunColor * uReflection * (1.8 * pow(nh, shininess) + 0.10 * pow(nh, 12.0));
+  // Keep moon glints, but do not light up the whole repeating shoulder of each ripple.
+  float glint = mix(1.08, 1.8, uDaylight) * pow(nh, shininess);
+  float sheen = mix(.026, .10, uDaylight) * pow(nh, 12.0);
+  color += uSunColor * uReflection * (glint + sheen);
 
   // Values below 1 correspond to spectral horizontal convergence. Time history
   // is already in .a: the patches persist and dissolve after the wave unfolds.
