@@ -1,6 +1,13 @@
 import type { EquipmentSlot } from '../types/world.js';
 import { solidWaterBody, type MaterialWaterBody } from './water-materials.js';
 
+export const RESOURCE_STACK_LIMIT = 20;
+export const LEGACY_RESOURCE_STACK_LIMIT = 64;
+
+export function isParcelResource(itemId: string): boolean {
+  return itemId === 'plank' || itemId === 'plastic' || itemId === 'palm_leaf';
+}
+
 export type ItemCategory = 'resource' | 'tool' | 'block' | 'consumable' | 'debug';
 
 export interface ItemDef {
@@ -23,7 +30,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     waterBody: { material: 'wood', massKg: 3, volumeM3: .0054 },
     name: '木板',
     category: 'resource',
-    maxStack: 64,
+    maxStack: RESOURCE_STACK_LIMIT,
     colorHex: 0xc28e5c,
     description: '四块可铺一格木甲板',
   },
@@ -32,16 +39,16 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     waterBody: solidWaterBody('plastic', .006),
     name: '塑料',
     category: 'resource',
-    maxStack: 64,
+    maxStack: RESOURCE_STACK_LIMIT,
     colorHex: 0x5aa9e6,
     description: '两份可在甲板底下加装一只浮筒',
   },
   palm_leaf: {
     id: 'palm_leaf',
     waterBody: { material: 'wood', massKg: .14, volumeM3: .0014 },
-    name: '棕榈叶',
+    name: '植物纤维',
     category: 'resource',
-    maxStack: 64,
+    maxStack: RESOURCE_STACK_LIMIT,
     colorHex: 0x6ab04c,
     description: '从海上收集的植物纤维',
   },

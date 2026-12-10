@@ -10,13 +10,13 @@ const leafBody = (count: number): MaterialWaterBody => ({ material: 'wood', mass
 export const FLOTSAM_VARIANTS = {
   plank: { name: '漂流木板', itemId: 'plank', count: 1, radius: .39, waterBody: solidWaterBody('wood', .025) },
   'plank-pair': { name: '两块漂流木板', itemId: 'plank', count: 2, radius: .42, waterBody: solidWaterBody('wood', .05) },
-  'plank-bundle': { name: '一捆漂流木板', itemId: 'plank', count: 3, radius: .47, waterBody: solidWaterBody('wood', .075) },
+  'plank-bundle': { name: '三块漂流木板', itemId: 'plank', count: 3, radius: .47, waterBody: solidWaterBody('wood', .075) },
   log: { name: '小原木', itemId: 'plank', count: 2, radius: .48, waterBody: solidWaterBody('wood', .065) },
   'heavy-log': { name: '大原木', itemId: 'plank', count: 4, radius: .62, waterBody: solidWaterBody('wood', .15) },
-  leaf: { name: '棕榈叶', itemId: 'palm_leaf', count: 1, radius: .23, waterBody: leafBody(1) },
-  'leaf-pair': { name: '两片棕榈叶', itemId: 'palm_leaf', count: 2, radius: .27, waterBody: leafBody(2) },
-  'leaf-bundle': { name: '一叠棕榈叶', itemId: 'palm_leaf', count: 3, radius: .30, waterBody: leafBody(3) },
-  'plastic-shard': { name: '塑料碎片', itemId: 'plastic', count: 1, radius: .17, waterBody: solidWaterBody('plastic', .003) },
+  leaf: { name: '植物纤维', itemId: 'palm_leaf', count: 1, radius: .23, waterBody: leafBody(1) },
+  'leaf-pair': { name: '两份植物纤维', itemId: 'palm_leaf', count: 2, radius: .27, waterBody: leafBody(2) },
+  'leaf-bundle': { name: '三份植物纤维', itemId: 'palm_leaf', count: 3, radius: .30, waterBody: leafBody(3) },
+  'plastic-shard': { name: '蓝色塑料块', itemId: 'plastic', count: 1, radius: .17, waterBody: solidWaterBody('plastic', .003) },
   'plastic-bottle': { name: '塑料瓶', itemId: 'plastic', count: 1, radius: .22, waterBody: { material: 'plastic', massKg: .17, volumeM3: .0012 } },
   'plastic-jug': { name: '洗涤剂壶', itemId: 'plastic', count: 2, radius: .28, waterBody: { material: 'plastic', massKg: .37, volumeM3: .004 } },
   'plastic-can': { name: '塑料罐', itemId: 'plastic', count: 2, radius: .22, waterBody: { material: 'plastic', massKg: .24, volumeM3: .002 } },
@@ -46,6 +46,28 @@ export const FLOTSAM_SEEDS: readonly (FlotsamPosition & { kind: FlotsamKind; yaw
 
 export function isFlotsamKind(raw: unknown): raw is FlotsamKind {
   return typeof raw === 'string' && Object.hasOwn(FLOTSAM_VARIANTS, raw);
+}
+
+/** Deterministic by slot and generation, identical in every client and on the host. */
+export function getFlotsamVisualIndex(index: number, generation = 0): number {
+  return (index * 3 + generation) % 8;
+}
+
+export function getFlotsamPhysicalShape(kind: FlotsamKind, look: number): {
+  radius: number; waterBody: MaterialWaterBody;
+} {
+  const { radius, waterBody } = FLOTSAM_VARIANTS[kind];
+  const crushed = kind === 'plastic-bottle' && look % 8 >= 4;
+  const fuelCan = kind === 'plastic-jug' && look % 3 === 2;
+  if (!crushed && !fuelCan) return { radius, waterBody };
+  return {
+    radius: radius * (crushed ? .88 : 1.08),
+    waterBody: {
+      material: waterBody.material,
+      massKg: waterBody.massKg * (crushed ? 1 : 1.28),
+      volumeM3: waterBody.volumeM3 * (crushed ? .52 : 1.15),
+    },
+  };
 }
 
 export interface FlotsamBody extends FlotsamPosition {

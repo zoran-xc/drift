@@ -6,7 +6,8 @@ import {
   ClientMessage,
   DEFAULT_AVATAR_DNA,
   FLOTSAM_SEEDS,
-  FLOTSAM_VARIANTS,
+  getFlotsamPhysicalShape,
+  getFlotsamVisualIndex,
   GAME_CONFIG,
   PROTOCOL_VERSION,
   ServerMessage,
@@ -27,7 +28,7 @@ import {
   RAFT_DECK_TOP_Y,
   sampleOceanCurrent,
   getTerrainHeight,
-  getItemWaterBody,
+  getWorldDropBody,
   migrateWorldSnapshot,
   sanitizeAvatarDNA,
   type ChatBroadcastPayload,
@@ -42,7 +43,7 @@ import {
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
 import { mergeTouchingLeaves, placeUpstreamFlotsam, recycleFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
-import { DROP_RADIUS, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
+import { mergeTouchingParcels, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { craftInventoryRecipe } from '../systems/crafting-system.js';
@@ -238,7 +239,7 @@ export class WorldRoom extends Room<WorldRoomState> {
           }
           return;
         }
-        const { radius, waterBody: { massKg, volumeM3 } } = FLOTSAM_VARIANTS[body.kind];
+        const { radius, waterBody: { massKg, volumeM3 } } = getFlotsamPhysicalShape(body.kind, getFlotsamVisualIndex(index, body.generation));
         stepFloatingBody(body, radius, swimmers, construct, sampleOceanCurrent(seed, body.x, body.z), dt,
           floatingResponse(volumeM3, massKg), canFloatAt);
         if (recycleFlotsam(body, index, origin, seed, swimmers, construct)) {
@@ -256,11 +257,12 @@ export class WorldRoom extends Room<WorldRoomState> {
           stepWorldDrop(body, dropConstruct, this.state.worldSeed, dt, now);
         }
         if (body.phase === 'floating' && Math.abs(body.y - GAME_CONFIG.SEA_LEVEL) < 0.25) {
-          const { massKg, volumeM3 } = getItemWaterBody(body.itemId);
-          stepFloatingBody(body, DROP_RADIUS, swimmers, dropConstruct, sampleOceanCurrent(seed, body.x, body.z), dt,
-            floatingResponse(volumeM3 * body.count, massKg * body.count), canFloatAt);
+          const { radius, waterBody: { massKg, volumeM3 } } = getWorldDropBody(body.itemId, body.count);
+          stepFloatingBody(body, radius, swimmers, dropConstruct, sampleOceanCurrent(seed, body.x, body.z), dt,
+            floatingResponse(volumeM3, massKg), canFloatAt);
         }
       });
+      mergeTouchingParcels(this.state.drops.values(), id => this.state.drops.delete(id));
     }, this.patchRate);
   }
 

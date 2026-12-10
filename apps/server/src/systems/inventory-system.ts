@@ -2,6 +2,8 @@ import {
   GAME_CONFIG,
   ITEM_REGISTRY,
   getItemDef,
+  isParcelResource,
+  LEGACY_RESOURCE_STACK_LIMIT,
   type DebugGiveItemPayload,
   type InventoryDropPayload,
   type InventoryMovePayload,
@@ -37,6 +39,7 @@ export function normalizeInventory(
     return result;
   }
 
+  const legacyExcess: { index: number; count: number }[] = [];
   for (let i = 0; i < GAME_CONFIG.INVENTORY_SIZE; i++) {
     const entry = raw[i];
     if (!isRecord(entry) || typeof entry.itemId !== 'string') {
@@ -55,12 +58,20 @@ export function normalizeInventory(
       itemId: def.id,
       count: Math.min(floored, def.maxStack),
     };
+    if (isParcelResource(def.id) && floored > def.maxStack) {
+      legacyExcess.push({ index: i, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
+    }
     if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
       slot.durability = entry.durability;
     }
     result[i] = slot;
   }
 
+  for (const { index, count } of legacyExcess) {
+    const original = result[index]!;
+    // Retain any units that physically cannot fit, without raising capacity for later additions.
+    original.count += addItemToInventory(result, original.itemId, count).remaining;
+  }
   return result;
 }
 
@@ -145,7 +156,7 @@ export function moveInventorySlot(
   const target = slots[toSlot] ?? null;
 
   if (splitHalf === true && source.count >= 2 && target === null) {
-    const moveCount = Math.floor(source.count / 2);
+    const moveCount = Math.min(def.maxStack, Math.floor(source.count / 2));
     const nextSlot: InventorySlot = {
       itemId: source.itemId,
       count: moveCount,
@@ -159,8 +170,13 @@ export function moveInventorySlot(
   }
 
   if (target === null) {
-    slots[toSlot] = source;
-    slots[fromSlot] = null;
+    if (source.count > def.maxStack) {
+      slots[toSlot] = { ...source, count: def.maxStack };
+      source.count -= def.maxStack;
+    } else {
+      slots[toSlot] = source;
+      slots[fromSlot] = null;
+    }
     return true;
   }
 

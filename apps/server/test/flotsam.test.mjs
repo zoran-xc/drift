@@ -45,7 +45,7 @@ test('pickup checks distance and generation, grants variant yield once, and keep
   state.flotsam.push(body);
   const player = { x: 50, y: GAME_CONFIG.SEA_LEVEL, z: 0 };
   state.players.set('p', player);
-  const playerSave = { inventory: [{ itemId: 'plank', count: 62 }] };
+  const playerSave = { inventory: [{ itemId: 'plank', count: 18 }] };
   let updates = 0;
   let messages = 0;
   const ctx = {
@@ -60,12 +60,12 @@ test('pickup checks distance and generation, grants variant yield once, and keep
   assert.equal(updates, 0);
   pickup(2);
   assert.equal(body.active, true);
-  assert.equal(playerSave.inventory[0].count, 62);
+  assert.equal(playerSave.inventory[0].count, 18);
   assert.equal(messages, 1);
   playerSave.inventory.push(null);
   pickup(2);
   pickup(2);
   assert.equal(body.active, false);
   assert.equal(updates, 1);
-  assert.equal(playerSave.inventory[0].count + playerSave.inventory[1].count, 62 + FLOTSAM_VARIANTS['plank-bundle'].count);
+  assert.equal(playerSave.inventory[0].count + playerSave.inventory[1].count, 18 + FLOTSAM_VARIANTS['plank-bundle'].count);
 });

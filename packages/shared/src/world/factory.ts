@@ -1,7 +1,8 @@
 import { GAME_CONFIG } from '../config/game-config.js';
-import { ITEM_REGISTRY } from '../registries/items.js';
+import { isParcelResource, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
+import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
 import { FLOTSAM_SEEDS, isFlotsamKind, type FlotsamSaveData } from './flotsam.js';
 
 export const WORLD_SCHEMA_VERSION = 1 as const;
@@ -10,13 +11,14 @@ export const MAX_WORLD_DROPS = 80;
 function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const seen = new Set<string>();
+  const maxMigratedDrops = MAX_WORLD_DROPS * Math.ceil(LEGACY_RESOURCE_STACK_LIMIT / RESOURCE_STACK_LIMIT);
   const drops: WorldDropSaveData[] = [];
-  for (const entry of raw.slice(0, MAX_WORLD_DROPS)) {
+  for (const entry of raw.slice(0, maxMigratedDrops)) {
     if (!entry || typeof entry !== 'object') continue;
     const d = entry as WorldDropSaveData;
     if (typeof d.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(d.id) || seen.has(d.id)
       || typeof d.itemId !== 'string' || !Object.hasOwn(ITEM_REGISTRY, d.itemId)
-      || !Number.isInteger(d.count) || d.count < 1 || d.count > ITEM_REGISTRY[d.itemId]!.maxStack
+      || !Number.isInteger(d.count) || d.count < 1 || d.count > (isParcelResource(d.itemId) ? LEGACY_RESOURCE_STACK_LIMIT : ITEM_REGISTRY[d.itemId]!.maxStack)
       || !['air', 'raft', 'floating', 'sinking', 'settled'].includes(d.phase)
       || ![d.x, d.y, d.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
       || ![d.vx, d.vy, d.vz].every((n) => Number.isFinite(n) && Math.abs(n) <= 150)
@@ -28,7 +30,21 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
       ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
     drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed });
   }
-  return drops;
+  return drops.flatMap(drop => {
+    const counts = splitWorldDropCount(drop.itemId, drop.count);
+    if (counts.length === 1) return [drop];
+    const originalHalfHeight = getWorldDropBody(drop.itemId, 1).halfHeight;
+    return counts.map((count, index) => {
+      let id = drop.id;
+      if (index > 0) {
+        let suffix = index;
+        do { id = `${drop.id.slice(0, 68)}-parcel-${suffix++}`; } while (seen.has(id));
+        seen.add(id);
+      }
+      const body = getWorldDropBody(drop.itemId, count);
+      return { ...drop, id, count, y: drop.y + body.halfHeight - originalHalfHeight };
+    });
+  });
 }
 
 function normalizeFlotsam(raw: unknown): FlotsamSaveData[] | undefined {

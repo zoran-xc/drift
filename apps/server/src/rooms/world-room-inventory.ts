@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@colyseus/core';
-import { FLOTSAM_VARIANTS, MAX_WORLD_DROPS, type WorldSnapshot } from '@drift/shared';
+import { FLOTSAM_VARIANTS, MAX_WORLD_DROPS, splitWorldDropCount, type WorldSnapshot } from '@drift/shared';
 import {
   addItemToInventory,
   moveInventorySlot,
@@ -12,7 +12,7 @@ import {
 } from '../systems/inventory-system.js';
 import { moveInventoryEquipment, parseInventoryEquipmentMovePayload } from '../systems/inventory-equipment-system.js';
 import { findFlotsamForPickup, retireFlotsam } from '../systems/flotsam-system.js';
-import { releaseWorldDrop } from '../systems/world-drop-system.js';
+import { releaseWorldDrop, setWorldDropCount } from '../systems/world-drop-system.js';
 import { WorldDropState, type WorldRoomState } from './world-state.js';
 
 
@@ -24,23 +24,6 @@ export interface RoomInventoryContext {
   worldTimeMs: number;
   sendInventoryToClient: (client: Client, userId: string) => void;
   sendSystemMessageToClient: (client: Client, text: string) => void;
-}
-
-function evictOldestDropIfNeeded(state: WorldRoomState): void {
-  while (state.drops.size >= MAX_WORLD_DROPS) {
-    let oldestKey: string | null = null;
-    let oldestCreatedAt = Infinity;
-    state.drops.forEach((drop, key) => {
-      if (drop.createdAt < oldestCreatedAt) {
-        oldestCreatedAt = drop.createdAt;
-        oldestKey = key;
-      }
-    });
-    if (!oldestKey) {
-      break;
-    }
-    state.drops.delete(oldestKey);
-  }
 }
 
 export function processInventoryMove(
@@ -101,19 +84,29 @@ export function processInventoryDrop(
   if (!payload) {
     return;
   }
-  const removed = removeItemFromSlot(playerSave.inventory, payload.slot, payload.count);
-  if (!removed) {
+  const item = playerSave.inventory[payload.slot];
+  if (!item) return;
+  const quantities = splitWorldDropCount(item.itemId, Math.min(item.count, payload.count ?? 1));
+  if (ctx.state.drops.size + quantities.length > MAX_WORLD_DROPS) {
+    ctx.sendSystemMessageToClient(client, '掉落物太多，无法继续丢弃');
     return;
   }
 
-  evictOldestDropIfNeeded(ctx.state);
+  const removed = removeItemFromSlot(playerSave.inventory, payload.slot, payload.count);
+  if (!removed) return;
 
-  const drop = Object.assign(
-    new WorldDropState(),
-    releaseWorldDrop(removed.itemId, playerState, ctx.snapshot.constructs[0]),
-    { id: randomUUID(), count: removed.count, createdAt: ctx.worldTimeMs },
-  );
-  ctx.state.drops.set(drop.id, drop);
+  for (const [index, count] of quantities.entries()) {
+    const aim = quantities.length > 1
+      ? { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture,
+        yaw: playerState.yaw + (index - (quantities.length - 1) / 2) * .36 }
+      : playerState;
+    const drop = Object.assign(
+      new WorldDropState(),
+      releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count),
+      { id: randomUUID(), count, createdAt: ctx.worldTimeMs },
+    );
+    ctx.state.drops.set(drop.id, drop);
+  }
 
   ctx.snapshot.updatedAt = Date.now();
   ctx.sendInventoryToClient(client, userId);
@@ -175,7 +168,7 @@ export function processPickupDrop(
     if (remaining <= 0) {
       ctx.state.drops.delete(drop.id);
     } else {
-      drop.count = remaining;
+      setWorldDropCount(drop, remaining);
     }
     ctx.snapshot.updatedAt = Date.now();
     ctx.sendInventoryToClient(client, userId);
