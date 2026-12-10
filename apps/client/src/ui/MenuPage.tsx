@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t } from '../i18n/language.js';
 
 /** The menu owns the left column; the game canvas remains visible and interactive outside it. */
-export function MenuPage({ title, onBack, wide = false, children }: {
+export function MenuPage({ title, onBack, wide = false, navigation, children }: {
   title: string;
   onBack: () => void;
   wide?: boolean;
+  navigation?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -27,11 +28,14 @@ export function MenuPage({ title, onBack, wide = false, children }: {
 
   return (
     <section className={`dx-stage dx-stage--page${wide ? ' dx-stage--page-wide' : ''}`} aria-labelledby={titleId}>
-      <header className="dx-page-header">
-        <span className="dx-page-brand">{t('浮木')}</span>
-        <button type="button" className="dx-page-back" ref={backButton} onClick={onBack}>
-          <span aria-hidden="true">‹</span> {t('返回')}
-        </button>
+      <header className={`dx-page-header${navigation ? ' dx-page-header--navigation' : ''}`}>
+        <div className="dx-page-header-start">
+          <span className="dx-page-brand">{t('浮木')}</span>
+          <button type="button" className="dx-page-back" ref={backButton} onClick={onBack}>
+            <span aria-hidden="true">‹</span> {t('返回')}
+          </button>
+        </div>
+        {navigation}
       </header>
       <div className="dx-page-pane">
         <h2 className="dx-title dx-page-title" id={titleId}>{title}</h2>

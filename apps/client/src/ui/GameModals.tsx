@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { formatError, formatTimestamp } from './format.js';
+import { DxSelect } from './kit/Select.js';
 import { MenuPage } from './MenuPage.js';
 import {
   CloseIcon,
@@ -282,14 +283,14 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
               <input className="game-input" value={seedInput} inputMode="numeric"
                 onChange={(event) => setSeedInput(event.target.value)} />
             </label>
-            <label className="game-field">
-              <span>{t('难度')}</span>
-              <select className="game-input" value={mode}
-                onChange={(event) => setMode(event.target.value === 'chill' ? 'chill' : 'standard')}>
-                <option value="standard">{t('标准')}</option>
-                <option value="chill">{t('轻松')}</option>
-              </select>
-            </label>
+            <div className="game-field">
+              <label htmlFor="world-difficulty">{t('难度')}</label>
+              <DxSelect<'standard' | 'chill'> id="world-difficulty" label={t('难度')} value={mode} onChange={setMode}
+                options={[
+                  { value: 'standard', label: t('标准') },
+                  { value: 'chill', label: t('轻松') },
+                ]} />
+            </div>
           </details>
           <button type="submit" className="game-btn game-btn--primary" disabled={busy || connecting}>
             {busy || connecting ? t('正在进入…') : t('创建并进入')}

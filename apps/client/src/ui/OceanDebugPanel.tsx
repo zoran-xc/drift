@@ -2,6 +2,7 @@ import { t } from '../i18n/language.js';
 import { useState } from 'react';
 import type { OceanPreviewControls } from '../engine/ocean-atmosphere.js';
 import type { WaterImpactMaterial } from '@drift/shared';
+import { DxSelect } from './kit/Select.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 
 export interface OceanDebugState {
@@ -77,16 +78,26 @@ export function OceanDebugPanel({ state, onChange }: {
           </button>
         </div>
         <div className="studio-ocean-pair">
-          <label>{t("降雨")}<select value={controls.precipitation ?? 'auto'} onChange={(e) => update({
-              precipitation: e.currentTarget.value === 'auto' ? null : +e.currentTarget.value,
-            })}>
-              <option value="auto">{t("跟随天气")}</option><option value="0">{t("无雨")}</option><option value="0.38">{t("小雨")}</option><option value="0.86">{t("风雨")}</option>
-            </select>
-          </label>
-          <label>{t("画质")}<select value={quality} onChange={(e) => updateGraphics({ quality: e.currentTarget.value as typeof quality })}>
-              <option value="low">{t("流畅")}</option><option value="medium">{t("标准")}</option><option value="high">{t("高画质")}</option>
-            </select>
-          </label>
+          <div className="dx-select-field">
+            <label htmlFor="ocean-precipitation">{t("降雨")}</label>
+            <DxSelect id="ocean-precipitation" label={t("降雨")} value={String(controls.precipitation ?? 'auto')}
+              onChange={(value) => update({ precipitation: value === 'auto' ? null : +value })}
+              options={[
+                { value: 'auto', label: t("跟随天气") },
+                { value: '0', label: t("无雨") },
+                { value: '0.38', label: t("小雨") },
+                { value: '0.86', label: t("风雨") },
+              ]} />
+          </div>
+          <div className="dx-select-field">
+            <label htmlFor="ocean-quality">{t("画质")}</label>
+            <DxSelect<typeof quality> id="ocean-quality" label={t("画质")} value={quality}
+              onChange={(value) => updateGraphics({ quality: value })} options={[
+                { value: 'low', label: t("流畅") },
+                { value: 'medium', label: t("标准") },
+                { value: 'high', label: t("高画质") },
+              ]} />
+          </div>
         </div>
       </section>
       <section className="studio-section">
@@ -98,10 +109,11 @@ export function OceanDebugPanel({ state, onChange }: {
             onClick={() => onChange({ ...state, probe: !state.probe })}>{t("折射标尺")}</button>
         </div>
         <div className="studio-ocean-pair studio-ocean-drop">
-          <label>{t("测试块")}<select value={material} onChange={(e) => setMaterial(e.currentTarget.value as WaterImpactMaterial)}>
-              {Object.entries(MATERIALS).map(([key, name]) => <option key={key} value={key}>{t(name)}</option>)}
-            </select>
-          </label>
+          <div className="dx-select-field">
+            <label htmlFor="ocean-material">{t("测试块")}</label>
+            <DxSelect<WaterImpactMaterial> id="ocean-material" label={t("测试块")} value={material} onChange={setMaterial}
+              options={(Object.keys(MATERIALS) as WaterImpactMaterial[]).map((key) => ({ value: key, label: t(MATERIALS[key]) }))} />
+          </div>
           <button type="button" className="studio-chip" onClick={() => onChange({
             ...state, controls: { ...controls, playing: true },
             drop: { id: (state.drop?.id ?? 0) + 1, material },

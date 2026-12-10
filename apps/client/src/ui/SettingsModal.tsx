@@ -2,6 +2,8 @@ import { allowPreparedRoomReload, prepareRoomForReload } from '../net/room-clien
 import { showLoadingScreen } from './loading-screen.js';
 import { formatTimestamp } from './format.js';
 import { MenuPage } from './MenuPage.js';
+import { DxMenuTabs } from './kit/MenuTabs.js';
+import { DxSelect } from './kit/Select.js';
 import { getLanguage, setLanguage, t } from '../i18n/language.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -20,7 +22,7 @@ import { useAppStore } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import { RefreshIcon } from './icons.js';
 
-type SettingsTab = 'controls' | 'keybindings' | 'graphics' | 'version';
+type SettingsTab = 'controls' | 'keybindings' | 'graphics' | 'interface' | 'version';
 
 const GROUP_LABELS: Record<KeyBindingGroup, string> = {
   movement: '移动与游泳',
@@ -156,51 +158,33 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
   }
 
   return (
-    <MenuPage title={t("游戏设置")} onBack={onClose} wide>
+    <MenuPage title={t("游戏设置")} onBack={onClose} wide navigation={
+      <DxMenuTabs<SettingsTab> id="settings" label={t("设置分类")} value={tab} onChange={setTab}
+        tabs={[
+          { value: 'controls', label: t("操作") },
+          { value: 'keybindings', label: <>{t("键位")}{duplicatedCodes.size > 0 &&
+            <span className="tab-warn-dot" title={t("存在重复键位")} />}</> },
+          { value: 'graphics', label: t("画面") },
+          { value: 'interface', label: t("界面") },
+          { value: 'version', label: t("版本") },
+        ]} />
+    }>
       <div className="dx-page-settings">
-        <div className="settings-tabs" role="tablist" aria-label={t("设置分类")}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'controls'}
-            className={`settings-tab ${tab === 'controls' ? 'is-active' : ''}`}
-            onClick={() => setTab('controls')}
-          >{t("操作")}</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'keybindings'}
-            className={`settings-tab ${tab === 'keybindings' ? 'is-active' : ''}`}
-            onClick={() => setTab('keybindings')}
-          >{t("键位")}{duplicatedCodes.size > 0 && <span className="tab-warn-dot" title={t("存在重复键位")} />}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'graphics'}
-            className={`settings-tab ${tab === 'graphics' ? 'is-active' : ''}`}
-            onClick={() => setTab('graphics')}
-          >{t("画面")}</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'version'}
-            className={`settings-tab ${tab === 'version' ? 'is-active' : ''}`}
-            onClick={() => setTab('version')}
-          >{t("版本")}</button>
-        </div>
-
-        <div className="dialog-body settings-body">
-          <div className="setting-row">
-            <div className="setting-label"><label htmlFor="drift-language">{t("语言")}</label></div>
-            <div className="setting-control">
-              <select id="drift-language" className="game-input" value={getLanguage()}
-                onChange={(event) => setLanguage(event.currentTarget.value === 'en' ? 'en' : 'zh-CN')}>
-                <option value="zh-CN" lang="zh-CN">简体中文</option>
-                <option value="en" lang="en">English</option>
-              </select>
+        <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-${tab}`} className="dialog-body settings-body">
+          {tab === 'interface' && (
+            <div className="settings-section">
+              <div className="setting-row">
+                <div className="setting-label"><label htmlFor="drift-language">{t("语言")}</label></div>
+                <div className="setting-control">
+                  <DxSelect id="drift-language" label={t("语言")} value={getLanguage()} onChange={setLanguage}
+                    options={[
+                      { value: 'zh-CN', label: '简体中文', lang: 'zh-CN' },
+                      { value: 'en', label: 'English', lang: 'en' },
+                    ]} />
+                </div>
+              </div>
             </div>
-          </div>
+          )}
           {tab === 'controls' && (
             <div className="settings-section">
               <div className="setting-row">
@@ -211,6 +195,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("鼠标灵敏度")}
                     min={0.1}
                     max={3.0}
                     step={0.05}
@@ -233,6 +218,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("光标灵敏度")}
                     min={0.1}
                     max={3.0}
                     step={0.05}
@@ -255,6 +241,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("视角灵敏度")}
                     min={0.1}
                     max={3.0}
                     step={0.05}
@@ -432,6 +419,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("视野角度 (FOV)")}
                     min={55}
                     max={110}
                     step={1}
@@ -447,19 +435,13 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                   <span>{t("海洋与画面品质")}</span>
                   <small>{t("实时调整海面网格细分度与渲染分辨率")}</small>
                 </div>
-                <div className="segment-group">
-                  {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      className={`segment-btn ${
-                        settings.graphics.quality === q ? 'is-active' : ''
-                      }`}
-                      onClick={() => updateGraphics({ quality: q })}
-                    >
-                      {q === 'low' ? t("流畅") : q === 'medium' ? t("标准") : t("高画质")}
-                    </button>
-                  ))}
+                <div className="setting-control">
+                  <DxSelect<GraphicsQuality> label={t("海洋与画面品质")} value={settings.graphics.quality}
+                    onChange={(quality) => updateGraphics({ quality })} options={[
+                      { value: 'low', label: t("流畅") },
+                      { value: 'medium', label: t("标准") },
+                      { value: 'high', label: t("高画质") },
+                    ]} />
                 </div>
               </div>
 
@@ -490,6 +472,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("主音量")}
                     min={0}
                     max={1}
                     step={0.05}
@@ -511,6 +494,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 <div className="setting-control">
                   <input
                     type="range"
+                    aria-label={t("海浪环境音")}
                     min={0}
                     max={1}
                     step={0.05}
@@ -529,28 +513,17 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
 
           {tab === 'version' && (
             <div className="settings-section">
-              <div className="version-info-grid">
-                <div className="version-kv">
-                  <span>{t("客户端版本")}</span>
-                  <strong>v{APP_VERSION}</strong>
+              <dl className="dx-version-list">
+                <div><dt>{t("客户端版本")}</dt><dd>v{APP_VERSION}</dd></div>
+                <div><dt>{t("联机协议版本")}</dt><dd>v{PROTOCOL_VERSION}</dd></div>
+                <div><dt>{t("世界存档架构")}</dt><dd>v{WORLD_SCHEMA_VERSION}</dd></div>
+                <div>
+                  <dt>{t("服务端在线版本")}</dt>
+                  <dd>{versionReport?.server
+                    ? t("v{0} (协议 v{1})", versionReport.server.appVersion, versionReport.server.protocolVersion)
+                    : t("未检测到")}</dd>
                 </div>
-                <div className="version-kv">
-                  <span>{t("联机协议版本")}</span>
-                  <strong>v{PROTOCOL_VERSION}</strong>
-                </div>
-                <div className="version-kv">
-                  <span>{t("世界存档架构")}</span>
-                  <strong>Schema v{WORLD_SCHEMA_VERSION}</strong>
-                </div>
-                <div className="version-kv">
-                  <span>{t("服务端在线版本")}</span>
-                  <strong>
-                    {versionReport?.server
-                      ? t("v{0} (协议 v{1})", versionReport.server.appVersion, versionReport.server.protocolVersion)
-                      : t("未检测到")}
-                  </strong>
-                </div>
-              </div>
+              </dl>
 
               <p className="version-hint">{t(inRoom && versionReport?.check.needsUpdate ? "更新不会打断这局。手动安装前会先保护进度。" : "更新不会删除本地存档。")}</p>
 

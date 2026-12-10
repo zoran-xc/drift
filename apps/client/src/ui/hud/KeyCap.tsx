@@ -25,9 +25,9 @@ function MouseCap({ button, size }: { button: string; size: 'sm' | 'md' }) {
         <rect x="1" y="1" width="14" height="20" rx="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
         <line x1="8" y1="1.5" x2="8" y2="9" stroke="currentColor" strokeWidth="1.2" />
         <line x1="1.5" y1="9" x2="14.5" y2="9" stroke="currentColor" strokeWidth="1.2" />
-        {button === 'Mouse0' && <path d="M8 1.6 A6.4 6.4 0 0 0 1.6 8 V8.4 H7.4 V1.6 Z" fill="var(--hud-accent)" />}
-        {button === 'Mouse2' && <path d="M8 1.6 A6.4 6.4 0 0 1 14.4 8 V8.4 H8.6 V1.6 Z" fill="var(--hud-accent)" />}
-        {button === 'Mouse1' && <rect x="7" y="3.5" width="2" height="4" rx="1" fill="var(--hud-accent)" />}
+        {button === 'Mouse0' && <path d="M8 1.6 A6.4 6.4 0 0 0 1.6 8 V8.4 H7.4 V1.6 Z" fill="currentColor" />}
+        {button === 'Mouse2' && <path d="M8 1.6 A6.4 6.4 0 0 1 14.4 8 V8.4 H8.6 V1.6 Z" fill="currentColor" />}
+        {button === 'Mouse1' && <rect x="7" y="3.5" width="2" height="4" rx="1" fill="currentColor" />}
       </svg>
     </kbd>
   );

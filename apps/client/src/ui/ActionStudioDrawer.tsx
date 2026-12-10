@@ -10,6 +10,7 @@ import type { PreviewActionId, TerrainTestMode } from '../engine/player-animatio
 import { sendUpdateAvatarDNA } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore, type StudioCameraPreset } from '../stores/avatar-store.js';
+import { DxMenuTabs } from './kit/MenuTabs.js';
 import { MenuPage } from './MenuPage.js';
 import { OceanDebugPanel, type OceanDebugState } from './OceanDebugPanel.js';
 
@@ -115,7 +116,14 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
   }
 
   return (
-    <MenuPage title={t("开发者调试")} onBack={onClose}>
+    <MenuPage title={t("开发者调试")} onBack={onClose} navigation={
+      <DxMenuTabs<DeveloperTab> id="developer" label={t("调试分类")} value={tab} onChange={onTabChange}
+        tabs={[
+          { value: 'ocean', label: t("海况") },
+          { value: 'actions', label: t("动作") },
+          { value: 'body', label: t("体型") },
+        ]} />
+    }>
       <div className="dx-page-studio">
         {/* 顶栏常驻：男女素体一键切换，随时比对肩宽、手臂与体态 */}
         {tab !== 'ocean' && <div className="studio-gender-bar">
@@ -131,26 +139,7 @@ export function ActionStudioDrawer({ onClose, tab, onTabChange, ocean, onOceanCh
           >{t("女性")}</button>
         </div>}
 
-        <div className="studio-tabs" role="tablist" aria-label={t("调试分类")}>
-          <button type="button" role="tab" aria-selected={tab === 'ocean'}
-            className={`studio-tab ${tab === 'ocean' ? 'is-active' : ''}`} onClick={() => onTabChange('ocean')}>{t("海况")}</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'actions'}
-            className={`studio-tab ${tab === 'actions' ? 'is-active' : ''}`}
-            onClick={() => onTabChange('actions')}
-          >{t("动作")}</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'body'}
-            className={`studio-tab ${tab === 'body' ? 'is-active' : ''}`}
-            onClick={() => onTabChange('body')}
-          >{t("体型")}</button>
-        </div>
-
-        <div className="studio-body">
+        <div id="developer-panel" role="tabpanel" aria-labelledby={`developer-${tab}`} className="studio-body">
           {tab === 'ocean' ? <OceanDebugPanel state={ocean} onChange={onOceanChange} /> : tab === 'actions' ? (
             <>
               <div className="studio-telemetry">
