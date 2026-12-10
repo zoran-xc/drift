@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Euler, PerspectiveCamera, Quaternion, SkinnedMesh, Vector3 } from 'three';
+import { Euler, PerspectiveCamera, Quaternion, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { createServer } from 'vite';
 import { DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS } from '@drift/shared';
 
@@ -32,7 +32,7 @@ test('the local body uses player DNA and locomotion without head geometry or cam
     assert.ok(local.geometry.getAttribute('position').count < full.geometry.getAttribute('position').count);
     local.geometry.computeBoundingBox();
     full.geometry.computeBoundingBox();
-    assert.ok(local.geometry.boundingBox.max.y <= BASE_POSE_Y + 0.42 + 1e-6, local.name);
+    assert.ok(local.geometry.boundingBox.max.y <= BASE_POSE_Y + 0.446 + 1e-6, local.name);
     assert.ok(full.geometry.boundingBox.max.y > BASE_POSE_Y + 0.7, full.name);
     assert.deepEqual(full.material[0].clippingPlanes, null);
   }
@@ -67,11 +67,16 @@ test('the local body uses player DNA and locomotion without head geometry or cam
       assert.ok(behind.dot(new Vector3(Math.sin(0.7), 0, Math.cos(0.7))) > 0.45);
     }
   }
-  body.updateClipPlane();
-  const [plane] = local.material[0].clippingPlanes;
-  assert.ok(plane.distanceToPoint(camera.position) < -0.19);
-  const floorAhead = camera.getWorldDirection(new Vector3()).add(camera.position);
-  assert.ok(plane.distanceToPoint(floorAhead) > 0.7);
+  assert.deepEqual(local.material[0].clippingPlanes, null);
+  // Probe just behind the front of the chest from above: the first hit must be its top, not legs.
+  const rig = body.group.userData.playerRig;
+  body.group.updateMatrixWorld(true);
+  local.computeBoundingSphere();
+  const chest = rig.bodyPivot.localToWorld(new Vector3(0, 0.446, 0.012));
+  const rayOrigin = rig.bodyPivot.localToWorld(new Vector3(0, 0.7, 0.012));
+  const ray = new Raycaster(rayOrigin, chest.clone().sub(rayOrigin).normalize(), 0.1, 1);
+  const [hit] = ray.intersectObject(local);
+  assert.ok(hit && hit.point.distanceTo(chest) < 0.05, 'closed body hides legs through the chest');
 
 });
 

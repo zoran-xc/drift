@@ -417,9 +417,20 @@ function addSculptedHand(
 export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false): THREE.BufferGeometry {
   const acc = createAccumulator();
 
-  // Leave the first-person cut open below the collarbones so there is no visible stump.
-  const torsoRings = firstPerson ? spec.torsoRings.filter((ring) => ring.pos <= 0.42) : spec.torsoRings;
-  addLoftedPart(acc, torsoRings, 24, 0, BASE_POSE_Y, 0, 1, false, true, !firstPerson);
+  if (firstPerson) {
+    const chest = spec.torsoRings.filter((ring) => ring.pos <= 0.42);
+    const upper = chest[chest.length - 1]!;
+    // Round off the chest below the collarbones so the eye cannot see into the body.
+    for (const [pos, width, depth] of [[0.433, 0.78, 0.72], [0.446, 0.42, 0.40]] as const) {
+      chest.push({
+        pos, rx: upper.rx * width, rz: upper.rz * depth, zOffset: upper.zOffset,
+        mat: upper.mat, weights: [BONE_IDX.SPINE, 1, BONE_IDX.PELVIS, 0],
+      });
+    }
+    addLoftedPart(acc, chest, 24, 0, BASE_POSE_Y, 0);
+  } else {
+    addLoftedPart(acc, spec.torsoRings, 24, 0, BASE_POSE_Y, 0);
+  }
 
   if (!firstPerson) {
     // 2. 解剖学写实头部（颅顶 + 眉弓 + 颧骨 + 下颌线）

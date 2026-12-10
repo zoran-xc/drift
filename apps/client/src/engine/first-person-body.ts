@@ -1,4 +1,4 @@
-import { Euler, MathUtils, PerspectiveCamera, Plane, Quaternion, Vector3 } from 'three';
+import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { GAME_CONFIG, getRaftDeckOffset, isPositionOverRaft,
   type ConstructData, type RaftWaveTransform, type AvatarDNA } from '@drift/shared';
 import {
@@ -11,17 +11,15 @@ import {
   type PlayerLocomotionParams,
 } from './player-asset.js';
 
-const EYE_CLEARANCE = 0.20;
 const SWIM_EYE_HEIGHT = 1.22;
 
 export class FirstPersonBody {
-  private readonly eyePlane = new Plane();
   private readonly eye = new Vector3();
   private readonly rootOffset = new Vector3();
   private readonly yawRotation = new Quaternion();
   private readonly platformEuler = new Euler(0, 0, 0, 'YXZ');
   public readonly platformTilt = new Quaternion();
-  public readonly group = createStylizedPlayerMesh({ firstPersonClipPlane: this.eyePlane });
+  public readonly group = createStylizedPlayerMesh({ firstPerson: true });
   private readonly head = getPlayerHeadPivot(this.group);
   private swimBlend = 0;
 
@@ -77,11 +75,6 @@ export class FirstPersonBody {
     this.camera.position.copy(this.eye);
     // Leave only hands/held items in the local swim view, including while changing strokes.
     this.group.visible = !swimming && this.swimBlend < 0.5;
-  }
-
-  public updateClipPlane(): void {
-    this.camera.getWorldDirection(this.eyePlane.normal);
-    this.eyePlane.constant = -this.eyePlane.normal.dot(this.camera.position) - EYE_CLEARANCE;
   }
 
   public dispose(): void {
