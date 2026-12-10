@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG, WATER_IMPACT_PROFILES, WORLD_DROP_HALF_HEIGHT, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
+  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
+  getWorldDropBody, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
   type ConstructData, type ItemCategory, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
-import { createPlantFiberModel } from './flotsam-models.js';
+import { createResourceDropModel } from './resource-drop-model.js';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
-import { createSalvageItemModel, isSalvageItem, type SalvageItemId } from './salvage-item-models.js';
+import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
 const MAX_FOCUS_DISTANCE_SQ = MAX_FOCUS_DISTANCE * MAX_FOCUS_DISTANCE;
@@ -16,15 +17,9 @@ const FAR_MIN_DOT = 0.88;
 const CLOSE_MIN_DOT = 0.65;
 const DROP_FOCUS_CENTER_Y = 0.14;
 
-type SolidDropId = SalvageItemId | 'palm_leaf';
-const isSolidDrop = (id: string): id is SolidDropId => isSalvageItem(id) || id === 'palm_leaf';
+
 
 const ITEM_SLICE_OFFSETS: readonly number[] = [-0.012, -0.004, 0.004, 0.012];
-const HIGHLIGHT_FRAME_HALF = 0.258;
-const HIGHLIGHT_BAR_THICKNESS = 0.044;
-const HIGHLIGHT_OUTER_SIZE = HIGHLIGHT_FRAME_HALF * 2 + HIGHLIGHT_BAR_THICKNESS;
-const HIGHLIGHT_INNER_SPAN = HIGHLIGHT_OUTER_SIZE - HIGHLIGHT_BAR_THICKNESS * 2;
-
 type StandardMaterial = THREE.MeshStandardMaterial;
 type DropMaterial = StandardMaterial | StandardMaterial[];
 interface WetSurface {
@@ -46,6 +41,9 @@ interface DropEntry {
   wetness: number;
   wetStage: number;
   halfHeight: number;
+  physicalHalfHeight: number;
+  radius: number;
+  modelKey: string | null;
   needsSnap: boolean;
   lod: PropLod;
 }
@@ -68,7 +66,7 @@ export class DropsRenderer {
   private readonly scene: THREE.Scene;
   private readonly raftMountGroup: THREE.Group;
   private readonly entries = new Map<string, DropEntry>();
-  private readonly salvageModels = new Map<SolidDropId, ReturnType<typeof createSalvageItemModel>>();
+  private readonly solidModels = new Map<string, ReturnType<typeof createSalvageItemModel>>();
   private readonly itemMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly itemDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
   private readonly wetMaterials = new Map<DropMaterial, Map<string, DropMaterial>>();
@@ -84,32 +82,13 @@ export class DropsRenderer {
   private readonly foundationFaceMaterials: StandardMaterial[];
   private readonly pillarFaceMaterials: StandardMaterial[];
 
-  private readonly highlightBarHGeo = new THREE.PlaneGeometry(
-    HIGHLIGHT_OUTER_SIZE,
-    HIGHLIGHT_BAR_THICKNESS,
-  );
-  private readonly highlightBarVGeo = new THREE.PlaneGeometry(
-    HIGHLIGHT_BAR_THICKNESS,
-    HIGHLIGHT_INNER_SPAN,
-  );
-  private readonly highlightMaterial = new THREE.MeshBasicMaterial({
-    color: 0xf4cd6a,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  private readonly highlightFrame = new THREE.Group();
-
   private readonly camPos = new THREE.Vector3();
   private readonly camDir = new THREE.Vector3();
   private readonly dropWorldPos = new THREE.Vector3();
   private readonly toDrop = new THREE.Vector3();
-  private readonly ringTargetPos = new THREE.Vector3();
   private readonly targetPos = new THREE.Vector3();
 
   private lastElapsedSec = -1;
-  private lastRingDropId: string | null = null;
 
   public constructor(scene: THREE.Scene, raftMountGroup: THREE.Group) {
     this.scene = scene;
@@ -154,21 +133,19 @@ export class DropsRenderer {
       this.logBarkMaterial,
     ];
 
-    this.highlightFrame.name = 'drift-drop-highlight-frame';
-    this.highlightFrame.visible = false;
-    this.addHighlightBar(this.highlightBarHGeo, 0, HIGHLIGHT_FRAME_HALF);
-    this.addHighlightBar(this.highlightBarHGeo, 0, -HIGHLIGHT_FRAME_HALF);
-    this.addHighlightBar(this.highlightBarVGeo, -HIGHLIGHT_FRAME_HALF, 0);
-    this.addHighlightBar(this.highlightBarVGeo, HIGHLIGHT_FRAME_HALF, 0);
-    this.scene.add(this.highlightFrame);
   }
 
-  private addHighlightBar(geometry: THREE.BufferGeometry, x: number, z: number): void {
-    const bar = new THREE.Mesh(geometry, this.highlightMaterial);
-    bar.rotation.x = -Math.PI * 0.5;
-    bar.position.set(x, 0, z);
-    bar.renderOrder = 2;
-    this.highlightFrame.add(bar);
+  public getPickupMesh(id: string): THREE.Group | null {
+    return this.entries.get(id)?.group ?? null;
+  }
+
+  private modelKey(drop: WorldDropData): string | null {
+    if (isParcelResource(drop.itemId)) {
+      const shape = isResourceParcel(drop.itemId, drop.count) ? RESOURCE_PARCEL_MIN : drop.count;
+      const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
+      return `${drop.itemId}:${shape}:${look}`;
+    }
+    return isSalvageItem(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {
@@ -180,14 +157,24 @@ export class DropsRenderer {
       activeIds.add(drop.id);
 
       const existing = this.entries.get(drop.id);
-      if (existing && existing.data.itemId === drop.itemId) {
+      const modelKey = this.modelKey(drop);
+      const physics = getWorldDropBody(drop.itemId, drop.count);
+      if (existing && existing.data.itemId === drop.itemId && existing.modelKey === modelKey) {
         const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
         if (existing.group.parent !== targetParent) {
           targetParent.add(existing.group);
         }
-        const scale = getStackScale(drop.count);
+        const scale = isParcelResource(drop.itemId) ? 1 : getStackScale(drop.count);
         existing.group.scale.setScalar(scale);
         existing.needsSnap ||= existing.data.phase !== drop.phase;
+        if (existing.data.count !== drop.count) {
+          const { halfHeight, radius, waterBody } = physics;
+          existing.physicalHalfHeight = halfHeight;
+          existing.radius = radius;
+          existing.floats = floatsInSeawater(waterBody);
+          existing.floatingY = getFloatingCenterOffset(waterBody, existing.halfHeight);
+          existing.floatingCorrection = existing.floatingY - getFloatingCenterOffset(waterBody, halfHeight);
+        }
         existing.data = drop;
         continue;
       }
@@ -197,20 +184,20 @@ export class DropsRenderer {
         this.entries.delete(drop.id);
       }
 
-      const group = this.createDropGroup(drop);
-      group.scale.setScalar(getStackScale(drop.count));
+      const group = this.createDropGroup(drop, modelKey);
+      group.scale.setScalar(isParcelResource(drop.itemId) ? 1 : getStackScale(drop.count));
       group.position.set(drop.x, drop.y, drop.z);
       const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
       targetParent.add(group);
-      const body = getItemWaterBody(drop.itemId);
+      const body = physics.waterBody;
       const surfaces: WetSurface[] = [];
       for (const child of group.children) {
-        if (!(child instanceof THREE.Mesh)) continue;
+        if (!(child instanceof THREE.Mesh) || child.userData['keepDry']) continue;
         const original = child.material as DropMaterial;
         const kind = Array.isArray(original) ? body.material : (original.userData['waterMaterial'] as WaterImpactMaterial | undefined) ?? body.material;
         surfaces.push({ mesh: child, original, kind });
       }
-      const solid = isSolidDrop(drop.itemId) ? this.salvageModels.get(drop.itemId) : undefined;
+      const solid = modelKey ? this.solidModels.get(modelKey) : undefined;
       let halfHeight = solid?.halfHeight ?? DROP_FOCUS_CENTER_Y;
       if (drop.phase && !solid) {
         const first = surfaces[0]?.mesh;
@@ -227,8 +214,9 @@ export class DropsRenderer {
         floats: floatsInSeawater(body),
         floatingY: solid ? getFloatingCenterOffset(body, halfHeight) : getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
         floatingCorrection: solid
-          ? getFloatingCenterOffset(body, halfHeight) - getFloatingCenterOffset(body, WORLD_DROP_HALF_HEIGHT) : 0,
-        surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, needsSnap: true, lod: 'near',
+          ? getFloatingCenterOffset(body, halfHeight) - getFloatingCenterOffset(body, physics.halfHeight) : 0,
+        surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, physicalHalfHeight: physics.halfHeight,
+        radius: physics.radius, modelKey, needsSnap: true, lod: 'near',
       });
     }
 
@@ -299,7 +287,7 @@ export class DropsRenderer {
       for (const entry of this.entries.values()) {
         if (entry.data.phase === 'air') continue;
         this.dropWorldPos.copy(entry.group.position);
-        if (!entry.data.phase && !isSolidDrop(entry.data.itemId)) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
+        if (!entry.data.phase && !entry.modelKey) this.dropWorldPos.y += DROP_FOCUS_CENTER_Y;
         if (entry.data.onRaft) {
           this.dropWorldPos.applyMatrix4(this.raftMountGroup.matrixWorld);
         }
@@ -323,48 +311,7 @@ export class DropsRenderer {
       }
     }
 
-    if (!focusedEntry) {
-      this.highlightFrame.visible = false;
-      this.lastRingDropId = null;
-      return null;
-    }
-
-    const targetParent = focusedEntry.data.onRaft ? this.raftMountGroup : this.scene;
-    const parentSwitched = this.highlightFrame.parent !== targetParent;
-    if (parentSwitched) {
-      targetParent.add(this.highlightFrame);
-    }
-
-    if (focusedEntry.data.phase) {
-      this.ringTargetPos.copy(focusedEntry.group.position);
-      this.ringTargetPos.y -= focusedEntry.halfHeight * focusedEntry.group.scale.y;
-      this.ringTargetPos.y += 0.018;
-    } else if (focusedEntry.data.onRaft) {
-      this.ringTargetPos.set(
-        focusedEntry.data.x,
-        focusedEntry.data.y + 0.018,
-        focusedEntry.data.z,
-      );
-    } else {
-      const { x, z } = focusedEntry.group.position;
-      const waveY = sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
-      this.ringTargetPos.set(x, focusedEntry.floats ? waveY + 0.028 : Math.min(GAME_CONFIG.SEA_LEVEL, focusedEntry.data.y), z);
-    }
-
-    if (!this.highlightFrame.visible || parentSwitched || this.lastRingDropId === null) {
-      this.highlightFrame.position.copy(this.ringTargetPos);
-    } else {
-      const lerpAlpha = 1 - Math.exp(-18 * dtSec);
-      this.highlightFrame.position.lerp(this.ringTargetPos, lerpAlpha);
-    }
-
-    const pulse = 1 + Math.sin(elapsedSec * 5.2) * 0.08;
-    this.highlightFrame.scale.set(pulse, 1, pulse);
-    this.highlightMaterial.opacity = 0.74 + Math.sin(elapsedSec * 5.2) * 0.16;
-    this.highlightFrame.visible = true;
-    this.lastRingDropId = focusedEntry.data.id;
-
-    return focusedEntry.data;
+    return focusedEntry?.data ?? null;
   }
 
   private updateLod(entry: DropEntry, camera: THREE.PerspectiveCamera, viewportHeight: number): void {
@@ -375,7 +322,7 @@ export class DropsRenderer {
     const size = Math.max(.24, entry.halfHeight * 2) * group.scale.y;
     const lod = distance <= MAX_FOCUS_DISTANCE ? 'near'
       : getPropLod(projectedPixels(size, distance, camera.fov, viewportHeight), entry.lod);
-    const layered = surfaces.length === ITEM_SLICE_OFFSETS.length;
+    const layered = !entry.modelKey && surfaces.length === ITEM_SLICE_OFFSETS.length;
     if (lod !== entry.lod) {
       entry.lod = lod;
       for (let i = 0; i < surfaces.length; i += 1) {
@@ -405,7 +352,7 @@ export class DropsRenderer {
       this.targetPos.set(dx * cos - dz * sin, y - construct.origin.y, dx * sin + dz * cos);
     }
     if (phase === 'raft' || phase === 'settled') {
-      this.targetPos.y += entry.halfHeight * group.scale.y - WORLD_DROP_HALF_HEIGHT;
+      this.targetPos.y += entry.halfHeight * group.scale.y - entry.physicalHalfHeight;
     }
     let surfaceFollow = 0;
     if (phase === 'floating') {
@@ -427,8 +374,15 @@ export class DropsRenderer {
     if (phase === 'air') {
       group.rotation.set(Math.sin(spin) * .22, spin, Math.cos(spin) * .20);
     } else if (phase === 'floating') {
-      group.rotation.set(Math.sin(waveTime + entry.phaseOffset) * .08, entry.phaseOffset,
-        Math.cos(waveTime + entry.phaseOffset) * .08, 'YXZ');
+      const r = Math.max(.10, entry.radius * .8);
+      const dx = Math.cos(entry.phaseOffset) * r, dz = Math.sin(entry.phaseOffset) * r;
+      const water = (px: number, pz: number) => sampleSurface?.(px, pz) ?? getWaveHeight(px, pz, waveTime, waveScale);
+      const pitch = Math.atan((water(x - dz, z - dx) - water(x + dz, z + dx)) / (r * 2));
+      const roll = Math.atan((water(x + dx, z - dz) - water(x - dx, z + dz)) / (r * 2));
+      group.rotation.set(
+        THREE.MathUtils.damp(group.rotation.x, THREE.MathUtils.clamp(pitch, -.26, .26), 9, dt),
+        entry.phaseOffset,
+        THREE.MathUtils.damp(group.rotation.z, THREE.MathUtils.clamp(roll, -.26, .26), 9, dt), 'YXZ');
     } else {
       group.rotation.set(0, entry.phaseOffset, 0);
     }
@@ -510,18 +464,19 @@ export class DropsRenderer {
     return { material, depthMaterial };
   }
 
-  private createDropGroup(drop: WorldDropData): THREE.Group {
+  private createDropGroup(drop: WorldDropData, modelKey: string | null): THREE.Group {
     const group = new THREE.Group();
     group.name = `drop-${drop.itemId}`;
 
-    if (isSolidDrop(drop.itemId)) {
-      let model = this.salvageModels.get(drop.itemId);
+    if (modelKey) {
+      let model = this.solidModels.get(modelKey);
       if (!model) {
-        model = drop.itemId === 'palm_leaf' ? createPlantFiberModel()
-          : createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true);
-        this.salvageModels.set(drop.itemId, model);
+        const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8);
+        model = resource ?? (isSalvageItem(drop.itemId)
+          ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
+        if (model) this.solidModels.set(modelKey, model);
       }
-      return model.group.clone();
+      if (model) return model.group.clone();
     }
 
     const def = getItemDef(drop.itemId);
@@ -573,23 +528,18 @@ export class DropsRenderer {
       entry.group.parent?.remove(entry.group);
     }
     this.entries.clear();
-    for (const model of this.salvageModels.values()) model.dispose();
-    this.salvageModels.clear();
+    for (const model of this.solidModels.values()) model.dispose();
+    this.solidModels.clear();
 
-    this.highlightFrame.parent?.remove(this.highlightFrame);
-    this.lastRingDropId = null;
 
     this.blockCubeGeo.dispose();
     this.foundationSlabGeo.dispose();
     this.pillarBlockGeo.dispose();
     this.itemPlaneGeo.dispose();
-    this.highlightBarHGeo.dispose();
-    this.highlightBarVGeo.dispose();
 
     this.crateMaterial.dispose();
     this.plankBlockMaterial.dispose();
     this.logBarkMaterial.dispose();
-    this.highlightMaterial.dispose();
 
     for (const variants of this.wetMaterials.values()) {
       for (const material of variants.values()) {

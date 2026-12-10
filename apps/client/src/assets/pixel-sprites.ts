@@ -174,25 +174,25 @@ function drawItemPixels(rows: readonly string[], palette: Record<string, string>
 }
 
 export function drawPlasticCanvas(): HTMLCanvasElement {
-  // Broken barrel plastic: irregular chipped edges and pale curved molding lines.
+  // Same molded blue block as the real 3D inventory model, with three readable faces.
   return drawItemPixels([
     '................',
-    '.........111....',
-    '......1114421...',
-    '....1144443321..',
-    '...14544333321..',
-    '..155444333321..',
-    '..14433333211...',
-    '..144333321.....',
-    '..14433221......',
-    '..154332221.....',
-    '...155443221....',
-    '...144433211....',
-    '....133221......',
-    '....11111.......',
+    '.......11.......',
+    '.....114411.....',
+    '...1144444411...',
+    '..144444444441..',
+    '..122444443311..',
+    '..122224433351..',
+    '..122222333551..',
+    '..122222335551..',
+    '..122522335531..',
+    '..122222335531..',
+    '...1122233531...',
+    '.....112331.....',
+    '.......111......',
     '................',
     '................',
-  ], { 1: '#164359', 2: '#22698c', 3: '#2e87ae', 4: '#55acc8', 5: '#90d8e7' });
+  ], { 1: '#193d54', 2: '#407ea2', 3: '#316884', 4: '#73b2cb', 5: '#4b8fae' });
 }
 
 export function drawPlankItemCanvas(): HTMLCanvasElement {

@@ -76,7 +76,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     const drop = oceanDebug?.drop;
     if (drop && drop.id !== lastDropRequest.current) {
       lastDropRequest.current = drop.id;
-      manager.demoOceanSplash(drop.material);
+      manager.demoOceanSplash(drop.spec);
     }
   }, [avatarDebug, oceanDebug]);
 
@@ -146,7 +146,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       const pendingDrop = debugRef.current.oceanDebug?.drop;
       if (pendingDrop && pendingDrop.id !== lastDropRequest.current) {
         lastDropRequest.current = pendingDrop.id;
-        mgr.demoOceanSplash(pendingDrop.material);
+        mgr.demoOceanSplash(pendingDrop.spec);
       }
       mgr.setWorldClock(state.roomClock);
       if (state.inRoom) mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);

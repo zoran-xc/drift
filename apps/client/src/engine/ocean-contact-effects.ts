@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {
-  WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
-  getSinkingBodyY, getTerrainHeight, getWaveHeight, solidWaterBody,
-  type GraphicsQuality, type MaterialWaterBody, type SeaState, type WaterImpactMaterial, type WorldDropData,
+  WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, getItemWaterBody,
+  getWaveHeight, type GraphicsQuality, type SeaState, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 import type { RaftRenderer } from './raft-renderer.js';
 import { OceanContactLod } from './ocean-contact-lod.js';
+import { OceanDemoDrops, type OceanDemoDrop } from './ocean-demo-drops.js';
 import { OceanSplashCrowns } from './ocean-splash-crown.js';
 import { CONTACT_FRAGMENT, CONTACT_VERTEX, DROPLET_FRAGMENT, DROPLET_VERTEX } from './ocean-contact-shaders.js';
 
@@ -20,7 +20,6 @@ const BUDGET = {
 const PARTICLE_COUNT = BUDGET.high.droplets;
 const RING_COUNT = BUDGET.high.rings;
 const STAMP_COUNT = RING_COUNT + BUDGET.high.edges + BUDGET.high.flotsam;
-const DEMO_HALF_HEIGHT = .16;
 const EDGE_FOAM_SECONDS = 0.62;
 const UP = new THREE.Vector3(0, 1, 0);
 type Droplet = { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; size: number; ttl: number; seed: number };
@@ -31,11 +30,6 @@ type Edge = {
   hitX: number; hitZ: number; yaw: number; frame: number;
 };
 type Drop = { x: number; z: number; height: number; strength: number; material: WaterImpactMaterial };
-type Demo = Drop & {
-  body: MaterialWaterBody; floats: boolean; floorY: number; entryY: number; entrySpeed: number;
-  y: number; vy: number; age: number; hitAge: number; water: number;
-};
-
 const fracHash = (i: number): number => {
   const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return v - Math.floor(v);
@@ -81,12 +75,10 @@ export class OceanContactEffects {
   });
   private readonly particlesMesh = new THREE.Points(this.particleGeometry, this.particleMaterial);
   private readonly stamps = new THREE.InstancedMesh(this.contactGeometry, this.contactMaterial, STAMP_COUNT);
-  private readonly demoMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.32, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0x9a6237, roughness: 0.90, flatShading: true }),
-  );
-  private readonly dryTint = new THREE.Color();
-  private readonly wetTint = new THREE.Color();
+  private readonly demoDrops = new OceanDemoDrops();
+  private readonly sampleDemoWater = (x: number, z: number): number => this.height(x, z);
+  private readonly demoImpact = (x: number, z: number, strength: number,
+    material: WaterImpactMaterial, speed: number, surface: number) => this.impact(x, z, strength, material, speed, surface);
   private readonly instance = new THREE.Object3D();
   private readonly point = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
@@ -96,8 +88,6 @@ export class OceanContactEffects {
   private readonly edges: Edge[] = [];
   private readonly trackedDrops = new Map<string, { raft: boolean; frame: number; waterImpactAt: number }>();
   private readonly pending: Drop[] = [];
-  private demo: Demo | null = null;
-  private pendingDemo: (Drop & { floorY: number }) | null = null;
   private customSurface: SampleSurface | undefined;
   private waveTime = 0;
   private waveScale = 1;
@@ -140,11 +130,8 @@ export class OceanContactEffects {
     this.stamps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.stamps.count = 0;
     this.stamps.renderOrder = 10;
-    this.demoMesh.name = 'drift-ocean-preview-drop';
-    this.demoMesh.visible = false;
-    this.demoMesh.castShadow = true;
     this.splashGeometry.add(this.stamps, this.crowns.mesh, this.particlesMesh);
-    this.group.add(this.splashGeometry, this.demoMesh);
+    this.group.add(this.splashGeometry, this.demoDrops.group);
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -160,15 +147,12 @@ export class OceanContactEffects {
     this.contactMaterial.uniforms['uRingGain']!.value = embedded ? 0.38 : 0.80;
   }
 
-  public spawnDemoDrop(x: number, z: number, height = 2, strength = 1, material: WaterImpactMaterial = 'wood', worldSeed = 0): void {
-    if (![x, z, height, strength].every(Number.isFinite)) return;
-    this.pendingDemo = { x, z, height: Math.max(0.2, Math.min(6, height)), strength: Math.max(0.1, Math.min(2, strength)), material, floorY: getTerrainHeight(worldSeed, x, z) + DEMO_HALF_HEIGHT };
+  public spawnDemoDrop(x: number, z: number, drop: OceanDemoDrop, worldSeed: number): void {
+    this.demoDrops.spawn(drop, worldSeed, x, z, this.sampleDemoWater);
   }
 
   public clearDemoDrop(): void {
-    this.pendingDemo = null;
-    this.demo = null;
-    this.demoMesh.visible = false;
+    this.demoDrops.clear();
   }
 
   public triggerImpact(x: number, z: number, strength = 1, material: WaterImpactMaterial = 'wood'): void {
@@ -177,7 +161,7 @@ export class OceanContactEffects {
   }
 
   public getStats(): { droplets: number; crowns: number; ripples: number; foam: number; raftFoam: number; impacts: number; demoActive: boolean; demo: 'falling' | 'impact' | 'idle' } {
-    const demo = this.demo ? this.demo.hitAge < 0 ? 'falling' : 'impact' : 'idle';
+    const demo = this.demoDrops.state;
     return { droplets: this.dropletCount, crowns: this.crowns.mesh.count, ripples: this.ringCount, foam: this.foamCount, raftFoam: this.raftFoamCount, impacts: this.impactCount, demoActive: demo !== 'idle', demo };
   }
 
@@ -205,7 +189,7 @@ export class OceanContactEffects {
     this.contactMaterial.uniforms['uDaylight']!.value = daylight;
     this.particleMaterial.uniforms['uDaylight']!.value = daylight;
     this.trackDrops(drops, cap.range, worldTimeMs);
-    this.updateDemo(step);
+    this.demoDrops.update(step, this.sampleDemoWater, this.demoImpact);
     this.updateRaft(step, sea, raft);
     this.updateFlotsam(step, sea, flotsam);
     this.pulse = this.pulse <= 0 ? 0.25 : this.pulse;
@@ -262,69 +246,6 @@ export class OceanContactEffects {
     for (const [id, entry] of this.trackedDrops) {
       if (entry.frame !== this.frame) this.trackedDrops.delete(id);
     }
-  }
-
-  private updateDemo(dt: number): void {
-    if (this.pendingDemo) {
-      const p = this.pendingDemo;
-      const water = this.height(p.x, p.z);
-      const body = solidWaterBody(p.material, .36 * .32 * .34);
-      this.demo = { ...p, body, floats: floatsInSeawater(body), entryY: 0, entrySpeed: 0,
-        y: water + p.height, water, vy: 0, age: 0, hitAge: -1 };
-      this.pendingDemo = null;
-      this.demoMesh.visible = true;
-      const profile = WATER_IMPACT_PROFILES[p.material];
-      this.dryTint.setHex(profile.color);
-      this.wetTint.copy(this.dryTint).multiplyScalar(profile.wetTint);
-      this.demoMesh.material.color.copy(this.dryTint);
-      this.demoMesh.material.roughness = profile.roughness;
-      this.demoMesh.material.metalness = profile.metalness;
-    }
-    const d = this.demo;
-    if (!d) return;
-    d.age += dt;
-    const surface = this.height(d.x, d.z);
-    if (d.hitAge < 0) {
-      const before = d.y - d.water - DEMO_HALF_HEIGHT;
-      const oldVelocity = d.vy;
-      const waterVelocity = dt > 0 ? (surface - d.water) / dt : 0;
-      d.y += d.vy * dt - 0.5 * WORLD_GRAVITY_MPS2 * dt * dt;
-      d.vy -= WORLD_GRAVITY_MPS2 * dt;
-      const after = d.y - surface - DEMO_HALF_HEIGHT;
-      if (after <= 0) {
-        const fraction = clamp01(before / Math.max(0.001, before - after));
-        const hitSurface = THREE.MathUtils.lerp(d.water, surface, fraction);
-        const speed = Math.max(0.2, waterVelocity - (oldVelocity - WORLD_GRAVITY_MPS2 * dt * fraction));
-        d.hitAge = dt * (1 - fraction);
-        d.entryY = hitSurface + DEMO_HALF_HEIGHT;
-        d.entrySpeed = speed * 0.68;
-        d.y = d.floats ? d.entryY : getSinkingBodyY(d.body, d.entryY, d.floorY, d.hitAge, d.entrySpeed);
-        this.impact(d.x, d.z, d.strength, d.material, speed, hitSurface);
-      }
-      d.water = surface;
-    } else {
-      d.hitAge += dt;
-      if (d.floats) {
-        const rest = getFloatingCenterOffset(d.body, DEMO_HALF_HEIGHT);
-        const settling = (DEMO_HALF_HEIGHT - rest) * Math.exp(-3.8 * d.hitAge) * Math.cos(7.5 * d.hitAge);
-        d.y = surface + rest + settling;
-      } else {
-        d.y = getSinkingBodyY(d.body, d.entryY, d.floorY, d.hitAge, d.entrySpeed);
-      }
-      if (d.hitAge > (d.floats ? 2.8 : 8.0)) {
-        this.demo = null;
-        this.demoMesh.visible = false;
-        return;
-      }
-    }
-    if (d.hitAge >= 0) {
-      const profile = WATER_IMPACT_PROFILES[d.material];
-      const wetness = 1 - THREE.MathUtils.smoothstep(d.hitAge, profile.wetSeconds * 0.28, profile.wetSeconds);
-      this.demoMesh.material.color.copy(this.dryTint).lerp(this.wetTint, wetness);
-      this.demoMesh.material.roughness = THREE.MathUtils.lerp(profile.roughness, profile.wetRoughness, wetness);
-    }
-    this.demoMesh.position.set(d.x, d.y, d.z);
-    this.demoMesh.rotation.set(d.age * 1.62, d.age * 2.4, d.age * 0.79);
   }
 
   private impact(x: number, z: number, strength: number, material: WaterImpactMaterial, speed = 4.25, hitSurface?: number): void {
@@ -580,8 +501,7 @@ export class OceanContactEffects {
   public dispose(): void {
     this.group.removeFromParent();
     this.crowns.dispose();
-    this.demoMesh.geometry.dispose();
-    this.demoMesh.material.dispose();
+    this.demoDrops.clear();
     this.contactGeometry.dispose();
     this.contactMaterial.dispose();
     this.stamps.dispose();

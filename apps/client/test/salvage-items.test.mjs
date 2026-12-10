@@ -55,7 +55,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     const box = new THREE.Box3().setFromObject(drop.group);
     const size = box.getSize(new THREE.Vector3());
     assert.ok(!box.isEmpty() && size.x > .13 && size.z > .20 && size.y > .01);
-    assert.ok(size.y < size.z * .4, 'drop must lie flat');
+    if (itemId !== 'plastic') assert.ok(size.y < size.z * .4, 'drop must lie flat');
     assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-6);
     assert.ok(Math.abs(drop.halfHeight - size.y / 2) < 1e-6);
     assert.equal(held.group.children.every(mesh => !mesh.castShadow), true);
@@ -71,11 +71,14 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
       assert.equal(floatsInSeawater(getItemWaterBody('tool_hammer')), true);
     }
     if (itemId === 'plastic') {
+      assert.ok(png.pixels.size > 100, 'block fallback occupies a filled solid silhouette');
+      assert.ok([...new Set(png.pixels.values())].length >= 5, 'block fallback has three shaded faces');
       const shard = drop.group.children[0];
       assert.ok(shard.geometry.getAttribute('color') && shard.geometry.getAttribute('uv'));
       assert.ok(shard.material.map?.isCanvasTexture);
       assert.ok(shard.material.roughness > .65);
-      assert.ok(size.x > .25 && size.z > .25 && size.y < .075);
+      assert.ok(size.x > .22 && size.z > .22 && size.y >= .14 && size.y < .17);
+      assert.ok(Math.abs(size.x - size.z) < .018, 'plastic uses a square block footprint');
       assert.equal(held.group.children[0].material.map, shard.material.map);
     }
     held.dispose();
@@ -110,4 +113,57 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
   assert.equal(sea.getFocused(eye), null);
   assert.equal(sea.group.children.some(child => child.visible), false);
   sea.dispose();
+});
+
+test('floating salvage variants and parcel labels keep their stable true geometry', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { createFlotsamModel, createPlantFiberModel } = await vite.ssrLoadModule('/src/engine/flotsam-models.ts');
+  const { createDropParcelModel } = await vite.ssrLoadModule('/src/engine/drop-parcel-model.ts');
+  const texture = new THREE.Texture();
+  let textureDisposed = false;
+  texture.addEventListener('dispose', () => { textureDisposed = true; });
+  const used = [];
+  const sample = (kind, n) => { const model = createFlotsamModel(kind, texture, n); used.push(model); return model.group; };
+  t.after(() => { for (const model of used) model.dispose(); });
+  const transforms = (group) => group.children.map(o => [...o.position.toArray(), ...o.rotation.toArray(), ...o.scale.toArray()]);
+  assert.equal(sample('plank-pair', 0).children.length, 2, 'no rope geometry around a pair');
+  assert.equal(sample('plank-bundle', 3).children.length, 3, 'no rope geometry around three pieces');
+  assert.deepEqual(transforms(sample('plank-bundle', 2)), transforms(sample('plank-bundle', 8)));
+  assert.notDeepEqual(transforms(sample('plank-bundle', 1)), transforms(sample('plank-bundle', 2)));
+
+  const body = (group) => group.children[0];
+  const bottles = Array.from({ length: 8 }, (_, i) => sample('plastic-bottle', i));
+  assert.equal(new Set(bottles.slice(0, 4).map(x => body(x).material.color.getHex())).size, 4);
+  for (let i = 0; i < 4; i++) {
+    const full = new THREE.Box3().setFromObject(bottles[i]).getSize(new THREE.Vector3());
+    const crushed = new THREE.Box3().setFromObject(bottles[i + 4]).getSize(new THREE.Vector3());
+    assert.ok(crushed.x < full.x * .96 && crushed.z > full.z, 'crushed body shortens and spreads sideways');
+  }
+  const jugs = Array.from({ length: 3 }, (_, i) => sample('plastic-jug', i));
+  assert.equal(new Set(jugs.map(x => body(x).material.color.getHex())).size, 3);
+  assert.equal(new Set(jugs.map(x => Array.from(body(x).geometry.attributes.position.array.slice(0, 60)).join(','))).size, 3);
+  const fourthLeaf = createPlantFiberModel(4);
+  assert.equal(fourthLeaf.group.children.length, 4);
+  fourthLeaf.dispose();
+
+  const parcel = createDropParcelModel(texture);
+  const labels = parcel.group.children.filter(x => x.name === 'parcel-item-label');
+  assert.equal(labels.length, 4);
+  assert.ok(labels.every(x => x.children[1].material.map === texture));
+  assert.ok(labels.every(x => x.children.every(mesh => mesh.userData.keepDry && !mesh.userData.pickupOutline)));
+  assert.deepEqual(labels.map(x => x.rotation.y), [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]);
+  const outlined = [];
+  parcel.group.traverse(x => { if (x.userData.pickupOutline) outlined.push(x); });
+  assert.equal(outlined.length, 1, 'only the cardboard outer surface pulses white');
+  const box = new THREE.Box3().setFromObject(parcel.group);
+  assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-6);
+  assert.ok(Math.abs(box.getSize(new THREE.Vector3()).y / 2 - parcel.halfHeight) < 1e-6);
+  parcel.dispose();
+  assert.equal(textureDisposed, false, 'caller owns reusable icon texture');
 });

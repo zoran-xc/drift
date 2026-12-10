@@ -35,12 +35,6 @@
   opacity: 0.9;
   transition: transform 0.16s var(--hud-ease), background-color 0.16s;
 }
-.hud-reticle.is-focus {
-  transform: scale(1.65);
-  background: transparent;
-  box-shadow: 0 0 0 1.5px var(--hud-accent-hot), 0 0 6px rgb(0 0 0 / 0.65);
-}
-
 /* ---------- 交互提示：键帽 + 动词 + 物名 ---------- */
 .hud-prompt {
   position: fixed;
@@ -53,9 +47,9 @@
   white-space: nowrap;
   animation: hud-rise 0.18s var(--hud-ease);
 }
-.hud-prompt-verb { font: 600 13px/1 var(--hud-sans); color: var(--hud-bone-dim); letter-spacing: 0.06em; }
-.hud-prompt-name { font: 700 16px/1 var(--hud-display); letter-spacing: 0.04em; color: #ffffff; }
-.hud-prompt-count { font: 700 13px/1 var(--hud-num); color: var(--hud-accent-hot); }
+.hud-parcel-list { gap: 10px; padding: 6px 10px; border-radius: 4px; background: rgba(12, 18, 22, .48); }
+.hud-prompt-name { font: 600 13px/1 var(--hud-sans); color: #fff; }
+.hud-prompt-count { font: 700 13px/1 var(--hud-num); color: #fff; }
 
 .hud-resume-hint {
   position: fixed;

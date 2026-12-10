@@ -62,65 +62,24 @@ function getPlasticWear(): THREE.CanvasTexture | null {
   return plasticWear;
 }
 
-/** Thin, torn fragment of a molded blue drum; keep its original curve and softened ribs. */
-function barrelFragment(): THREE.BufferGeometry {
-  // Longitudinal position, uneven left/right breaks, molded rib height.
-  const rows = [
-    [-.139, -.094, -.046, 0], [-.129, -.118, .021, 0], [-.115, -.141, .087, 0],
-    [-.099, -.132, .126, 0], [-.086, -.119, .140, .001], [-.077, -.125, .145, .0046],
-    [-.066, -.136, .135, .001], [-.053, -.143, .123, 0], [-.036, -.137, .114, 0],
-    [-.018, -.145, .107, 0], [.002, -.138, .130, 0], [.018, -.116, .145, 0],
-    [.028, -.095, .139, 0], [.038, -.119, .147, .001], [.046, -.114, .144, .0044],
-    [.054, -.107, .150, .001], [.064, -.097, .135, 0], [.079, -.084, .126, 0],
-    [.089, -.062, .137, 0], [.101, -.043, .122, 0], [.116, .004, .112, 0],
-    [.133, .068, .102, 0], [.137, .079, .094, 0],
-  ] as const;
-  const across = 10;
-  const sideVertices = rows.length * across;
-  const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [];
-  const blue = new THREE.Color(0x287899);
-  const underside = new THREE.Color(0x18516c);
-  const pale = new THREE.Color(0x76b2c5);
+/** A compact block of recovered blue plastic, with molded corners and one worn edge. */
+function bluePlasticBlock(): THREE.BufferGeometry {
+  const geometry = solidProfile([
+    [-.112, -.099], [-.101, -.112], [.103, -.112], [.112, -.102],
+    [.112, .091], [.097, .112], [-.102, .109], [-.112, .098],
+  ], .138, .008);
+  const points = geometry.getAttribute('position');
   const color = new THREE.Color();
-  for (const side of [1, -1]) {
-    for (const [y, left, right, rib] of rows) {
-      for (let i = 0; i < across; i += 1) {
-        const u = i / (across - 1);
-        const x = THREE.MathUtils.lerp(left, right, u);
-        const along = y / .14;
-        const acrossRoll = (x + .010) / .155;
-        const thinWall = .0048 + .0008 * Math.cos(x * 45 + y * 8);
-        const moldedCurve = .047 * acrossRoll ** 2 + .007 * along * acrossRoll + .003 * Math.sin(along * 5 + acrossRoll);
-        const fractureBleach = Math.pow(Math.abs(u - .5) * 2, 11);
-        positions.push(x, y, side * thinWall + moldedCurve + rib * (.86 + .14 * Math.cos(x * 22)));
-        uv.push((x + .152) / .310, (y + .140) / .280);
-        color.copy(side > 0 ? blue : underside).lerp(pale,
-          .045 * (1 + Math.sin(x * 47 + y * 22)) + rib * 36 + fractureBleach * .20);
-        colors.push(color.r, color.g, color.b);
-      }
-    }
+  const base = new THREE.Color(0x287ca1), edge = new THREE.Color(0x64a7bf);
+  const colors = new Float32Array(points.count * 3);
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+    const wornCorner = Math.max(0, -x - .065) * Math.max(0, y - .05);
+    points.setZ(i, z - Math.sign(z) * wornCorner * 2.1);
+    color.copy(base).lerp(edge, .10 + .09 * Math.sin(y * 8 + x * 25) ** 2 + wornCorner * 23);
+    color.toArray(colors, i * 3);
   }
-  const face = (a: number, b: number, c: number, d: number) => indices.push(a, b, c, a, c, d);
-  for (let j = 0; j < rows.length - 1; j += 1) {
-    for (let i = 0; i < across - 1; i += 1) {
-      const k = j * across + i, b = k + sideVertices;
-      face(k, k + 1, k + across + 1, k + across);
-      face(b, b + across, b + across + 1, b + 1);
-    }
-    const l = j * across, r = l + across - 1;
-    face(l, l + across, l + across + sideVertices, l + sideVertices);
-    face(r, r + sideVertices, r + across + sideVertices, r + across);
-  }
-  for (let i = 0; i < across - 1; i += 1) {
-    const k = sideVertices - across + i;
-    face(i, i + sideVertices, i + sideVertices + 1, i + 1);
-    face(k, k + 1, k + sideVertices + 1, k + sideVertices);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(indices);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -167,8 +126,8 @@ export function createSalvageItemModel(
     const plastic = material('plastic', {
       map: getPlasticWear(), color: 0xffffff, vertexColors: true, roughness: .74,
     });
-    add(barrelFragment(), plastic);
-    grip.set(.091, -.036, .028);
+    add(bluePlasticBlock(), plastic);
+    grip.set(.095, -.036, .060);
     hand.set(.055, -.020, -.065);
     tilt.set(.32, -.28, .22);
   } else {

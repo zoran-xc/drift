@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  FLOTSAM_SEEDS, FLOTSAM_VARIANTS, getFloatingCenterOffset, getFlotsamPickupId, getWaveHeight,
+  FLOTSAM_SEEDS, FLOTSAM_VARIANTS, getFloatingCenterOffset, getFlotsamPickupId, getFlotsamPhysicalShape, getFlotsamVisualIndex, getWaveHeight,
   sampleOceanCurrent, type FlotsamBody, type FlotsamKind, type WorldDropData,
 } from '@drift/shared';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
@@ -15,32 +15,36 @@ interface FlotsamItem {
   yaw: number;
   hasSurface: boolean;
   lod: PropLod;
+  look: number;
 }
 
 export class FlotsamAmbience {
   public readonly group = new THREE.Group();
   private readonly items: FlotsamItem[] = [];
-  private readonly models = new Map<FlotsamKind, ReturnType<typeof createFlotsamModel>>();
+  private readonly models = new Map<string, ReturnType<typeof createFlotsamModel>>();
   private readonly eye = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
   private readonly toItem = new THREE.Vector3();
   private roomPositions: readonly FlotsamBody[] = [];
+  public pickupMesh: THREE.Group | null = null;
 
   public constructor() {
     this.group.name = 'drift-flotsam-ambience';
-    for (const seed of FLOTSAM_SEEDS) {
-      const mesh = this.getModel(seed.kind).group.clone();
+    for (const [i, seed] of FLOTSAM_SEEDS.entries()) {
+      const look = getFlotsamVisualIndex(i);
+      const mesh = this.getModel(seed.kind, look).group.clone();
       mesh.position.set(seed.x, 0, seed.z);
       this.group.add(mesh);
-      this.items.push({ mesh, kind: seed.kind, yaw: seed.yaw, hasRoomPosition: false, hasSurface: false, lod: 'near' });
+      this.items.push({ mesh, kind: seed.kind, yaw: seed.yaw, hasRoomPosition: false, hasSurface: false, lod: 'near', look });
     }
   }
 
-  private getModel(kind: FlotsamKind) {
-    let model = this.models.get(kind);
+  private getModel(kind: FlotsamKind, look: number) {
+    const key = kind + ':' + look;
+    let model = this.models.get(key);
     if (!model) {
-      model = createFlotsamModel(kind, getPixelTexturePack().raftDeckWood);
-      this.models.set(kind, model);
+      model = createFlotsamModel(kind, getPixelTexturePack().raftDeckWood, look);
+      this.models.set(key, model);
     }
     return model;
   }
@@ -53,6 +57,7 @@ export class FlotsamAmbience {
   public getFocused(camera: THREE.PerspectiveCamera): WorldDropData | null {
     camera.getWorldPosition(this.eye);
     camera.getWorldDirection(this.forward);
+    this.pickupMesh = null;
     let best = -.01;
     let focus: WorldDropData | null = null;
     for (const [i, item] of this.items.entries()) {
@@ -63,6 +68,7 @@ export class FlotsamAmbience {
       const dot = this.toItem.dot(this.forward) / distance;
       if (dot < (distance <= 1.8 ? .65 : .88) || dot - distance * .05 <= best) continue;
       best = dot - distance * .05;
+      this.pickupMesh = item.mesh;
       const { itemId, count } = FLOTSAM_VARIANTS[body.kind];
       focus = { id: getFlotsamPickupId(i, body.generation), itemId, count,
         x: body.x, y: item.mesh.position.y, z: body.z, phase: 'floating', onRaft: false, createdAt: 0 };
@@ -86,8 +92,9 @@ export class FlotsamAmbience {
         continue;
       }
       const kind = target?.kind ?? seed.kind;
-      const model = this.getModel(kind);
-      if (kind !== item.kind) {
+      const look = getFlotsamVisualIndex(i, target?.generation);
+      const model = this.getModel(kind, look);
+      if (kind !== item.kind || look !== item.look) {
         const next = model.group.clone();
         next.position.copy(item.mesh.position);
         next.rotation.copy(item.mesh.rotation);
@@ -95,10 +102,11 @@ export class FlotsamAmbience {
         this.group.add(next);
         item.mesh = next;
         item.kind = kind;
+        item.look = look;
         item.lod = 'near';
       }
       item.mesh.visible = true;
-      const { radius, waterBody } = FLOTSAM_VARIANTS[kind];
+      const { radius, waterBody } = getFlotsamPhysicalShape(kind, look);
       let continuous = item.hasSurface;
       let x: number, z: number;
       if (target) {

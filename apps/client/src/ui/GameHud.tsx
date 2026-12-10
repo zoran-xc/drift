@@ -1,5 +1,5 @@
 import { t } from '../i18n/language.js';
-import { getItemDef } from '@drift/shared';
+import { getItemDef, isResourceParcel } from '@drift/shared';
 import { sendSelectHotbar } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -42,7 +42,7 @@ export function GameHud() {
   useHudHotkeys();
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
-  const dropDef = focusedDrop ? getItemDef(focusedDrop.itemId) : undefined;
+  const parcelDef = focusedDrop && isResourceParcel(focusedDrop.itemId, focusedDrop.count) ? getItemDef(focusedDrop.itemId) : undefined;
 
   function selectSlot(index: number): void {
     setSelectedHotbar(index);
@@ -53,14 +53,12 @@ export function GameHud() {
     <div className={`hud${playing ? '' : ' is-dimmed'}`}>
       <div className="hud-vignette" aria-hidden="true" />
 
-      {playing && <div className={`hud-reticle${dropDef ? ' is-focus' : ''}`} aria-hidden="true" />}
+      {playing && <div className="hud-reticle" aria-hidden="true" />}
 
-      {playing && focusedDrop && dropDef && (
-        <div className="hud-prompt" role="status">
-          <KeyCap code={keyBindings.interact} />
-          <span className="hud-prompt-verb">{t("拾取")}</span>
-          <span className="hud-prompt-name">{t(dropDef.name)}</span>
-          {focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
+      {playing && focusedDrop && parcelDef && (
+        <div className="hud-prompt hud-parcel-list" role="status">
+          <span className="hud-prompt-name">{t(parcelDef.name)}</span>
+          <span className="hud-prompt-count">×{focusedDrop.count}</span>
         </div>
       )}
 

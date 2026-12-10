@@ -25,7 +25,6 @@ import {
   type UserSettings,
   type WorldDropData,
   type WorldSnapshot,
-  type WaterImpactMaterial,
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
 import { DebugCamera, type DebugDragMode } from './debug-camera.js';
@@ -33,6 +32,7 @@ import { getSceneExposure } from './scene-exposure.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
 import { FirstPersonHand } from './first-person-hand.js';
+import { PickupOutline } from './pickup-outline.js';
 import { FlotsamAmbience } from './flotsam-ambience.js';
 import { OceanAtmosphere, type OceanPreviewControls } from './ocean-atmosphere.js';
 import { OceanRenderer } from './ocean-renderer.js';
@@ -53,6 +53,7 @@ import { RAFT_DECK_TOP_Y, RaftRenderer } from './raft-renderer.js';
 import { RemotePlayerManager, type RoomPlayerVisual } from './remote-players.js';
 import { SkyDome } from './sky-dome.js';
 import { OceanContactEffects } from './ocean-contact-effects.js';
+import type { OceanDemoDrop } from './ocean-demo-drops.js';
 import { RenderedWaterSampler } from './rendered-water-sampler.js';
 import { UnderwaterPass } from './underwater-pass.js';
 import { WeatherEffects } from './weather-effects.js';
@@ -143,6 +144,7 @@ export class DriftSceneManager {
   private oceanProbe: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly raftRenderer: RaftRenderer;
   private readonly flotsamAmbience: FlotsamAmbience;
+  private readonly pickupOutline = new PickupOutline();
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -293,7 +295,7 @@ export class DriftSceneManager {
     this.contactEffects = new OceanContactEffects(this.quality);
     this.scene.add(this.contactEffects.group, this.weatherEffects.rain, this.weatherEffects.impacts.mesh);
     this.skipInRefraction = [this.skyDome.group, this.contactEffects.splashGeometry,
-      this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.raftRenderer.buildPreviewOverlay];
+      this.weatherEffects.rain, this.weatherEffects.impacts.mesh, this.raftRenderer.buildPreviewOverlay, this.pickupOutline.mesh];
     this.weatherEffects.addCloudShadowsTo(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene, this.raftRenderer.playerMountGroup);
     this.dropsRenderer = new DropsRenderer(this.scene, this.raftRenderer.playerMountGroup);
@@ -390,10 +392,10 @@ export class DriftSceneManager {
     if (this.oceanProbe) this.oceanProbe.visible = enabled;
   }
 
-  public demoOceanSplash(material: WaterImpactMaterial): void {
+  public demoOceanSplash(drop: OceanDemoDrop): void {
     if (!this.atmosphere.preview) return;
     const { x, z } = this.raftRenderer.group.position;
-    this.contactEffects.spawnDemoDrop(x + 3.15, z + 2.55, 2.4, 1.45, material, this.atmosphere.seed);
+    this.contactEffects.spawnDemoDrop(x + 3.15, z + 2.55, drop, this.atmosphere.seed);
   }
 
   public setSplashCloseup(enabled: boolean): void {
@@ -1077,6 +1079,7 @@ export class DriftSceneManager {
         this.cameraRig.faceMenuPortrait(this.camera, this.menuPlayer, dtSec);
       }
       this.underwater = false;
+      this.pickupOutline.update(null, this.camera);
       this.syncFocusedDrop(
         this.dropsRenderer.update(
           this.elapsedSec,
@@ -1145,10 +1148,14 @@ export class DriftSceneManager {
     }, construct, waveTransform, hud.pitch);
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
-    this.syncFocusedDrop(
-      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
-        construct, this.sampleDebrisWater, this.container.clientHeight) ?? this.flotsamAmbience.getFocused(this.camera),
-    );
+    const regularDrop = this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
+      construct, this.sampleDebrisWater, this.container.clientHeight);
+    const canPick = this.controller.isPointerLocked();
+    const focused = canPick ? regularDrop ?? this.flotsamAmbience.getFocused(this.camera) : null;
+    this.pickupOutline.update(focused
+      ? regularDrop ? this.dropsRenderer.getPickupMesh(regularDrop.id) : this.flotsamAmbience.pickupMesh
+      : null, this.camera);
+    this.syncFocusedDrop(focused);
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 
     const waterlineView = Boolean(sky.preview && this.splashCloseup);
@@ -1213,6 +1220,7 @@ export class DriftSceneManager {
     this.contactEffects.dispose();
     this.weatherEffects.dispose();
     this.raftRenderer.dispose();
+    this.pickupOutline.dispose();
     this.flotsamAmbience.dispose();
 
     this.underwaterPass?.dispose();
