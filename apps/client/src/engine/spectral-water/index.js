@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GAME_CONFIG } from '@drift/shared';
 import { CASCADE_LENGTHS, OceanSim, defaultOceanParams } from './ocean-sim.js';
 import { attachWaterOptics } from '../water-optics-pass.js';
+import { hurricaneSwellPhase } from '../hurricane-swell.js';
 import { COLOR_STAGE, FRAGMENT, OPTICAL_COLOR, VERTEX } from './surface.js';
 
 const clamp01 = THREE.MathUtils.clamp;
@@ -58,6 +59,8 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uSurfaceClock: { value: 0 },
     uCrossCurrent: { value: new THREE.Vector2() },
     uWaveScale: { value: 0 },
+    uHurricane: { value: 0 },
+    uStormSwell: { value: new THREE.Vector4(1, 0, 0, 0) },
     uRaft: { value: new THREE.Vector2() },
     uImpacts: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, -1, 0)) },
     uSeaLevel: { value: GAME_CONFIG.SEA_LEVEL },
@@ -109,6 +112,11 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         u.uFogDensity.value = environment.airFogDensity ?? environment.fogDensity;
         u.uSeaFog.value = environment.seaFog ?? 0;
         u.uFogColor.value.copy(environment.fogColor);
+        u.uHurricane.value = clamp01(environment.hurricane ?? 0, 0, 1);
+        if (u.uHurricane.value > .001) {
+          const dir = environment.waveDirection;
+          u.uStormSwell.value.set(Math.cos(dir), Math.sin(dir), ...hurricaneSwellPhase(environment.spectralTime));
+        }
       }
       u.uSurfaceClock.value = waveTime;
       u.uWaveScale.value = scale;

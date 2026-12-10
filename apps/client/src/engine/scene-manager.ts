@@ -996,6 +996,9 @@ export class DriftSceneManager {
         storm: sky.sky.storm,
       });
       this.oceanRenderer.setWaveDirection(sky.waveDirection);
+      const raft = this.raftRenderer.group.position;
+      const hurricane = 'hurricane' in sky && typeof sky.hurricane === 'number' ? sky.hurricane : 0;
+      this.oceanRenderer.setHurricaneSwell(hurricane, sky.spectralTime, sky.waveDirection, raft.x, raft.z);
       this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
       this.oceanRenderer.update(sky.waveTime);
     }

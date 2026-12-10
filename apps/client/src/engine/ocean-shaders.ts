@@ -1,3 +1,4 @@
+import { HURRICANE_SWELL } from './hurricane-swell.js';
 import { CROSSING_SEAS } from './crossing-seas.js';
 import { MARINE_MIST } from './marine-mist.js';
 import { UNDERWATER_SURFACE } from './underwater-surface.js';
@@ -6,12 +7,13 @@ import { UNDERWATER_SURFACE } from './underwater-surface.js';
 // Gerstner-style lateral compression, wind waves and whitewater remain render-only.
 export const OCEAN_VERTEX_SHADER = /* glsl */ `
   uniform float uTime, uSeaLevel, uWaveScale, uChop;
-  uniform vec2 uWaveRotation;
+  uniform vec2 uWaveRotation, uStormRaft;
   varying vec3 vWorldPos;
   varying vec2 vSeaUV;
   varying float vCompression, vCrest, vFront, vBody, vCrossing;
 
   ${CROSSING_SEAS}
+  ${HURRICANE_SWELL}
 
   void addWave(vec2 k, float phase, float amplitude, float lean, float sharp,
                inout vec2 offset, inout float height, inout float compress,
@@ -59,7 +61,11 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
     vec4 crossing = crossingCrest(uv, t, chop);
     float crossDetail = 1.0 - smoothstep(53.0, 96.0, travel);
     h += crossing.x * crossDetail;
-    vCrossing = crossing.w * crossDetail;
+    float stormBlend;
+    vec4 hurricane = hurricaneSwell(uv, cameraPosition.xz, uStormRaft, stormBlend);
+    h = h * (1. - .72 * stormBlend) + hurricane.x;
+    vCrossing = max(crossing.w * crossDetail, hurricane.w);
+    body += hurricane.x * .38;
     world.xz += offset;
     world.y = uSeaLevel + h;
     vWorldPos = world.xyz;

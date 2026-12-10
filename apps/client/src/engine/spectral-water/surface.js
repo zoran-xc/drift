@@ -1,3 +1,4 @@
+import { HURRICANE_SWELL } from '../hurricane-swell.js';
 import { CROSSING_SEAS } from '../crossing-seas.js';
 import { MARINE_MIST } from '../marine-mist.js';
 import { UNDERWATER_SURFACE } from '../underwater-surface.js';
@@ -46,11 +47,12 @@ uniform float uSeaLevel;
 uniform vec4 uImpacts[4];
 uniform float uChop;
 ${CROSSING_SEAS}
+${HURRICANE_SWELL}
 ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
-varying vec3 vDisturbance;
+varying vec4 vDisturbance;
 
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -79,7 +81,11 @@ void main() {
   vec4 crossing = crossingCrest(vSample, uSurfaceClock, uChop)
     * (1.0 - smoothstep(53.0, 96.0, distanceToEye)) * mix(1.0, .38, nearRaft);
   displacement.y += crossing.x;
-  vDisturbance = crossing.yzw;
+  float stormBlend;
+  vec4 hurricane = hurricaneSwell(vSample, cameraPosition.xz, uRaft, stormBlend);
+  // Preserve local contact waves, but don't stack two full sea states offshore.
+  displacement.y = displacement.y * (1. - .72 * stormBlend) + hurricane.x;
+  vDisturbance = vec4(crossing.yz + hurricane.yz, max(crossing.w, hurricane.w), stormBlend);
   // Short circular pulses deform only the visible water; collisions still use the shared sea plane.
   if (distanceToEye < 34.0) {
     for (int i = 0; i < 4; ++i) {
@@ -114,7 +120,7 @@ ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
-varying vec3 vDisturbance;
+varying vec4 vDisturbance;
 ${UNDERWATER_SURFACE}
 ${MARINE_MIST}
 
@@ -134,7 +140,7 @@ void main() {
   vec4 g = vec4(cos(q.x), -sin(q.y), cos(q.z), -sin(q.w)) * vec4(.22,.18,.09,.04) * uWaveScale;
   vec2 nearSlope = vec2(dot(g,vec4(.14,0.,.08,.21)), dot(g,vec4(0.,.11,.09,-.17)));
   slope = mix(slope, nearSlope * .76 + slope * .42, raftBlend(vSample));
-  slope += vDisturbance.xy;
+  slope = slope * (1. - .72 * vDisturbance.w) + vDisturbance.xy;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   float unresolved = max(0.0, s1.z + s1.w - dot(s1.xy, s1.xy))
     + max(0.0, s2.z + s2.w - dot(s2.xy, s2.xy)) * 0.36;

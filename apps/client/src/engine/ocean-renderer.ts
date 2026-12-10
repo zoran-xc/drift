@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
+import { hurricaneSwellPhase } from './hurricane-swell.js';
 import { OceanSpray } from './ocean-spray.js';
 import { OCEAN_FRAGMENT_SHADER, OCEAN_VERTEX_SHADER } from './ocean-shaders.js';
 
@@ -98,6 +99,9 @@ export class OceanRenderer {
       uSurfaceNoise: { value: this.surfaceNoise },
       uSeaLevel: { value: GAME_CONFIG.SEA_LEVEL },
       uWaveScale: { value: 1 },
+      uHurricane: { value: 0 },
+      uStormSwell: { value: new THREE.Vector4(1, 0, 0, 0) },
+      uStormRaft: { value: new THREE.Vector2() },
       uChop: { value: 0.32 },
       uFoam: { value: 0.20 },
       uNight: { value: 0 },
@@ -136,6 +140,13 @@ export class OceanRenderer {
 
   public setWaveDirection(radians: number): void {
     this.uniforms.uWaveRotation.value.set(Math.cos(radians), Math.sin(radians));
+  }
+
+  public setHurricaneSwell(amount: number, time: number, direction: number, raftX: number, raftZ: number): void {
+    this.uniforms.uHurricane.value = THREE.MathUtils.clamp(amount, 0, 1);
+    if (amount <= .001) return;
+    this.uniforms.uStormSwell.value.set(Math.cos(direction), Math.sin(direction), ...hurricaneSwellPhase(time));
+    this.uniforms.uStormRaft.value.set(raftX, raftZ);
   }
 
   public setCurrent(x: number, z: number): void {
