@@ -1,4 +1,10 @@
 export const english: Readonly<Record<string, string>> = {
+  "正在准备更新…": "Preparing update\u2026",
+  "最新进度未确认保存": "Latest progress is not confirmed saved",
+  "没有可确认的本地存档。": "No confirmed local save is available.",
+  "最近成功保存：{0}": "Last confirmed save: {0}",
+  "使用最近存档并更新": "Update using the last save",
+  "更新不会打断这局。手动安装前会先保护进度。": "The update will not interrupt this session. A manual update checks your save first.",
   "开始游戏": "Play",
   "最近保存": "Last Saved",
   "创建于": "Created",

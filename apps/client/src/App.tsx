@@ -1,6 +1,8 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { canUseLocalDevLogin, clearStoredToken, fetchMe, HttpError, getStoredToken, loginLocalDev } from './net/api.js';
+import { resumeLastRoom } from './net/room-client.js';
+import { RoomRecoveryNotice } from './ui/RoomRecoveryNotice.js';
 import { verifyClientVersion } from './net/version.js';
 import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
@@ -18,6 +20,8 @@ export function App() {
   const [worldPreviewId, setWorldPreviewId] = useState<string | null>(null);
   const [developerTab, setDeveloperTab] = useState<DeveloperTab>('ocean');
   const [oceanDebug, setOceanDebug] = useState<OceanDebugState>(DEFAULT_OCEAN_DEBUG);
+  const token = useAppStore((s) => s.token);
+  const userId = useAppStore((s) => s.user?.id);
   const inRoom = useAppStore((s) => s.inRoom);
   const activeModal = useAppStore((s) => s.activeModal);
   const worlds = useAppStore((s) => s.worlds);
@@ -79,6 +83,10 @@ export function App() {
       window.removeEventListener('online', retrySession);
     };
   }, [setAuth, setAuthLoading, setWorlds]);
+
+  useEffect(() => {
+    if (token && userId) void resumeLastRoom();
+  }, [token, userId]);
 
   // 全局 ESC 控制：优先关闭弹窗，其次在游戏内切换暂停菜单
   useEffect(() => {
@@ -173,6 +181,8 @@ export function App() {
         <ActionStudioDrawer tab={developerTab} onTabChange={setDeveloperTab} ocean={oceanDebug}
           onOceanChange={setOceanDebug} onClose={() => setActiveModal('settings')} />
       )}
+
+      <RoomRecoveryNotice />
 
       {/* 右上角轻提示 Toast */}
       {(error || notice) && (

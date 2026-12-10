@@ -1,3 +1,6 @@
+import { allowPreparedRoomReload, prepareRoomForReload } from '../net/room-client.js';
+import { showLoadingScreen } from './loading-screen.js';
+import { formatTimestamp } from './format.js';
 import { MenuPage } from './MenuPage.js';
 import { getLanguage, setLanguage, t } from '../i18n/language.js';
 import { useEffect, useMemo, useState } from 'react';
@@ -36,6 +39,7 @@ interface SettingsModalProps {
 export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('controls');
   const [listeningAction, setListeningAction] = useState<KeyAction | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [checkingVersion, setCheckingVersion] = useState(false);
 
   const settings = useSettingsStore((s) => s.settings);
@@ -119,6 +123,36 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
     } finally {
       setCheckingVersion(false);
     }
+  }
+
+  function handleInstallUpdate(): void {
+    if (installingUpdate || useAppStore.getState().connecting) return;
+    setInstallingUpdate(true);
+    const screen = showLoadingScreen(t('正在准备更新…'));
+    const update = () => {
+      allowPreparedRoomReload();
+      reloadClientForUpdate(screen);
+    };
+    const stop = () => {
+      screen.dismiss();
+      setInstallingUpdate(false);
+    };
+    const prepare = async () => {
+      screen.phase(t('正在准备更新…'));
+      const result = await prepareRoomForReload();
+      if (result.status !== 'failed') {
+        update();
+        return;
+      }
+      const retry = { label: t('重试'), run: () => void prepare() };
+      const cancel = { label: t('取消'), run: stop };
+      const fallback = result.recent && result.lastSavedAt !== null
+        ? [{ label: t('使用最近存档并更新'), run: update }] : [];
+      screen.prompt(t('最新进度未确认保存'), result.lastSavedAt === null
+        ? t('没有可确认的本地存档。') : t('最近成功保存：{0}', formatTimestamp(result.lastSavedAt)),
+        retry, ...fallback, cancel);
+    };
+    void prepare();
   }
 
   return (
@@ -518,7 +552,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                 </div>
               </div>
 
-              <p className="version-hint">{t(inRoom && versionReport?.check.needsUpdate ? "更新已就绪，返回主菜单后安装。" : "更新不会删除本地存档。")}</p>
+              <p className="version-hint">{t(inRoom && versionReport?.check.needsUpdate ? "更新不会打断这局。手动安装前会先保护进度。" : "更新不会删除本地存档。")}</p>
 
               <div className="version-actions">
                 <button
@@ -531,8 +565,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                   {checkingVersion ? t("检查中...") : t("检查服务器新版本")}
                 </button>
                 {versionReport?.check.needsUpdate && (
-                  <button type="button" className="game-btn game-btn--ghost" disabled={inRoom || connecting}
-                    onClick={() => { const state = useAppStore.getState(); if (!state.inRoom && !state.connecting) reloadClientForUpdate(); }}>
+                  <button type="button" className="game-btn game-btn--ghost" disabled={connecting || installingUpdate} onClick={handleInstallUpdate}>
                     {t("立即更新")}
                   </button>
                 )}

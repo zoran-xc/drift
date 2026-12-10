@@ -36,27 +36,30 @@ export function showLoadingScreen(initial: string) {
   footer.append(tip, status, detail, actions, progress);
   shell.append(title, footer);
   document.body.append(shell);
+  function setActions(choices: LoadingAction[]) {
+    actions.hidden = choices.length === 0;
+    actions.replaceChildren(...choices.map(({ label, run }) => {
+      const button = element('button', 'boot-action');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', run);
+      return button;
+    }));
+    actions.querySelector('button')?.focus();
+  }
   return {
-    phase(text: string) {
+    phase(text: string, ...choices: LoadingAction[]) {
       status.textContent = text;
       progress.hidden = false;
-      detail.hidden = actions.hidden = true;
-      actions.replaceChildren();
+      detail.hidden = true;
+      setActions(choices);
     },
     prompt(text: string, caption: string, ...choices: LoadingAction[]) {
       status.textContent = text;
       detail.textContent = caption;
       progress.hidden = true;
       detail.hidden = false;
-      actions.hidden = false;
-      actions.replaceChildren(...choices.map(({ label, run }) => {
-        const button = element('button', 'boot-action');
-        button.type = 'button';
-        button.textContent = label;
-        button.addEventListener('click', run);
-        return button;
-      }));
-      actions.querySelector('button')?.focus();
+      setActions(choices);
     },
     dismiss() {
       shell.classList.add('boot-shell--fade');
