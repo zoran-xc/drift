@@ -5,6 +5,7 @@ import {
 } from '@drift/shared';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
+import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
 const MAX_FOCUS_DISTANCE_SQ = MAX_FOCUS_DISTANCE * MAX_FOCUS_DISTANCE;
@@ -39,6 +40,7 @@ interface DropEntry {
   wetStage: number;
   halfHeight: number;
   needsSnap: boolean;
+  lod: PropLod;
 }
 
 function hashDropPhase(id: string): number {
@@ -213,7 +215,7 @@ export class DropsRenderer {
         phaseOffset: hashDropPhase(drop.id),
         surfaceKind: body.material,
         floats: floatsInSeawater(body), floatingY: getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
-        surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, needsSnap: true,
+        surfaces, wetness: this.isWet(drop) ? 1 : 0, wetStage: 0, halfHeight, needsSnap: true, lod: 'near',
       });
     }
 
@@ -233,6 +235,7 @@ export class DropsRenderer {
     waveScale = 1,
     construct: ConstructData | null = null,
     sampleSurface?: SampleSurfaceHeight,
+    viewportHeight = 0,
   ): WorldDropData | null {
     const dtSec =
       this.lastElapsedSec >= 0
@@ -266,11 +269,17 @@ export class DropsRenderer {
       }
     }
 
-    let focusedEntry: DropEntry | null = null;
-    if (allowFocus && this.entries.size > 0) {
+    if (this.entries.size > 0) {
       camera.updateMatrixWorld();
       this.raftMountGroup.updateWorldMatrix(true, false);
       camera.getWorldPosition(this.camPos);
+      if (viewportHeight > 0) {
+        for (const entry of this.entries.values()) this.updateLod(entry, camera, viewportHeight);
+      }
+    }
+
+    let focusedEntry: DropEntry | null = null;
+    if (allowFocus && this.entries.size > 0) {
       camera.getWorldDirection(this.camDir);
 
       let bestScore = -Infinity;
@@ -343,6 +352,31 @@ export class DropsRenderer {
     this.lastRingDropId = focusedEntry.data.id;
 
     return focusedEntry.data;
+  }
+
+  private updateLod(entry: DropEntry, camera: THREE.PerspectiveCamera, viewportHeight: number): void {
+    const { group, surfaces } = entry;
+    this.dropWorldPos.copy(group.position);
+    if (entry.data.onRaft) this.dropWorldPos.applyMatrix4(this.raftMountGroup.matrixWorld);
+    const distance = this.dropWorldPos.distanceTo(this.camPos);
+    const size = Math.max(.24, entry.halfHeight * 2) * group.scale.y;
+    const lod = distance <= MAX_FOCUS_DISTANCE ? 'near'
+      : getPropLod(projectedPixels(size, distance, camera.fov, viewportHeight), entry.lod);
+    const layered = surfaces.length === ITEM_SLICE_OFFSETS.length;
+    if (lod !== entry.lod) {
+      entry.lod = lod;
+      for (let i = 0; i < surfaces.length; i += 1) {
+        const mesh = surfaces[i]!.mesh;
+        mesh.visible = !layered || lod === 'near' || (lod === 'mid' ? i === 0 || i === 3 : i === 1);
+        mesh.castShadow = lod === 'near';
+      }
+    }
+    if (layered && lod === 'far') {
+      // Keep a readable silhouette once its stacked pixel planes are smaller than a few pixels.
+      this.toDrop.copy(this.camPos);
+      if (entry.data.onRaft) this.raftMountGroup.worldToLocal(this.toDrop);
+      group.rotation.set(0, Math.atan2(this.toDrop.x - group.position.x, this.toDrop.z - group.position.z), 0);
+    }
   }
 
   private updatePhysicalDrop(entry: DropEntry, spin: number, waveTime: number, waveScale: number,

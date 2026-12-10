@@ -856,6 +856,8 @@ export class DriftSceneManager {
       sky.sea.waveScale,
       this.mode === 'room',
       this.mode === 'room' ? this.sampleDebrisWater : undefined,
+      this.camera,
+      this.container.clientHeight,
     );
 
     const waveTransform = this.raftRenderer.getCurrentWaveTransform();
@@ -942,6 +944,9 @@ export class DriftSceneManager {
           false,
           sky.waveTime,
           sky.sea.waveScale,
+          undefined,
+          undefined,
+          this.container.clientHeight,
         ),
       );
       return;
@@ -1001,7 +1006,8 @@ export class DriftSceneManager {
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
     this.syncFocusedDrop(
-      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale, construct, this.sampleDebrisWater),
+      this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
+        construct, this.sampleDebrisWater, this.container.clientHeight),
     );
     this.firstPersonHand.update(dtSec, this.elapsedSec, localMoving, localSprinting, underwater);
 

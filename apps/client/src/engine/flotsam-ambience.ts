@@ -10,6 +10,7 @@ import {
 } from '@drift/shared';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import { getPixelTexturePack } from './pixel-textures.js';
+import { getPropLod, projectedPixels, type PropLod } from './prop-lod.js';
 
 interface FlotsamItem {
   mesh: THREE.Group;
@@ -18,6 +19,7 @@ interface FlotsamItem {
   spinSpeed: number;
   hasSurface: boolean;
   draftY: number;
+  lod: PropLod;
 }
 
 export class FlotsamAmbience {
@@ -32,6 +34,7 @@ export class FlotsamAmbience {
   private readonly barrelMaterials: THREE.Material[];
 
   private readonly items: FlotsamItem[] = [];
+  private readonly eye = new THREE.Vector3();
   private roomPositions: readonly FlotsamPosition[] = [];
 
   public constructor() {
@@ -91,6 +94,7 @@ export class FlotsamAmbience {
         yaw: seed.yaw,
         spinSpeed: (i % 2 === 0 ? 1 : -1) * 0.08,
         hasSurface: false,
+        lod: 'near',
         draftY: getFloatingCenterOffset(FLOTSAM_WATER_BODIES[seed.kind], seed.kind === 'barrel' ? .24 : .04),
       });
     }
@@ -136,8 +140,11 @@ export class FlotsamAmbience {
     waveScale: number,
     inRoom: boolean,
     sampleSurface?: SampleSurfaceHeight,
+    camera?: THREE.PerspectiveCamera,
+    viewportHeight = 0,
   ): void {
     const blend = 1 - Math.exp(-16 * dtSec);
+    camera?.getWorldPosition(this.eye);
     const previewCurrent = getSurfaceCurrent(0, elapsedSec);
     const water = (x: number, z: number) => sampleSurface?.(x, z) ?? getWaveHeight(x, z, waveTime, waveScale);
     for (let i = 0; i < this.items.length; i += 1) {
@@ -165,6 +172,20 @@ export class FlotsamAmbience {
       item.mesh.position.set(x, continuous
         ? dampFloatingY(item.mesh.position.y, targetY, seed.kind === 'plank' ? .045 : .10, dtSec) : targetY, z);
       item.hasSurface = item.mesh.visible;
+      if (camera && viewportHeight > 0) {
+        const size = seed.kind === 'plank' ? .95 : .56;
+        const lod = getPropLod(projectedPixels(size, item.mesh.position.distanceTo(this.eye),
+          camera.fov, viewportHeight), item.lod);
+        if (lod !== item.lod) {
+          item.lod = lod;
+          for (let i = 0; i < item.mesh.children.length; i += 1) {
+            const part = item.mesh.children[i]!;
+            part.visible = i === 0 || lod !== 'far';
+            part.castShadow = lod === 'near';
+          }
+        }
+      }
+
 
       // Small surface props align with the local slope instead of rocking independently.
       const d = seed.kind === 'plank' ? .46 : .24;

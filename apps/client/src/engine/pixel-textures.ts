@@ -18,11 +18,12 @@ function toNearestTexture(
   canvas: HTMLCanvasElement,
   repeatX = 1,
   repeatY = 1,
+  useMipmaps = false,
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  tex.minFilter = useMipmaps ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
+  tex.generateMipmaps = useMipmaps;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -51,11 +52,11 @@ const cachedItemTextures = new Map<string, THREE.CanvasTexture>();
 export function getPixelTexturePack(): PixelTexturePack {
   if (cachedPack) return cachedPack;
   cachedPack = {
-    raftPlankTop: toNearestTexture(drawRaftPlankCanvas(11)),
-    raftLogBark: toNearestTexture(drawLogBarkCanvas()),
-    rope: toNearestTexture(drawRopeCanvas(), 2, 1),
-    crate: toNearestTexture(drawCrateCanvas()),
-    barrel: toNearestTexture(drawBarrelCanvas()),
+    raftPlankTop: toNearestTexture(drawRaftPlankCanvas(11), 1, 1, true),
+    raftLogBark: toNearestTexture(drawLogBarkCanvas(), 1, 1, true),
+    rope: toNearestTexture(drawRopeCanvas(), 2, 1, true),
+    crate: toNearestTexture(drawCrateCanvas(), 1, 1, true),
+    barrel: toNearestTexture(drawBarrelCanvas(), 1, 1, true),
     strawHat: toNearestTexture(drawStrawHatCanvas()),
     backpack: toNearestTexture(drawBackpackCanvas()),
     palmLeaf: toNearestTexture(drawPalmLeafCanvas()),
