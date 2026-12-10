@@ -8,7 +8,7 @@ export function applyRaftBuild(
   if (!raw || typeof raw !== 'object' || !Number.isInteger(slot) || slot < 0 || slot >= GAME_CONFIG.HOTBAR_SIZE) return false;
   const input = raw as Partial<RaftBuildTarget>;
   const { kind, gx, gy, gz, rotation, pontoonTarget } = input;
-  if ((kind !== 'deck' && kind !== 'repair' && kind !== 'upgrade' && kind !== 'place')
+  if ((kind !== 'deck' && kind !== 'deck_standard' && kind !== 'repair' && kind !== 'upgrade' && kind !== 'place')
     || typeof gx !== 'number' || typeof gz !== 'number' || (gy !== undefined && !Number.isSafeInteger(gy))
     || (pontoonTarget !== undefined && (kind !== 'upgrade' || (pontoonTarget !== 0 && pontoonTarget !== 3)))
     || (rotation !== 0 && rotation !== 1 && rotation !== 2 && rotation !== 3)) return false;

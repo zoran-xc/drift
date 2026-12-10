@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { getRaftBlockDimensions, isRaftFoundation, type RaftBuildTarget } from '@drift/shared';
+import { getRaftBlockDimensions, isRaftFoundation, OLD_WOOD_DECK, type RaftBuildTarget } from '@drift/shared';
 import { BEAM_Y, BEAM_Z_OFFSETS, makeDeckBeam, makeDeckPlank, makeDeckRope,
   MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
+import { makeOldWoodDeck } from './old-wood-deck.js';
 import { setPontoonPose } from './raft-pontoons.js';
 
 export type RaftBuildPreviewModel = {
@@ -33,6 +34,7 @@ export class RaftBuildPreview {
   private readonly beam = makeDeckBeam();
   private readonly rope = makeDeckRope();
   private readonly color = guideMaterial();
+  private readonly oldDeck = new THREE.Mesh(makeOldWoodDeck(), this.color);
   private readonly block = new THREE.Mesh(this.box, this.color);
   private pontoonParts = 0;
   private missingPontoons = 0;
@@ -49,8 +51,9 @@ export class RaftBuildPreview {
       group.name = side === 0 ? 'left-pontoon' : 'right-pontoon';
       this.pontoons.add(group);
     }
-    this.block.renderOrder = 8;
-    this.group.add(this.deck, this.pontoons, this.block);
+    this.oldDeck.renderOrder = this.block.renderOrder = 8;
+    this.oldDeck.name = 'old-deck';
+    this.group.add(this.deck, this.pontoons, this.block, this.oldDeck);
   }
 
   public setPontoonModel(parts: readonly THREE.InstancedMesh[]): void {
@@ -78,8 +81,10 @@ export class RaftBuildPreview {
     this.group.rotation.y = upgrade ? 0 : blockRotation * Math.PI / 2;
     const color = reason === 'materials' ? RED : GREEN;
     this.color.color.setHex(color);
-    this.deck.visible = !upgrade && isRaftFoundation(blockId);
-    this.block.visible = !upgrade && !this.deck.visible;
+    this.oldDeck.visible = !upgrade && blockId === OLD_WOOD_DECK;
+    this.deck.visible = !upgrade && !this.oldDeck.visible && isRaftFoundation(blockId);
+    this.block.visible = !upgrade && !this.deck.visible && !this.oldDeck.visible;
+    if (this.oldDeck.visible) this.oldDeck.scale.set(size / MODEL_TILE, 1, size / MODEL_TILE);
     this.pontoons.visible = upgrade && missingPontoons !== 0;
     this.missingPontoons = upgrade ? missingPontoons : 0;
     if (this.deck.visible) {
@@ -113,7 +118,7 @@ export class RaftBuildPreview {
   }
 
   public dispose(): void {
-    for (const geometry of [this.box, this.plank, this.beam, this.rope]) geometry.dispose();
+    for (const geometry of [this.box, this.plank, this.beam, this.rope, this.oldDeck.geometry]) geometry.dispose();
     this.color.dispose();
     for (const material of this.floatMaterials) material.dispose();
   }

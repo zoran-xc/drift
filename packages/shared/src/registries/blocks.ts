@@ -11,6 +11,7 @@ export interface BlockDef {
   isCore?: boolean;
 }
 
+export const OLD_WOOD_DECK = 'old_wood_foundation';
 export const RAFT_LANTERN_BLOCK = 'deck_lantern';
 export const RAFT_LANTERN_LIGHT = { color: 0xffa764, intensity: 8.5, range: 6.5, height: .205 } as const;
 
@@ -37,10 +38,18 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   },
   foundation: {
     id: 'foundation',
-    name: '浮木甲板',
+    name: '木甲板',
     maxHp: 100,
     solid: true,
     colorHex: 0xb07d4f,
+    heightScale: 0.28,
+  },
+  [OLD_WOOD_DECK]: {
+    id: OLD_WOOD_DECK,
+    name: '旧木甲板',
+    maxHp: 100,
+    solid: true,
+    colorHex: 0xbda889,
     heightScale: 0.28,
   },
   pillar: {

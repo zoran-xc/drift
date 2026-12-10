@@ -12,9 +12,10 @@ type FaceFilter = (axis: 'x' | 'z', sign: number) => boolean;
 
 /** Sample the actual box faces, including model rotation, scale and per-plank offsets. */
 export function appendBoxWaterline(
-  probes: WaterlineProbe[], geometry: THREE.BoxGeometry, matrix: THREE.Matrix4, include?: FaceFilter,
+  probes: WaterlineProbe[], geometry: THREE.BoxGeometry | Pick<THREE.BoxGeometry["parameters"], "width" | "height" | "depth">, matrix: THREE.Matrix4,
+  include?: FaceFilter, shape = (point: THREE.Vector3) => point,
 ): void {
-  const { width, height, depth } = geometry.parameters;
+  const { width, height, depth } = "parameters" in geometry ? geometry.parameters : geometry;
   for (const axis of ['x', 'z'] as const) {
     const side = (axis === 'x' ? width : depth) * 0.5;
     const span = axis === 'x' ? depth : width;
@@ -29,8 +30,8 @@ export function appendBoxWaterline(
         const x = axis === 'x' ? sign * side : u;
         const z = axis === 'z' ? sign * side : u;
         probes.push({
-          bottom: new THREE.Vector3(x, -height * .5, z).applyMatrix4(matrix),
-          top: new THREE.Vector3(x, height * .5, z).applyMatrix4(matrix),
+          bottom: shape(new THREE.Vector3(x, -height * .5, z)).applyMatrix4(matrix),
+          top: shape(new THREE.Vector3(x, height * .5, z)).applyMatrix4(matrix),
           outward,
           halfSpan: along / (2 * count),
         });

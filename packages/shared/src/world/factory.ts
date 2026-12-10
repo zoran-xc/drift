@@ -1,4 +1,5 @@
 import { readCompassTarget } from './ship-compass.js';
+import { OLD_WOOD_DECK } from '../registries/blocks.js';
 import { GAME_CONFIG } from '../config/game-config.js';
 import { isParcelResource, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_LIMIT, RESOURCE_STACK_LIMIT } from '../registries/items.js';
 import type { ConstructData, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
@@ -96,10 +97,10 @@ export function createStarterShipConstruct(): ConstructData {
     yaw: 0,
     radius: GAME_CONFIG.DEFAULT_SHIP_RADIUS,
     blocks: {
-      '0,0,0': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
-      '1,0,0': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
-      '0,0,1': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
-      '1,0,1': { typeId: 'wood_foundation', rotation: 0, hp: 100 },
+      '0,0,0': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
+      '1,0,0': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
+      '0,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
+      '1,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
     },
   };
 }

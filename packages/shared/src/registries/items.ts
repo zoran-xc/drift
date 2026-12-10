@@ -34,7 +34,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     category: 'resource',
     maxStack: RESOURCE_STACK_LIMIT,
     colorHex: 0xc28e5c,
-    description: '四块可铺一格木甲板',
+    description: '用于铺设旧木甲板和木甲板',
   },
   plastic: {
     id: 'plastic',

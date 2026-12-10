@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createInitialWorldSnapshot, getRaftSpawnPoint } from '@drift/shared';
+import { OLD_WOOD_DECK, createInitialWorldSnapshot, getRaftSpawnPoint } from '@drift/shared';
 import { createServer } from 'vite';
 
 test('deck aim hides occupied and detached tiles; material shortage still shows a red guide', async (t) => {
@@ -34,11 +34,16 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   const valid = sync();
   assert.equal(valid.ready, true);
   assert.equal(preview.group.visible, true);
-  const mesh = preview.group.children[0].children[0];
+  const mesh = preview.group.getObjectByName('old-deck');
+  assert.equal(mesh.visible, true);
+  assert.equal(valid.blockId, OLD_WOOD_DECK);
   assert.equal(mesh.material.color.getHex(), 0x57d68e);
   assert.equal(mesh.material.depthTest, false, 'water depth must not erase the preview');
   assert.equal(mesh.material.depthWrite, false, 'preview must not affect world depth');
-  app.inventory[1].count = 3;
+  app.inventory[1].count = 2;
+  assert.equal(sync().ready, true);
+  assert.equal(getHudRaftBuildTarget(app, 'deck_standard', 0).reason, 'materials');
+  app.inventory[1].count = 1;
   assert.equal(sync().reason, 'materials');
   assert.equal(preview.group.visible, true);
   assert.equal(mesh.material.color.getHex(), 0xf4615e);
@@ -67,7 +72,7 @@ test('rotated preview matches every actual deck piece across grid and wave trans
   ship.kind = 'base'; // Avoid asset loading in this matrix-only test, actual pontoon pose is tested separately below.
   ship.origin = { x: 4, y: .75, z: -2 };
   ship.yaw = .48;
-  const target = { target: { kind: 'deck', gx: 3, gz: 2, rotation: 3 }, reason: null,
+  const target = { target: { kind: 'deck_standard', gx: 3, gz: 2, rotation: 3 }, reason: null,
     blockId: 'foundation', gy: 0, blockRotation: 3 };
   ship.blocks = { '3,0,2': { typeId: 'foundation', rotation: 3, hp: 100 } };
   const matrix = new Matrix4();
@@ -79,7 +84,7 @@ test('rotated preview matches every actual deck piece across grid and wave trans
     renderer.update(1.48);
     renderer.group.updateMatrixWorld(true);
     const deck = renderer.buildPreviewOverlay.getObjectByName('deck');
-    const [beam, plank, rope] = renderer.group.children.filter(child => child.isInstancedMesh);
+    const [beam, plank, rope] = renderer.group.children.filter(child => child.isInstancedMesh && child.name !== 'old-wood-deck');
     const groups = [[plank, 4], [beam, 2], [rope, 4]];
     let ghost = 0;
     for (const [mounted, count] of groups) for (let i = 0; i < count; i++) {
@@ -89,6 +94,22 @@ test('rotated preview matches every actual deck piece across grid and wave trans
       assert.deepEqual(normalizedBounds(piece), normalizedBounds(mounted));
       assert.ok(matrix.elements.every((entry, n) => Math.abs(piece.matrixWorld.elements[n] - entry) < 1e-6));
     }
+  }
+
+  for (const gridSize of [1, 1.5]) {
+    ship.gridSize = gridSize;
+    ship.blocks['3,0,2'].typeId = OLD_WOOD_DECK;
+    renderer.setConstruct(ship);
+    renderer.setBuildPreview({ ...target, target: { ...target.target, kind: 'deck' }, blockId: OLD_WOOD_DECK });
+    renderer.group.updateMatrixWorld(true);
+    const installed = renderer.group.getObjectByName('old-wood-deck');
+    const ghost = renderer.buildPreviewOverlay.getObjectByName('old-deck');
+    assert.equal(installed.count, 1);
+    assert.equal(ghost.visible, true);
+    assert.deepEqual(normalizedBounds(ghost), normalizedBounds(installed));
+    installed.getMatrixAt(0, matrix);
+    matrix.premultiply(installed.matrixWorld);
+    assert.ok(matrix.elements.every((entry, n) => Math.abs(ghost.matrixWorld.elements[n] - entry) < 1e-6));
   }
 
   const geometry = new BoxGeometry(.8, .4, .4);

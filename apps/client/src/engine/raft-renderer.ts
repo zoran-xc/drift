@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
+  OLD_WOOD_DECK,
   RAFT_LANTERN_BLOCK,
   type GraphicsQuality,
   getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
@@ -22,6 +23,7 @@ import { RaftFlag } from './raft-flag.js';
 import { RaftPontoons } from './raft-pontoons.js';
 import { BEAM_Y, BEAM_Z_OFFSETS, hashDeckGrid, makeDeckBeam, makeDeckPlank, makeDeckRope,
   MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
+import { appendOldDeckWaterline, makeOldDeckWoodTexture, makeOldWoodDeck } from './old-wood-deck.js';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
 
 export { RAFT_DECK_TOP_Y };
@@ -78,6 +80,9 @@ export class RaftRenderer {
   public readonly group = new THREE.Group();
   public readonly playerMountGroup = new THREE.Group();
 
+  private readonly oldDeckGeometry = makeOldWoodDeck();
+  private readonly oldDeckTexture = makeOldDeckWoodTexture();
+  private readonly oldDeckMesh: THREE.InstancedMesh;
   private readonly plankGeometry = makeDeckPlank();
   private readonly plankMesh: THREE.InstancedMesh;
 
@@ -128,6 +133,13 @@ export class RaftRenderer {
     const pack = getPixelTexturePack();
     this.flag = new RaftFlag(pack.raftDeckWood);
 
+    this.oldDeckMesh = new THREE.InstancedMesh(this.oldDeckGeometry,
+      new THREE.MeshStandardMaterial({ map: this.oldDeckTexture, vertexColors: true, roughness: .95 }), MAX_TILE_CAPACITY);
+    this.oldDeckMesh.name = 'old-wood-deck';
+    this.oldDeckMesh.castShadow = this.oldDeckMesh.receiveShadow = true;
+    this.oldDeckMesh.frustumCulled = false;
+    this.oldDeckMesh.count = 0;
+
     this.plankMesh = createWoodInstancedMesh(
       this.plankGeometry,
       pack.raftDeckWood,
@@ -164,6 +176,7 @@ export class RaftRenderer {
       this.buildPreview.group,
       this.beamMesh,
       this.plankMesh,
+      this.oldDeckMesh,
       this.ropeMesh,
       this.flag.group,
       this.extrasGroup,
@@ -192,7 +205,7 @@ export class RaftRenderer {
     }
     this.clearExtras();
 
-    let tileCount = 0;
+    let tileCount = 0, oldDeckCount = 0;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -222,15 +235,22 @@ export class RaftRenderer {
       minZ = Math.min(minZ, localZ - this.gridSize * 0.5);
       maxZ = Math.max(maxZ, localZ + this.gridSize * 0.5);
 
-      if (isRaftFoundation(block.typeId) && tileCount < MAX_TILE_CAPACITY) {
-        this.appendFoundationTile(tileCount, gx, gy, gz, localX, localY, localZ, block, foundations);
+      if (isRaftFoundation(block.typeId) && tileCount + oldDeckCount < MAX_TILE_CAPACITY) {
+        if (block.typeId === OLD_WOOD_DECK) {
+          this.setTilePivot(localX, localY, localZ, block.rotation);
+          this.oldDeckMesh.setMatrixAt(oldDeckCount++, this.tilePivot.matrix);
+          appendOldDeckWaterline(this.waterline, this.tilePivot.matrix);
+        } else {
+          this.appendFoundationTile(tileCount++, gx, gy, gz, localX, localY, localZ, block, foundations);
+        }
         this.floorTiles.push({ x: localX, y: localY + RAFT_DECK_TOP_Y, z: localZ });
-        tileCount += 1;
       } else {
         this.appendExtraBlock(localX, localY, localZ, block);
       }
     }
 
+    this.oldDeckMesh.count = oldDeckCount;
+    this.oldDeckMesh.instanceMatrix.needsUpdate = true;
     this.plankMesh.count = tileCount * PLANKS_PER_TILE;
     this.beamMesh.count = tileCount * BEAMS_PER_TILE;
     this.ropeMesh.count = tileCount * ROPES_PER_TILE;
@@ -250,6 +270,14 @@ export class RaftRenderer {
     }
   }
 
+  private setTilePivot(x: number, y: number, z: number, rotation: BlockData['rotation']) {
+    this.tilePivot.position.set(x, y, z);
+    this.tilePivot.rotation.set(0, rotation * (Math.PI * .5), 0);
+    const ratio = this.gridSize / MODEL_TILE;
+    this.tilePivot.scale.set(ratio, 1, ratio);
+    this.tilePivot.updateMatrix();
+  }
+
   private appendFoundationTile(
     tileIndex: number,
     gx: number,
@@ -261,11 +289,7 @@ export class RaftRenderer {
     block: BlockData,
     foundations: ReadonlySet<string>,
   ): void {
-    this.tilePivot.position.set(localX, localY, localZ);
-    this.tilePivot.rotation.set(0, block.rotation * (Math.PI * 0.5), 0);
-    const ratio = this.gridSize / MODEL_TILE;
-    this.tilePivot.scale.set(ratio, 1, ratio);
-    this.tilePivot.updateMatrix();
+    this.setTilePivot(localX, localY, localZ, block.rotation);
     const cos = Math.cos(this.tilePivot.rotation.y);
     const sin = Math.sin(this.tilePivot.rotation.y);
     const exposed = (axis: 'x' | 'z', sign: number) => {
@@ -474,6 +498,9 @@ export class RaftRenderer {
     this.flag.dispose();
     this.pontoons.dispose();
     this.clearExtras();
+    this.oldDeckGeometry.dispose();
+    this.oldDeckTexture.dispose();
+    (this.oldDeckMesh.material as THREE.Material).dispose();
     this.plankGeometry.dispose();
     (this.plankMesh.material as THREE.Material).dispose();
     this.beamGeometry.dispose();

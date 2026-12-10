@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from '../config/game-config.js';
-import { BLOCK_REGISTRY } from '../registries/blocks.js';
+import { BLOCK_REGISTRY, OLD_WOOD_DECK } from '../registries/blocks.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
 /** 木筏甲板顶部局部高度（与客户端木筏渲染几何对齐） */
@@ -8,7 +8,7 @@ const FOUNDATION_BOTTOM_Y = -0.09;
 const CONTACT_EPSILON = 0.0000001;
 
 export function isRaftFoundation(typeId: string): boolean {
-  return typeId === 'wood_foundation' || typeId === 'foundation';
+  return typeId === OLD_WOOD_DECK || typeId === 'wood_foundation' || typeId === 'foundation';
 }
 
 export function getConstructGridSize(construct: ConstructData): number {

@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from '../config/game-config.js';
-import { getBlockDef } from '../registries/blocks.js';
+import { getBlockDef, OLD_WOOD_DECK } from '../registries/blocks.js';
 import { getItemDef } from '../registries/items.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 import { getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
@@ -7,7 +7,8 @@ import { isShipCoreCell, isShipFlagReservedCell } from './ship-core.js';
 
 export const RAFT_HAMMER_ITEM = 'tool_hammer';
 export const RAFT_BUILD_RECIPES = {
-  deck: { item: 'plank', cost: 4 },
+  deck: { item: 'plank', cost: 2, blockId: OLD_WOOD_DECK },
+  deck_standard: { item: 'plank', cost: 4, blockId: 'foundation' },
   repair: { item: 'plank', cost: 1 },
   upgrade: { item: 'plastic', cost: 2 },
 } as const;
@@ -86,12 +87,12 @@ export function getRaftBuildPlan(
     return { blockId: tile.typeId, gy: 0, item: RAFT_BUILD_RECIPES.upgrade.item,
       cost: desired === 0 ? 0 : RAFT_BUILD_RECIPES.upgrade.cost * (mask === 0 ? 2 : 1) };
   }
-  if (kind !== 'deck' || tile || full()) return null;
+  if ((kind !== 'deck' && kind !== 'deck_standard') || tile || full()) return null;
   const adjacent = [[gx-1,gz],[gx+1,gz],[gx,gz-1],[gx,gz+1]].some(([nx,nz]) => {
     const neighbor = raft.blocks[`${nx},0,${nz}`];
     return neighbor && isRaftFoundation(neighbor.typeId);
   });
-  return adjacent ? { blockId: 'foundation', gy: 0, ...RAFT_BUILD_RECIPES.deck } : null;
+  return adjacent ? { gy: 0, ...RAFT_BUILD_RECIPES[kind] } : null;
 }
 
 export interface AimedRaftBlock { block: BlockData; gx: number; gy: number; gz: number }

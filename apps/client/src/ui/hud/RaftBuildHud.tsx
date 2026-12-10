@@ -1,3 +1,4 @@
+import { RAFT_BUILD_RECIPES } from '@drift/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { t } from '../../i18n/language.js';
@@ -11,11 +12,13 @@ import '../../styles/raft-build.css';
 
 type Category = 'structures' | 'maintenance';
 const choices = {
-  deck: { category: 'structures', type: '甲板', variant: '木甲板', item: 'foundation_block', detail: '4 木板' },
+  deck: { category: 'structures', type: '甲板', variant: '旧木甲板', item: 'plank', detail: '{0} 木板' },
+  deck_standard: { category: 'structures', type: '甲板', variant: '木甲板', item: 'plank', detail: '{0} 木板' },
   repair: { category: 'maintenance', type: '修复', variant: '恢复耐久', item: 'tool_hammer', detail: '1 木板' },
   upgrade: { category: 'maintenance', type: '升级', variant: '双浮筒甲板', item: 'plastic', detail: '每缺一只浮筒：2 塑料' },
 } as const satisfies Record<HammerBuildMode, { category: Category; type: string; variant: string; item: string; detail: string }>;
 
+const isDeckMode = (mode: HammerBuildMode) => mode === 'deck' || mode === 'deck_standard';
 const modes = (category: Category): HammerBuildMode[] => category === 'structures' ? ['deck'] : ['repair', 'upgrade'];
 const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !s.inventoryOpen && !s.chatOpen
   && !s.roomRecovery && s.activeModal === 'none';
@@ -75,7 +78,7 @@ export function RaftBuildHud() {
       }
       if (hit?.dataset.buildHit === 'variant') {
         const mode = hit.dataset.buildMode;
-        if (mode === 'deck' || mode === 'repair' || mode === 'upgrade') state().choose(mode);
+        if (mode === 'deck' || mode === 'deck_standard' || mode === 'repair' || mode === 'upgrade') state().choose(mode);
       }
     }
     const down = (e: MouseEvent) => {
@@ -87,7 +90,7 @@ export function RaftBuildHud() {
         if (state().open) return;
         const mode = state().mode;
         setCategory(choices[mode].category);
-        setExpanded(mode);
+        setExpanded(isDeckMode(mode) ? 'deck' : mode);
         point.current = { x: window.innerWidth * .5 + 30, y: window.innerHeight * .5 };
         state().show(true);
         return;
@@ -122,7 +125,7 @@ export function RaftBuildHud() {
       }
       if (e.code !== 'KeyR' || e.metaKey || e.altKey || e.ctrlKey) return;
       const s = app();
-      if (!available(s) || !heldBuildingItem(s) || state().open || (state().mode !== 'deck' && heldBuildingItem(s) === 'tool_hammer')) return;
+      if (!available(s) || !heldBuildingItem(s) || state().open || (!isDeckMode(state().mode) && heldBuildingItem(s) === 'tool_hammer')) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) state().turn();
     };
@@ -148,14 +151,14 @@ export function RaftBuildHud() {
   }, []);
 
   if (!hud) return null;
-  const current = choices[expanded];
+  const variants: HammerBuildMode[] = isDeckMode(expanded) ? ['deck', 'deck_standard'] : [expanded];
   return <>
     {!open && hud.wear !== null && <div className="raft-build-wear" role="status">{t('耐久 {0}%', hud.wear)}</div>}
     {!open && hud.item && <div className="raft-build-hint">
       {hud.reason && <span className="raft-build-warning">{t(hud.reason === 'materials' ? '材料不足' : '此处不可放置')}</span>}
       {hud.item === 'tool_hammer' && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}
-      {(hud.item !== 'tool_hammer' || activeMode === 'deck') && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
-      <span><KeyCap code="Mouse0" size="sm" />{t(hud.item === 'tool_hammer' ? choices[activeMode].type : '放置')}</span>
+      {(hud.item !== 'tool_hammer' || isDeckMode(activeMode)) && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
+      <span><KeyCap code="Mouse0" size="sm" />{t(hud.item === 'tool_hammer' ? (isDeckMode(activeMode) ? choices[activeMode].variant : choices[activeMode].type) : '放置')}</span>
     </div>}
     {open && <>
       <div ref={menu} className="raft-build-menu" aria-label={t('木工锤建造')}>
@@ -170,10 +173,13 @@ export function RaftBuildHud() {
               aria-pressed={mode === expanded}>{t(choices[mode].type)}</button>)}
           </div>
           <div className="raft-build-variants">
-            <button key={expanded} type="button" data-build-hit="variant" data-build-mode={expanded} aria-pressed={expanded === activeMode}>
-              <ItemBadge itemId={current.item} size={35} />
-              <span><strong>{t(current.variant)}</strong><small>{t(current.detail)}</small></span>
-            </button>
+            {variants.map(mode => {
+              const choice = choices[mode];
+              return <button key={mode} type="button" data-build-hit="variant" data-build-mode={mode} aria-pressed={mode === activeMode}>
+                <ItemBadge itemId={choice.item} size={35} />
+                <span><strong>{t(choice.variant)}</strong><small>{t(choice.detail, RAFT_BUILD_RECIPES[mode].cost)}</small></span>
+              </button>;
+            })}
           </div>
           <p>{t('保持右键，左键选择')}</p>
         </section>

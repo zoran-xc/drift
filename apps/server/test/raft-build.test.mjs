@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely } from '@drift/shared';
+import { OLD_WOOD_DECK, createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely } from '@drift/shared';
 import { applyRaftBuild } from '../dist/systems/raft-build-system.js';
 
 test('new and legacy worlds have distinct grid sizes without moving legacy state', () => {
@@ -24,13 +24,29 @@ test('only a held hammer builds a deck, atomically consuming four boards across 
   const ship = fresh().constructs[0];
   const player = getRaftSpawnPoint(ship);
   const bag = [stack('plank',3),stack('plank',5),stack('plastic',4),stack('tool_hammer',1),stack('foundation_block',2)];
-  const target = build('deck',2,0,3);
+  const target = build('deck_standard',2,0,3);
   for (const slot of [0,2,4]) assert.equal(applyRaftBuild(ship,bag,slot,player,target),false);
   assert.equal(applyRaftBuild(ship,bag,3,player,build('deck',3,0)),false);
   assert.deepEqual(bag,[stack('plank',3),stack('plank',5),stack('plastic',4),stack('tool_hammer',1),stack('foundation_block',2)]);
   assert.equal(applyRaftBuild(ship,bag,3,player,target),true);
   assert.deepEqual(bag,[null,stack('plank',4),stack('plastic',4),stack('tool_hammer',1),stack('foundation_block',2)]);
   assert.deepEqual(ship.blocks['2,0,0'], {typeId:'foundation',rotation:3,hp:100});
+});
+
+test('new ships and first hammer option use old wood; two boards do not buy the second deck', () => {
+  const freshWorld = fresh();
+  const ship = freshWorld.constructs[0];
+  assert.deepEqual(Object.values(ship.blocks).map(block => block.typeId), Array(4).fill(OLD_WOOD_DECK));
+  const bag = [stack('tool_hammer', 1), stack('plank', 2)];
+  const player = getRaftSpawnPoint(ship);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, build('deck_standard', 2, 0)), false);
+  assert.equal(bag[1].count, 2);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, build('deck', 2, 0)), true);
+  assert.equal(bag[1], null);
+  assert.deepEqual(ship.blocks['2,0,0'], { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 });
+  ship.blocks['1,0,0'].typeId = 'wood_foundation';
+  ship.blocks['1,0,1'].typeId = 'foundation';
+  assert.deepEqual(migrateWorldSnapshot(freshWorld).constructs[0].blocks, ship.blocks);
 });
 
 test('repair spends one board only if damaged; double-pontoon upgrade preserves single-pontoon saves', () => {

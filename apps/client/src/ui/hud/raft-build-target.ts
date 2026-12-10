@@ -1,4 +1,4 @@
-import { getAimedRaftBlock, getAimedRaftBuildTarget, getPlaceableRaftBlock, getRaftBlockMaxHp, getRaftBuildPlan, type RaftBuildKind } from '@drift/shared';
+import { getAimedRaftBlock, getAimedRaftBuildTarget, getPlaceableRaftBlock, getRaftBlockMaxHp, getRaftBuildPlan, RAFT_BUILD_RECIPES, type RaftBuildKind } from '@drift/shared';
 import type { AppState } from '../../stores/app-store.js';
 
 type AimState = Pick<AppState, 'roomConstruct' | 'raftMotion' | 'inventory' | 'selectedHotbar' | 'players' | 'user'>;
@@ -28,7 +28,7 @@ export function getHudRaftBuildTarget(s: AimState, mode: HammerBuildMode, rotati
   const available = s.inventory.reduce((sum, slot) => sum + (slot?.itemId === plan?.item ? slot?.count ?? 0 : 0), 0);
   const actualBlock = view.raft.blocks[`${target.gx},${target.gy ?? 0},${target.gz}`];
   const blockId = plan?.blockId ?? (kind === 'place' ? getPlaceableRaftBlock(item)
-    : kind === 'repair' ? actualBlock?.typeId : 'foundation');
+    : kind === 'repair' || kind === 'upgrade' ? actualBlock?.typeId : RAFT_BUILD_RECIPES[kind].blockId);
   if (!blockId) return null;
   const ready = !!plan && available >= plan.cost;
   return {
