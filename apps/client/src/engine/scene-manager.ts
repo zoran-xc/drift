@@ -961,7 +961,7 @@ export class DriftSceneManager {
       facingYaw: hud.yaw + Math.PI,
       verticalVelocity,
       onRaft: hud.onRaft,
-    }, construct, waveTransform);
+    }, construct, waveTransform, hud.pitch);
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
     const underwater = this.controller.getHudState().underwater;
     this.syncFocusedDrop(

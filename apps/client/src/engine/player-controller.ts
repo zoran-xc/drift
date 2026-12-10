@@ -21,6 +21,7 @@ export interface LocalPlayerHudState {
   y: number;
   z: number;
   yaw: number;
+  pitch: number;
 }
 
 const PITCH_LIMIT = 1.5;
@@ -187,6 +188,7 @@ export class FirstPersonController {
       onRaft: this.phys.onRaft,
       underwater: this.underwater,
       yaw: this.phys.yaw,
+      pitch: this.pitch,
       x: this.phys.x,
       y: this.phys.y,
       z: this.phys.z,

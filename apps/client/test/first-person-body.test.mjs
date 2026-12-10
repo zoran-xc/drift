@@ -67,6 +67,19 @@ test('the local body uses player DNA and locomotion without head geometry or cam
       assert.ok(behind.dot(new Vector3(Math.sin(0.7), 0, Math.cos(0.7))) > 0.45);
     }
   }
+  const stand = { ...params, posture: 'stand', dtSec: 0 };
+  body.update(feet, stand, null, wave, 0);
+  const neutralEye = camera.position.clone();
+  const head = getPlayerHeadPivot(body.group);
+  const neck = head.getWorldPosition(new Vector3());
+  const forward = head.localToWorld(new Vector3(0, 0, 1)).sub(neck).normalize();
+  body.update(feet, stand, null, wave, -1.5);
+  const down = camera.position.clone().sub(neutralEye);
+  assert.ok(down.y < -0.05 && down.dot(forward) > 0.04);
+  assert.ok(Math.abs(neck.distanceTo(neutralEye) - neck.distanceTo(camera.position)) < 1e-7);
+  body.update(feet, stand, null, wave, 0);
+  assert.ok(camera.position.distanceTo(neutralEye) < 1e-7);
+
   assert.deepEqual(local.material[0].clippingPlanes, null);
   // Probe just behind the front of the chest from above: the first hit must be its top, not legs.
   const rig = body.group.userData.playerRig;

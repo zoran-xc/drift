@@ -12,9 +12,11 @@ import {
 } from './player-asset.js';
 
 const SWIM_EYE_HEIGHT = 1.22;
+const NECK_PITCH_AXIS = new Vector3(1, 0, 0);
 
 export class FirstPersonBody {
   private readonly eye = new Vector3();
+  private readonly neutralEye = new Vector3();
   private readonly rootOffset = new Vector3();
   private readonly yawRotation = new Quaternion();
   private readonly platformEuler = new Euler(0, 0, 0, 'YXZ');
@@ -38,6 +40,7 @@ export class FirstPersonBody {
     params: PlayerLocomotionParams,
     construct: ConstructData | null,
     wave: RaftWaveTransform,
+    lookPitch = 0,
   ): void {
     const yaw = params.facingYaw ?? Math.PI;
     const swimming = params.posture === 'swim';
@@ -61,14 +64,18 @@ export class FirstPersonBody {
     this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
 
-    // The eyes are at the sculpted eye ring, measured from the animated neck pivot.
-    this.head.localToWorld(this.eye.set(0, 0.132, 0.098));
+    // Eye aim can rotate farther than the neck; only the neck portion moves the eye socket.
+    const bend = MathUtils.clamp(-lookPitch * 0.62, -0.34, 0.72) * (swimming ? 0.45 : 1);
+    this.head.updateWorldMatrix(true, false);
+    this.eye.set(0, 0.132, 0.098).applyAxisAngle(NECK_PITCH_AXIS, bend)
+      .applyMatrix4(this.head.matrixWorld);
     const dt = params.dtSec ?? 1 / 60;
     this.swimBlend = MathUtils.damp(this.swimBlend, Number(swimming), 14, dt);
     if (this.swimBlend > 0.001) {
-      // The physics capsule stays vertical; align the prone rig to its established swim waterline.
+      // Align the neutral swim pose to the waterline without cancelling the neck's movement.
+      this.neutralEye.set(0, 0.132, 0.098).applyMatrix4(this.head.matrixWorld);
       this.rootOffset.set(feet.x, feet.y + SWIM_EYE_HEIGHT, feet.z)
-        .sub(this.eye).multiplyScalar(this.swimBlend);
+        .sub(this.neutralEye).multiplyScalar(this.swimBlend);
       this.group.position.add(this.rootOffset);
       this.eye.add(this.rootOffset);
     }
