@@ -133,9 +133,12 @@ export class OceanAtmosphere {
     this.cloudStructure.y = THREE.MathUtils.lerp(this.cloudStructure.y, cloud.tower, ease);
     const wet = smoothStep(0, .22, rain);
     const bands = this.cloudBands;
+    const automaticClouds = !p?.cloudForm || p.cloudForm === 'auto';
+    const mid = automaticClouds ? smoothStep(.51, .85, cloud.sky.cloudLayers) : cloud.layers[1];
+    const high = automaticClouds ? .30 + .70 * smoothStep(.58, .88, cloud.sky.cloudLayers) : cloud.layers[2];
     bands.x = THREE.MathUtils.lerp(bands.x, Math.max(cloud.layers[0], wet), ease);
-    bands.y = THREE.MathUtils.lerp(bands.y, Math.max(cloud.layers[1], wet * .72), ease);
-    bands.z = THREE.MathUtils.lerp(bands.z, cloud.layers[2], ease);
+    bands.y = THREE.MathUtils.lerp(bands.y, Math.max(mid, wet * .72), ease);
+    bands.z = THREE.MathUtils.lerp(bands.z, high, ease);
     this.rainBase = THREE.MathUtils.lerp(this.rainBase, cloud.loweredBase, ease);
     this.rainDepth = THREE.MathUtils.lerp(this.rainDepth, cloud.deepening, ease);
     this.cloudAltitudes.set(

@@ -63,7 +63,7 @@ export const CONVECTIVE_GLSL = /* glsl */ `
     vec2 atlas = uCloudDrift.xy * CLOUD_MAP;
     float base = .81 * uCloudAltitudes.x;
     float depth = mix(1.27,2.67,tower) * uCloudAltitudes.y;
-    float t = base / dir.y;
+    float t = base * .88 / dir.y;
     float endT = min((base + 1.14 * depth) / dir.y, 10.7);
     if (endT <= t) return vec4(0.);
     vec2 rayMap = dir.xz / CLOUD_CELL;
@@ -91,7 +91,8 @@ export const CONVECTIVE_GLSL = /* glsl */ `
         vec2 across = vec2(-axis.y,axis.x);
         vec2 offset = atlas - center;
         float localY = depth * mix(.80,1.15,seed.w);
-        vec3 start = vec3(dot(offset,axis),dot(offset,across),-base/localY);
+        float cloudBase = base * mix(.88,1.21,seed.z);
+        vec3 start = vec3(dot(offset,axis),dot(offset,across),-cloudBase/localY);
         vec3 ray = vec3(dot(rayMap,axis),dot(rayMap,across),dir.y/localY);
         #if DRIFT_CLOUD_QUALITY > 0
           // A shell warp breaks the perfect ellipsoids into smaller eddies.
@@ -106,7 +107,7 @@ export const CONVECTIVE_GLSL = /* glsl */ `
         CloudHit hit = cloudCluster(start, ray, seed, tower, growth, t, exitT);
         if (hit.farT > hit.nearT) {
           float path = hit.farT - hit.nearT;
-          float height = clamp((dir.y * hit.nearT - base) / localY,0.,1.);
+          float height = clamp((dir.y * hit.nearT - cloudBase) / localY,0.,1.);
           vec3 localNormal = hit.normal / vec3(CLOUD_CELL,CLOUD_CELL,localY);
           vec2 normalXZ = axis * localNormal.x + across * localNormal.y;
           vec3 normal = normalize(vec3(normalXZ.x,localNormal.z,normalXZ.y));
@@ -114,7 +115,7 @@ export const CONVECTIVE_GLSL = /* glsl */ `
           vec3 daylightDir = normalize(vec3(key.x,max(key.y,.18),key.z));
           // Multiple scattering lights the shady side; the direct lobe keeps
           // a broad, distinctly sunward highlight rather than a hard rim.
-          float lit = smoothstep(-.55,.96,dot(normal,daylightDir)) * .53 + .29;
+          float lit = .15 + .83 * smoothstep(-.59,.89,dot(normal,daylightDir));
           #if DRIFT_CLOUD_QUALITY > 0
             if (detail > .12) {
               float lod = max(0.,mip*.45);
@@ -127,14 +128,14 @@ export const CONVECTIVE_GLSL = /* glsl */ `
               vec3 sunUv = vec3(daylightDir.xz,.77 * daylightDir.y) * .056;
               float grain = textureLod(uCloudNoise,grainUv,lod).b;
               float ridge = textureLod(uCloudNoise,grainUv+sunUv,lod).b - grain;
-              lit = .33 + (lit - .25) * exp(-2.25 * blocked * detail)
-                + (ridge * .55 + (grain - .51) * .23) * detail;
+              lit = .17 + (lit - .13) * exp(-2.35 * blocked * detail)
+                + (ridge * .49 + (grain - .51) * .18) * detail;
             }
           #endif
           float distanceFade = 1. - smoothstep(4.4,10.4,hit.nearT);
           float opticalDepth = path * smoothstep(0., .16, path) * mix(10.,12.8,tower);
           float absorb = (1. - exp(-opticalDepth)) * distanceFade;
-          vec3 tint = cloudLighting(palette, max(.17,lit + .15), mix(.24,.91,height));
+          vec3 tint = cloudLighting(palette, max(.13,lit + .06), mix(.24,.91,height));
           accumulated += transmission * absorb * tint;
           transmission *= 1. - absorb;
           if (transmission < .018) break;
