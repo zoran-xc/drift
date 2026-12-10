@@ -3,6 +3,7 @@ import { CLOUD_SHADOW_RECEIVER_GLSL } from '../cloud-shadows.js';
 import { HURRICANE_SWELL } from '../hurricane-swell.js';
 import { CROSSING_SEAS } from '../crossing-seas.js';
 import { MARINE_MIST } from '../marine-mist.js';
+import { SPRAY_VERTEX_INPUT, WHITEWATER } from '../whitewater.js';
 import { UNDERWATER_SURFACE } from '../underwater-surface.js';
 
 // Drift surface using the spectral height, slope, and accumulated folding textures.
@@ -57,9 +58,23 @@ varying vec2 vSample, vFineSample;
 varying mat2 vFineJacobian;
 varying vec4 vDisturbance;
 varying float vStormLip;
+${SPRAY_VERTEX_INPUT}
+#ifdef DRIFT_BREAKING_SPRAY
+uniform sampler2D uSlope0;
+#endif
 
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
+  #ifdef DRIFT_BREAKING_SPRAY
+    vec2 cell = floor(cameraPosition.xz/2.8) + position.xz;
+    vec3 seeds = spraySeeds(cell);
+    w.xz = spraySeedPoint(cell,seeds);
+    if (distance(w.xz,cameraPosition.xz) > 49.0) {
+      vDroplet = 0.0;
+      gl_Position = vec4(2.0,2.0,2.0,1.0);
+      return;
+    }
+  #endif
   vSample = w.xz;
   // Break the short FFT tiles in world space: height, normals and folding share the warp.
   vec2 w0 = vec2(.106,.092), w1 = vec2(-.161,.067), w2 = vec2(.213,-.239);
@@ -72,6 +87,9 @@ void main() {
   float distanceToEye = distance(w.xz, cameraPosition.xz);
   // Filter displacement by local vertex spacing, not by screen-space triangle edges.
   float grid = max(abs(position.x), abs(position.z));
+  #ifdef DRIFT_BREAKING_SPRAY
+    grid = max(abs(w.x-cameraPosition.x),abs(w.z-cameraPosition.z));
+  #endif
   float spacing = mix(.295, 4.9, pow(clamp(grid / 220.0, 0.0, 1.0), .78));
   vec3 mip = max(vec3(0.0), log2(vec3(spacing * 256.0) / uLength.xyz));
   vec3 displacement = textureLod(uDisp0, w.xz / uLength.x, mip.x).xyz
@@ -118,7 +136,17 @@ void main() {
   w.xyz += displacement;
   w.y += uSeaLevel;
   vWorld = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
+  #ifdef DRIFT_BREAKING_SPRAY
+    float fold = 1.0 - min(textureLod(uDisp0,vSample/uLength.x,0.0).a,
+                          textureLod(uDisp1,vSample/uLength.y,0.0).a);
+    float top = smoothstep(.05,.63,displacement.y);
+    float steep = smoothstep(.12,.42,length(textureLod(uSlope0,vSample/uLength.x,0.0).xy));
+    float breakForce = max(max(smoothstep(.21,.69,fold),top*steep*.88)*(1.0-stormBlend),
+                           max(crossing.w,hurricane.w));
+    launchSpray(w.xyz, breakForce, uFoamClock, uCrossCurrent, uChop, cell, seeds);
+  #else
+    gl_Position = projectionMatrix * viewMatrix * w;
+  #endif
 }
 `;
 
@@ -140,6 +168,9 @@ ${UNDERWATER_SURFACE}
 ${MARINE_MIST}
 ${FLOTSAM_SPAWN_TINT}
 ${CLOUD_SHADOW_RECEIVER_GLSL}
+${WHITEWATER}
+uniform float uFoamClock;
+uniform vec2 uCrossCurrent;
 
 void main() {
   vec3 view = cameraPosition - vWorld;
@@ -195,27 +226,22 @@ void main() {
   // Packed folding repeats with the short FFT tile. It no longer describes
   // the tall offshore surface where the spectral displacement has receded.
   float cover = smoothstep(onset, onset + 0.39, fold) * uFoam * (1.0 - .94 * vDisturbance.w);
-  float textureMask = 0.5 + 0.5 * sin(vSample.x * 3.23 + cos(vSample.y * 4.21)) *
-    sin(vSample.y * 2.88 - sin(vSample.x * 4.05));
-  float lace = mix(1.0, mix(0.55, 1.0, smoothstep(0.09, 0.75, textureMask + cover * 0.31)), fine);
-  float streaks = smoothstep(.34, .78, textureMask + .33 * vDisturbance.z);
-  float tornLip = vDisturbance.z * uFoam * streaks * .70;
-  float stormLip = 0.0;
-  if (vStormLip > .001) {
-    // Tear the foam ribbon along the actual long crest, not the FFT axes.
-    vec2 heading = uStormSwell.xy;
-    float along = dot(vSample, vec2(-heading.y, heading.x));
-    float across = dot(vSample, heading);
-    float holes = .50 + .25 * sin(along * .37 + .66 * sin(across * .29))
-      + .15 * sin(along * 1.07 - across * .51) + .10 * sin(along * 2.41 + across * .83);
-    stormLip = vStormLip * uFoam * .84 * smoothstep(.25, .67, holes);
+  vec2 foamGrain = vec2(.5);
+  if (max(max(cover, vDisturbance.z), vStormLip) > .002 || !gl_FrontFacing) {
+    foamGrain = foamLayers(vSample, uFoamClock, uCrossCurrent, fine);
   }
+  float foamEdge = .40*foamGrain.x + .60*foamGrain.y;
+  float torn = smoothstep(.39, .61, foamEdge);
+  torn = mix(torn, max(torn, .38*smoothstep(.55,.73,foamGrain.y)), fine);
+  float lace = mix(.18, 1.0, torn);
+  float tornLip = vDisturbance.z * uFoam * mix(.20,.86,torn);
+  float stormLip = vStormLip * uFoam * mix(.22,.90,torn);
   float foam = clamp(max(max(cover * lace, tornLip), stormLip) *
     (1.0 - smoothstep(88.0, 177.0, depth)), 0.0, 0.97);
   vec3 pale = mix(vec3(0.18, 0.37, 0.43), vec3(0.86, 0.91, 0.88), sky);
   color = mix(color, pale * (0.64 + 0.36 * nl), foam);
   if (!gl_FrontFacing) {
-    vec3 reflectedWater = body * (.20 + .36 * crestLight + .21 * textureMask * fine);
+    vec3 reflectedWater = body * (.20 + .36 * crestLight + .12 * foamGrain.y * fine);
     float focusing = 1. + .22 * clamp(fold, -.6, .9) * fine;
     color = undersideColor(vWorld,-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }

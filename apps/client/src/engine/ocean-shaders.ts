@@ -3,6 +3,7 @@ import { CLOUD_SHADOW_RECEIVER_GLSL } from './cloud-shadows.js';
 import { HURRICANE_SWELL } from './hurricane-swell.js';
 import { CROSSING_SEAS } from './crossing-seas.js';
 import { MARINE_MIST } from './marine-mist.js';
+import { SPRAY_VERTEX_INPUT, WHITEWATER } from './whitewater.js';
 import { UNDERWATER_SURFACE } from './underwater-surface.js';
 
 // These broad bands retain the same phase and base height as shared/world/ocean.ts.
@@ -16,6 +17,7 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
 
   ${CROSSING_SEAS}
   ${HURRICANE_SWELL}
+  ${SPRAY_VERTEX_INPUT}
 
   void addWave(vec2 k, float phase, float amplitude, float lean, float sharp,
                inout vec2 offset, inout float height, inout float compress,
@@ -35,6 +37,16 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
 
   void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
+    #ifdef DRIFT_BREAKING_SPRAY
+      vec2 cell = floor(cameraPosition.xz/2.8) + position.xz;
+      vec3 seeds = spraySeeds(cell);
+      world.xz = spraySeedPoint(cell,seeds);
+      if (distance(world.xz,cameraPosition.xz) > 49.0) {
+        vDroplet = 0.0;
+        gl_Position = vec4(2.0,2.0,2.0,1.0);
+        return;
+      }
+    #endif
     vec2 uv = world.xz;
     float t = uTime, g = uWaveScale, chop = uChop;
     float seaPower = smoothstep(0.10, 0.93, chop);
@@ -77,7 +89,12 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
     vCrest = crest;
     vFront = front;
     vBody = body;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    #ifdef DRIFT_BREAKING_SPRAY
+      float crestPower = smoothstep(.56,.94,crest+.24*j);
+      launchSpray(world.xyz,max(crestPower,vCrossing),uFoamClock,uCrossCurrent,chop,cell,seeds);
+    #else
+      gl_Position = projectionMatrix * viewMatrix * world;
+    #endif
   }
 `;
 
@@ -93,6 +110,9 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D uSurfaceNoise;
   ${UNDERWATER_SURFACE}
+  ${WHITEWATER}
+  uniform float uFoamClock;
+  uniform vec2 uCrossCurrent;
   ${MARINE_MIST}
   ${FLOTSAM_SPAWN_TINT}
   ${CLOUD_SHADOW_RECEIVER_GLSL}
@@ -149,14 +169,11 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     // dimmer lace advected away from it; don't fill the whole wave face with white.
     float pinch=smoothstep(.13,.32,vCompression);
     float tip=smoothstep(mix(.93,.72,uFoam),mix(.99,.97,uFoam),vCrest+.10*pinch);
-    vec2 advect=p-vec2(.60,.37)*t;
-    vec2 whitewater=texture2D(uSurfaceNoise, advect*vec2(.094,.16)+.11*coarse).ba;
-    float grain=whitewater.x;
-    float fine=whitewater.y;
-    float field=grain*.68+riff*.19+fine*.29;
-    float breakup=smoothstep(.47,.73,grain*.45+fine*.39+seaPatches*.30);
-    float lace=1.-smoothstep(.012,.061,abs(field-.55));
-    float filament=lace*smoothstep(.22,.78,fine+coarse.r*.19);
+    vec2 foamGrain=foamLayers(p,uFoamClock,uCrossCurrent,1.0-smoothstep(10.,33.,dist));
+    float grain=foamGrain.x;
+    float fine=foamGrain.y;
+    float breakup=smoothstep(.23,.74,.43*grain+.57*fine);
+    float filament=smoothstep(.34,.74,fine)*smoothstep(.24,.67,grain);
     float cap=tip*mix(.12,1.,breakup)*mix(.66,1.,pinch);
     float trailing=smoothstep(.16,.61,vFront+pinch*.30)*(1.-tip*.64)
       *smoothstep(.25,.70,seaPatches+.15*grain);

@@ -1137,7 +1137,7 @@ export class DriftSceneManager {
       const hurricane = 'hurricane' in sky && typeof sky.hurricane === 'number' ? sky.hurricane : 0;
       this.oceanRenderer.setHurricaneSwell(hurricane, sky.spectralTime, sky.waveDirection, raft.x, raft.z);
       this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
-      this.oceanRenderer.update(sky.waveTime);
+      this.oceanRenderer.update(sky.waveTime, sky.spectralTime);
     }
     const hull = this.raftRenderer.getCurrentConstruct();
     let riders = this.mode === 'menu' ? 1 : 0;

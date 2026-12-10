@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG } from '@drift/shared';
 import { CASCADE_LENGTHS, OceanSim, defaultOceanParams } from './ocean-sim.js';
+import { OceanSpray } from '../ocean-spray.js';
 import { createCloudShadowUniforms } from '../cloud-shadows.js';
 import { attachWaterOptics } from '../water-optics-pass.js';
 import { hurricaneSwellPhase } from '../hurricane-swell.js';
@@ -64,6 +65,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uSlope3: { value: sim.slope[3] },
     uLength: { value: new THREE.Vector4(...CASCADE_LENGTHS) },
     uSurfaceClock: { value: 0 },
+    uFoamClock: { value: 0 },
     uWindRipples: { value: new THREE.Vector3(1, 0, 0) },
     uCrossCurrent: { value: new THREE.Vector2() },
     uWaveScale: { value: 0 },
@@ -91,9 +93,12 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   const mesh = new THREE.Mesh(makeGeometry(), material);
   mesh.name = 'drift-spectral-water';
   mesh.frustumCulled = false;
+  const spray = new OceanSpray(VERTEX, u, quality === 'medium' ? 2 : 3);
+  mesh.add(spray);
   const optics = withOptics ? attachWaterOptics(mesh, renderer, COLOR_STAGE, OPTICAL_COLOR, quality === 'medium' ? .48 : .70) : null;
   const center = new THREE.Vector3();
   let prevTime = Number.NaN;
+  let foamEpoch;
   let prevScale = -1;
   let prevChop = -1;
   let prevSpectrum = -1;
@@ -128,11 +133,15 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
           u.uStormSwell.value.set(Math.cos(dir), Math.sin(dir), ...hurricaneSwellPhase(environment.spectralTime));
         }
       }
+      const spectralTime = environment?.spectralTime ?? waveTime;
+      foamEpoch ??= Math.floor(spectralTime / 4096) * 4096;
+      u.uFoamClock.value = spectralTime - foamEpoch;
       u.uSurfaceClock.value = waveTime;
       u.uWaveScale.value = scale;
       if (raft) u.uRaft.value.set(raft.x, raft.z);
       u.uFoam.value = foam;
       u.uChop.value = chop;
+      spray.update(chop, 1 - u.uDaylight.value);
       if (camera) {
         camera.getWorldPosition(center);
         mesh.position.x = center.x;
@@ -167,7 +176,6 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
       params.choppiness = mix(0.58, 1.18, chop);
       params.foamRecovery = mix(1.08, 0.46, foam);
       const frameDt = Math.min(dtSinceUpdate, 0.12);
-      const spectralTime = environment?.spectralTime ?? waveTime;
       const time = ((spectralTime % 300) + 300) % 300;
       sim.time = (time + 300 - frameDt) % 300;
       withRenderState(() => sim.update(frameDt));
@@ -190,6 +198,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
       mesh.removeFromParent();
       mesh.geometry.dispose();
       material.dispose();
+      spray.dispose();
       sim.dispose();
     },
   };

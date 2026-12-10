@@ -91,7 +91,8 @@ export class OceanRenderer {
   public readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private quality: GraphicsQuality;
   private readonly uniforms;
-  private readonly spray = new OceanSpray();
+  private readonly spray: OceanSpray;
+  private foamEpoch: number | undefined;
   private readonly surfaceNoise = createSurfaceNoise();
 
   public constructor(options: OceanRendererOptions) {
@@ -99,6 +100,7 @@ export class OceanRenderer {
     this.uniforms = {
       ...createCloudShadowUniforms(),
       uTime: { value: 0 },
+      uFoamClock: { value: 0 },
       uWaveRotation: { value: new THREE.Vector2(1, 0) },
       uCrossCurrent: { value: new THREE.Vector2() },
       uSurfaceNoise: { value: this.surfaceNoise },
@@ -134,13 +136,15 @@ export class OceanRenderer {
     this.mesh = new THREE.Mesh(createGeometry(this.quality), material);
     this.mesh.name = 'drift-ocean';
     this.mesh.frustumCulled = false;
+    this.spray = new OceanSpray(OCEAN_VERTEX_SHADER, this.uniforms, 2);
     this.mesh.add(this.spray);
   }
 
-  public update(elapsedSec: number): void {
+  public update(elapsedSec: number, foamTime = elapsedSec): void {
     this.uniforms.uTime.value = elapsedSec;
-    this.spray.update(elapsedSec, this.uniforms.uWaveScale.value,
-      this.quality === 'low' ? 0 : this.uniforms.uChop.value, this.uniforms.uNight.value);
+    this.foamEpoch ??= Math.floor(foamTime / 4096) * 4096;
+    this.uniforms.uFoamClock.value = foamTime - this.foamEpoch;
+    this.spray.update(this.uniforms.uChop.value, this.uniforms.uNight.value);
   }
 
   public setWaveDirection(radians: number): void {
