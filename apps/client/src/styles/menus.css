@@ -174,17 +174,6 @@
     border-color 0.18s var(--hud-ease);
 }
 
-:where(.dx-stage--title) .dx-nav-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 0;
-  height: 1.5px;
-  background: var(--hud-accent-hot);
-  transition: width 0.22s var(--hud-ease);
-}
-
 .dx-nav-icon {
   flex: none;
   display: inline-grid;
@@ -231,8 +220,6 @@
   background: linear-gradient(to right, rgb(224 184 101 / 0.28), transparent 88%);
   outline: none;
 }
-:where(.dx-stage--title) .dx-nav-item:hover:not(:disabled)::before,
-:where(.dx-stage--title) .dx-nav-item:focus-visible::before { width: 18px; }
 :where(.dx-stage--title) .dx-nav-item:hover:not(:disabled) .dx-nav-icon,
 :where(.dx-stage--title) .dx-nav-item:focus-visible .dx-nav-icon { color: var(--hud-accent-hot); opacity: 1; }
 :where(.dx-stage--title) .dx-nav-item:hover:not(:disabled) .dx-nav-text small,
@@ -417,8 +404,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dx-stage .dx-nav-item,
-  .dx-stage .dx-nav-item::before { transition: none; }
+  .dx-stage .dx-nav-item { transition: none; }
 }
 
 /* Submenus reuse the title/pause palette and leave the scene visible to the right. */
