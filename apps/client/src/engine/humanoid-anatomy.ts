@@ -14,6 +14,8 @@ import type { AvatarGender } from '@drift/shared';
 export const UPPER_LEG_LEN = 0.43;
 export const LOWER_LEG_LEN = 0.43;
 export const BASE_POSE_Y = UPPER_LEG_LEN + LOWER_LEG_LEN; // 0.86m
+// Wrist to middle fingertip of the neutral hand, shared by both cameras.
+export const HAND_LENGTH_M = .158;
 export const ANKLE_HEIGHT = 0.068;
 
 /** 骨骼索引（对应 Skeleton.bones 顺序） */

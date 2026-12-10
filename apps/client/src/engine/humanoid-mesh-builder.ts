@@ -371,47 +371,6 @@ function addSculptedFoot(
 }
 
 /**
- * 构建写实手掌与大拇指（掌心朝内、拇指朝前 +Z，方便观察手臂六向姿态且告别方盒手）
- */
-function addSculptedHand(
-  acc: SkinnedMeshAccumulator,
-  shoulderX: number,
-  wristY: number,
-  sideSign: 1 | -1,
-  handScale: readonly [number, number, number],
-  boneIndex: number,
-): void {
-  const [sx, sy, sz] = handScale;
-  const cx = sideSign * shoulderX;
-
-  // 掌心 + 四指一体化渐收截面（向上多重叠 1.6cm 埋入前臂手腕，彻底消除腕部暗缝）
-  const palmRings: CrossSectionRing[] = [
-    { pos: 0.016, rx: 0.023 * sx, rz: 0.030 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-    { pos: -0.004, rx: 0.022 * sx, rz: 0.032 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-    { pos: -0.044 * sy, rx: 0.019 * sx, rz: 0.041 * sz, zOffset: 0.006 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-    { pos: -0.088 * sy, rx: 0.016 * sx, rz: 0.039 * sz, zOffset: 0.008 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-    // 自然微曲指尖段
-    { pos: -0.132 * sy, rx: 0.012 * sx, rz: 0.031 * sz, xOffset: -0.006 * sx, zOffset: 0.009 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-    { pos: -0.158 * sy, rx: 0.007 * sx, rz: 0.018 * sz, xOffset: -0.010 * sx, zOffset: 0.007 * sz, mat: 0, weights: [boneIndex, 1, 0, 0] },
-  ];
-  addLoftedPart(acc, palmRings, 12, cx, wristY, 0, sideSign, false, true, true);
-
-  // 自然朝前微斜的大拇指
-  appendRigidPartToSkinned(
-    acc,
-    new THREE.CapsuleGeometry(0.0095 * sx, 0.036 * sy, 5, 8),
-    0,
-    boneIndex,
-    cx - sideSign * 0.012 * sx,
-    wristY - 0.054 * sy,
-    0.042 * sz,
-    0.46,
-    0,
-    -sideSign * 0.18,
-  );
-}
-
-/**
  * 根据解剖学规格构建完整的单 Draw-Call 连续蒙皮角色（SkinnedMesh）
  */
 export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false): THREE.BufferGeometry {
@@ -498,14 +457,15 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   }
 
   if (!firstPerson) {
-    // 3. 左右双臂连续蒙皮（三角肌融入肩胸 → 肱二头肌 → 肘部三环平滑权重 → 前臂 → 手掌）
+    // 3. 左右双臂连续蒙皮到手腕，独立手部共用第一人称模型。
     const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
-    const wristWorldY = shoulderWorldY - spec.upperArmLen - spec.forearmLen;
-    addLoftedPart(acc, spec.armRings, 16, spec.shoulderX, shoulderWorldY, 0, 1, false, true, true);
-    addLoftedPart(acc, spec.armRings, 16, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, true);
+    // Match the imported wrist's slimmer, slightly palm-offset cross-section.
+    const armRings = spec.armRings.map((ring, i) => i === spec.armRings.length - 1
+      ? { ...ring, rx: ring.rx * .75, rz: ring.rz * .88, xOffset: -.003 }
+      : ring);
+    addLoftedPart(acc, armRings, 16, spec.shoulderX, shoulderWorldY, 0, 1, false, true, true);
+    addLoftedPart(acc, armRings, 16, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, true);
 
-    addSculptedHand(acc, spec.shoulderX, wristWorldY, 1, spec.handScale, BONE_IDX.L_FOREARM);
-    addSculptedHand(acc, spec.shoulderX, wristWorldY, -1, spec.handScale, BONE_IDX.R_FOREARM);
   }
 
   // 4. 左右双腿连续蒙皮（髋部融入骨盆 → 股四头肌 → 膝盖三环平滑权重 → 腓肠肌 → 脚踝 → 写实脚掌）

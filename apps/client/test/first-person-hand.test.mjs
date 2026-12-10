@@ -15,6 +15,8 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
   });
   t.after(() => vite.close());
   const { FirstPersonHand } = await vite.ssrLoadModule('/src/engine/first-person-hand.ts');
+  const { FirstPersonGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const { HAND_LENGTH_M, FEMALE_ANATOMY } = await vite.ssrLoadModule('/src/engine/humanoid-anatomy.ts');
 
   // The Node test exercises pivots, not texture painting; native Chrome covers real canvas/WebGL.
   const previousDocument = globalThis.document;
@@ -114,6 +116,34 @@ test('local grip stays in the lower right at both FOV limits, binds item contact
     });
   }
   assert.equal(styles.size, 4);
+
+  // Both body views share an anatomically right canonical grip, not the
+  // left-facing surface implied by the asset's pre-transform bone name.
+  const right = new FirstPersonGrip(false, false);
+  const left = new FirstPersonGrip(false, true);
+  for (let i = 0; i < 50 && !left.group.getObjectByName('hand_r'); i++) await new Promise(resolve => setImmediate(resolve));
+  const at = (rig, name) => rig.group.getObjectByName(name).getWorldPosition(new Vector3());
+  assert.ok(at(right, 'hand_r').length() < 1e-7);
+  assert.ok(at(right, 'index_01_r').y > at(right, 'pinky_01_r').y);
+  assert.ok(at(left, 'index_01_r').y < at(left, 'pinky_01_r').y);
+  assert.ok(at(right, 'middle_03_r').z > at(right, 'middle_01_r').z, 'right fingers curl toward canonical +Z palm');
+  let bodySkin;
+  right.group.traverse(node => { if (node.isSkinnedMesh) bodySkin = node; });
+  const projectedLength = () => {
+    right.group.updateMatrixWorld(true);
+    const vertex = new Vector3();
+    let minX = 0;
+    for (let i = 0; i < bodySkin.geometry.getAttribute('position').count; i++) {
+      bodySkin.getVertexPosition(i, vertex).applyMatrix4(bodySkin.matrixWorld);
+      minX = Math.min(minX, vertex.x);
+    }
+    return -minX;
+  };
+  assert.ok(Math.abs(projectedLength() - HAND_LENGTH_M) < .0005);
+  right.applyDNA({ ...DEFAULT_AVATAR_DNA, gender: 'female' });
+  assert.ok(Math.abs(projectedLength() - HAND_LENGTH_M * FEMALE_ANATOMY.handScale[1]) < .0005);
+  left.dispose();
+  right.dispose();
 
   let disposed = false;
   skin.material.addEventListener('dispose', () => { disposed = true; });
