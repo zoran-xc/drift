@@ -1,0 +1,90 @@
+<!doctype html><meta charset="utf-8"><title>One diffuse bounce fixture</title>
+<style>
+html,body{margin:0;background:#20232a;color:#eee;font:14px system-ui}
+canvas{display:block} nav{display:flex;gap:8px;padding:12px}
+</style>
+<nav aria-label="Diffuse bounce controls">
+  <button data-mode="off">1 · GI off</button><button data-mode="on">2 · GI on</button>
+  <button data-mode="blocked">3 · Divider</button><button data-mode="no-source">4 · Source removed</button>
+  <button data-mode="sunlit-off">5 · Sunlit wall, off</button><button data-mode="sunlit-on">6 · Sunlit wall, on</button>
+</nav>
+<script type="module">
+import * as T from 'three';
+import { attachWaterOptics } from '/src/engine/water-optics-pass.ts';
+import { ScreenGi } from '/src/engine/screen-gi.ts';
+const r = new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+r.setSize(1080,620);
+r.outputColorSpace=T.SRGBColorSpace;
+r.toneMapping=T.NoToneMapping;
+document.body.appendChild(r.domElement);
+const camera=new T.PerspectiveCamera(41,1080/620,.1,70);
+camera.position.set(2.6,2.7,4.7);
+camera.lookAt(-.25,.5,0);
+const scene=new T.Scene();
+scene.background=new T.Color(0x1a1c22);
+const ambient=new T.AmbientLight(new T.Color(.16,.16,.16),1);
+scene.add(ambient);
+function mesh(g,m,x,y,z) {
+ const o=new T.Mesh(g,m);
+ o.position.set(x,y,z);
+ scene.add(o);
+ return o;
+}
+const floor=mesh(new T.PlaneGeometry(4.8,5),new T.MeshStandardMaterial({color:0xffffff,roughness:1}),0,0,0);
+floor.rotation.x=-Math.PI*.5;
+const emitter=mesh(new T.PlaneGeometry(3.25,1.34),new T.MeshBasicMaterial({color:new T.Color(1.3,0,0)}),-1.05,.68,0);
+emitter.rotation.y=Math.PI*.5;
+const litRed=new T.MeshStandardMaterial({color:0xff0000,roughness:1});
+const redRadiance=emitter.material;
+const sun=new T.DirectionalLight(0xffffff,3.4);
+sun.position.set(6,0,0);
+scene.add(sun);
+const divider=mesh(new T.BoxGeometry(.06,1.40,3.4),new T.MeshBasicMaterial({color:0x000000}),-.22,.70,0);
+divider.visible=false;
+const dummy=new T.Mesh(new T.BufferGeometry(),new T.ShaderMaterial({
+ vertexShader:'void main(){gl_Position=vec4(0.);}',
+ fragmentShader:'void main() { gl_FragColor=vec4(0.); }',
+}));
+const optics=attachWaterOptics(dummy,r,'gl_FragColor=vec4(0.);','gl_FragColor=vec4(0.);',.70);
+const gi=new ScreenGi(r);
+const output=new T.WebGLRenderTarget(1080,620,{type:T.HalfFloatType});
+const pix=new Uint16Array(4);
+function sceneConfig(mode) {
+ divider.visible=mode==='blocked';
+ emitter.visible=mode!=='no-source';
+ const lit=mode.startsWith('sunlit');
+ emitter.material=lit?litRed:redRadiance;
+ sun.visible=lit;
+}
+function frame(mode='on', measurement=false) {
+ const enabled=mode!=='off'&&mode!=='sunlit-off';
+ sceneConfig(mode);
+ gi.prepare(scene,enabled?'high':null);
+ gi.compute(optics.renderOpaque(scene,camera),camera);
+ if(measurement)r.setRenderTarget(output);
+ r.render(scene,camera);
+ if(measurement)r.setRenderTarget(null);
+}
+function measure(mode) {
+ frame(mode,true);
+ const samples=[];
+ for(const x of [.0,.2,.4,.65,.90,1.2]) {
+  const byZ=[];
+  for(const z of [-.70,-.35,0,.35,.70,1.05,1.40]) {
+   const q=new T.Vector3(x,0,z).project(camera);
+   r.readRenderTargetPixels(output,Math.round((q.x*.5+.5)*1080),Math.round((q.y*.5+.5)*620),1,1,pix);
+   byZ.push([...pix.slice(0,3)].map(T.DataUtils.fromHalfFloat));
+  }
+  samples.push(byZ);
+ }
+ return samples;
+}
+window.__gi={r,gi,camera,scene,optics,frame,measure};
+for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>frame(button.dataset.mode);
+document.addEventListener('keydown',event=>{
+ const mode={1:'off',2:'on',3:'blocked',4:'no-source',5:'sunlit-off',6:'sunlit-on'}[event.key];
+ if(mode) frame(mode);
+});
+frame();
+window.__gfx=r.getContext();
+</script>

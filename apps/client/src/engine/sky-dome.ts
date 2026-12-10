@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '@drift/shared';
+import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import { createCloudNoise } from './cloud-noise.js';
-import { CLOUD_GLSL } from './cloud-shader.js';
+import { CLOUD_GLSL, CLOUD_PARAMS_GLSL } from './cloud-shader.js';
+import { CloudShadows } from './cloud-shadows.js';
 import { MARINE_MIST } from './marine-mist.js';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -15,26 +16,12 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 `;
 
 const SKY_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uSunDirection;
-  uniform vec3 uMoonDirection;
+  ${CLOUD_PARAMS_GLSL}
   uniform vec3 uHorizonColor;
   uniform vec3 uMistColor;
   uniform float uSeaFog, uMistLightStrength;
   uniform vec3 uMistLightDirection, uMistLightColor;
   uniform float uUseHorizonColor;
-  uniform float uDaylight;
-  uniform float uCloudCover;
-  uniform float uCloudLayers;
-  uniform float uStorm;
-  uniform vec4 uCloudDrift;
-  uniform vec2 uHighCloudDrift;
-
-  uniform vec3 uCloudBands;
-  uniform vec4 uCloudAltitudes;
-  uniform vec2 uCloudStructure;
-  uniform float uCloudLight;
-  uniform float uStormCeiling;
-
   varying vec3 vSkyDirection;
 
   float hash(vec2 p) {
@@ -85,7 +72,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sun = normalize(uSunDirection);
     vec3 moon = normalize(uMoonDirection);
     float elev = max(dir.y, 0.0);
-    vec2 cloudProjection = dir.xz * (.245 * uCloudAltitudes.x / (elev + .085));
+    vec2 cloudProjection = bankProjection(dir);
+    vec2 seaOrigin = cameraPosition.xz
+      - dir.xz * ((cameraPosition.y - ${GAME_CONFIG.SEA_LEVEL.toFixed(2)}) / max(dir.y,.04));
+    vec2 cloudAnchor = cloudWorldAnchor(seaOrigin);
     // Derivatives must run before the sky/horizon branches diverge.
     float cloudMip = cloudPixelMip(cloudProjection);
     float warmBand = (1.0 - smoothstep(0.015, 0.32, abs(sun.y + 0.045)));
@@ -130,20 +120,20 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     // Composite from farther to nearer. Cloud transmittance also obscures the stars.
     if (uCloudCover > .018 && dir.y > .008 && uStormCeiling < .985) {
       if (uCloudLayers > .18 && uCloudBands.z > .005) {
-        vec4 cirrus = upperClouds(dir, cloudMip);
+        vec4 cirrus = upperClouds(dir, cloudMip, cloudAnchor);
         sky = mix(sky, cirrus.rgb, cirrus.a * uCloudBands.z);
       }
       if (uCloudLayers > .34 && uCloudBands.y > .005) {
-        vec4 middle = middleClouds(dir, cloudMip);
+        vec4 middle = middleClouds(dir, cloudMip, cloudAnchor);
         sky = mix(sky, middle.rgb, middle.a * uCloudBands.y);
       }
       CloudPalette palette = cloudPalette(sunAlign, sunColor, warmBand);
       if (uCloudBands.x > .005 && uCloudStructure.x < .999) {
-        vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette);
+        vec4 towers = convectiveClouds(dir, cloudProjection, cloudMip, mix(moon, sun, uDaylight), palette, cloudAnchor);
         sky = mix(sky, towers.rgb, towers.a * uCloudBands.x * (1. - uCloudStructure.x));
       }
       if (uCloudCover > .34 && uCloudBands.x > .005) {
-        vec4 deck = marineDeck(dir, cloudMip, palette);
+        vec4 deck = marineDeck(dir, cloudMip, palette, cloudAnchor);
         sky = mix(sky, deck.rgb, deck.a * uCloudBands.x * (1. - .8 * uCloudStructure.y));
       }
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
@@ -212,10 +202,12 @@ export class SkyDome {
     uCloudAltitudes: { value: new THREE.Vector4(1, 1, 1, 1) },
     uCloudStructure: { value: new THREE.Vector2() },
     uCloudLight: { value: 1 },
+    uCloudIndirect: { value: 0 },
     uStormCeiling: { value: 0 },
     uCloudDrift: { value: new THREE.Vector4() },
     uHighCloudDrift: { value: new THREE.Vector2() },
   };
+  public readonly cloudShadows = new CloudShadows(this.uniforms);
   private readonly domeMesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
 
   public constructor() {
@@ -236,6 +228,10 @@ export class SkyDome {
     this.domeMesh.renderOrder = -10;
     this.domeMesh.frustumCulled = false;
     this.group.add(this.domeMesh);
+  }
+
+  public setIndirectLighting(enabled: boolean): void {
+    this.uniforms.uCloudIndirect.value = enabled ? 1 : 0;
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -268,7 +264,12 @@ export class SkyDome {
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);
   }
 
+  public updateCloudShadows(renderer: THREE.WebGLRenderer, eye: THREE.Vector3, enabled: boolean, quality: GraphicsQuality): void {
+    this.cloudShadows.update(renderer, eye, enabled, quality);
+  }
+
   public dispose(): void {
+    this.cloudShadows.dispose();
     this.domeMesh.geometry.dispose();
     this.domeMesh.material.dispose();
     this.cloudNoise.dispose();

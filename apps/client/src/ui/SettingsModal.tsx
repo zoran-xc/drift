@@ -1,6 +1,7 @@
 import { prepareRoomForReload } from '../net/room-client.js';
 import { showLoadingScreen } from './loading-screen.js';
 import { formatTimestamp } from './format.js';
+import { LightingSettings } from './LightingSettings.js';
 import { MenuPage } from './MenuPage.js';
 import { DxMenuTabs } from './kit/MenuTabs.js';
 import { DxSelect } from './kit/Select.js';
@@ -474,6 +475,8 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
                   {settings.graphics.showFps ? t("开启") : t("关闭")}
                 </button>
               </div>
+
+              <LightingSettings graphics={settings.graphics} updateGraphics={updateGraphics} />
 
               <div className="setting-divider" />
 

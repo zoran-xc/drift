@@ -761,3 +761,14 @@
 .dx-auth-switch:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); color: var(--hud-bone); }
 .dx-auth-switch:disabled { cursor: wait; opacity: 0.5; }
 .dx-auth-error { margin: 0; color: #ffb0a1; font-size: 13px; line-height: 1.4; }
+
+.setting-lighting > summary {
+  cursor: pointer;
+  padding: 9px 0;
+  font-weight: 600;
+  color: var(--hud-bone);
+}
+.setting-lighting > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

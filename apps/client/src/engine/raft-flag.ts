@@ -15,10 +15,14 @@ export class RaftFlag {
   private readonly geometry: THREE.BufferGeometry[] = [];
   private readonly wood: THREE.MeshStandardMaterial;
   private readonly ties = new THREE.MeshStandardMaterial({ color: 0x514334, roughness: 1 });
+  private readonly glow = new THREE.MeshStandardMaterial({
+    color: 0x91b882, emissive: 0x80c576, emissiveIntensity: .47, roughness: .72,
+  });
   private readonly red = new THREE.MeshStandardMaterial({
     color: 0xdf3828, emissive: 0x8c2118, emissiveIntensity: .12,
     vertexColors: true, roughness: .96, side: THREE.DoubleSide,
   });
+  private readonly glowStick: THREE.Mesh;
   private lastTime = -Infinity;
   private lastChop = -1;
   private lastWind = -1;
@@ -32,6 +36,7 @@ export class RaftFlag {
     const top = new THREE.Vector3(.09, 1.98, .023);
     this.stick(foot, fork, .034, .024);
     this.stick(fork, top, .024, .012);
+    this.glowStick = this.attachGlowStick(fork, top);
     const joint = new THREE.Vector3(.018, .39, -.006);
     this.brace(new THREE.Vector3(-.24, .016, .045), joint, .068);
     this.brace(new THREE.Vector3(.07, .016, -.22), joint, .055);
@@ -83,12 +88,43 @@ export class RaftFlag {
     this.group.add(mesh);
   }
 
+  private attachGlowStick(fork: THREE.Vector3, top: THREE.Vector3): THREE.Mesh {
+    const axis = top.clone().sub(fork).normalize();
+    const rotation = new THREE.Quaternion().setFromUnitVectors(UP, axis);
+    const offset = new THREE.Vector3(-.021, 0, 0).applyQuaternion(rotation);
+
+    // A steady marker, not a lamp: no point light, halo, or shadow allocation.
+    const tube = new THREE.CylinderGeometry(.010, .010, .24, 8);
+    const rod = new THREE.Mesh(tube, this.glow);
+    rod.name = 'flagpole-glow-stick';
+    rod.position.copy(top).add(offset).addScaledVector(axis, -.044);
+    rod.quaternion.copy(rotation);
+    this.group.add(rod);
+
+    const wrap = new THREE.TorusGeometry(.017, .0027, 4, 12).rotateX(Math.PI / 2).scale(1.32,1,1);
+    for (const belowTip of [.065, .121]) {
+      const tie = new THREE.Mesh(wrap, this.ties);
+      tie.position.copy(top).addScaledVector(offset, .5).addScaledVector(axis, -belowTip);
+      tie.quaternion.copy(rotation);
+      this.group.add(tie);
+    }
+    this.geometry.push(tube, wrap);
+    return rod;
+  }
+
   private stick(start: THREE.Vector3, end: THREE.Vector3, base: number, tip: number): void {
     this.attach(new THREE.CylinderGeometry(tip, base, start.distanceTo(end), 7), start, end);
   }
 
   private brace(start: THREE.Vector3, end: THREE.Vector3, width: number): void {
     this.attach(new THREE.BoxGeometry(width, start.distanceTo(end), .026), start, end);
+  }
+
+  public getGlowPose(center: THREE.Vector3, axis: THREE.Vector3): boolean {
+    if (!this.group.visible) return false;
+    this.glowStick.getWorldPosition(center);
+    axis.set(0, 1, 0).transformDirection(this.glowStick.matrixWorld);
+    return true;
   }
 
   public update(time: number, chop: number, localHeading = 0, windSpeed = 5): void {
@@ -121,5 +157,6 @@ export class RaftFlag {
     this.wood.dispose();
     this.ties.dispose();
     this.red.dispose();
+    this.glow.dispose();
   }
 }

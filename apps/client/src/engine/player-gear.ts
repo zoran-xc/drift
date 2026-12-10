@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { SHIP_COMPASS_ITEM } from '@drift/shared';
+import { RAFT_LANTERN_ITEM, SHIP_COMPASS_ITEM } from '@drift/shared';
 import { createCompassModel } from './compass-model.js';
+import { createLanternVisual } from './lantern-model.js';
 import { createPlantFiberModel } from './flotsam-models.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -169,6 +170,13 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  */
 export function createHeldItemVisual(itemId: string, castShadow = true): HeldItemVisual {
   if (itemId === SHIP_COMPASS_ITEM) return createCompassModel(castShadow);
+  if (itemId === RAFT_LANTERN_ITEM) {
+    const model = createLanternVisual(false, castShadow);
+    const group = new THREE.Group();
+    model.group.scale.setScalar(.55);
+    group.add(model.group);
+    return { group, dispose: model.dispose };
+  }
   if (isSalvageItem(itemId)) {
     return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
       itemId === 'tool_hammer' ? 'held' : 'grip', castShadow);

@@ -36,12 +36,12 @@ export const CONVECTIVE_GLSL = /* glsl */ `
     return vec4(cloudLighting(palette,direct,.43), (1.-exp(-depth))*presence);
   }
 
-  vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette) {
+  vec4 convectiveClouds(vec3 dir, vec2 projection, float mip, vec3 key, CloudPalette palette, vec2 anchor) {
     float tower = max(smoothstep(.23,.87,uStorm) * (1. - uCloudStructure.x), uCloudStructure.y);
     float presence = smoothstep(.095,.24,dir.y) * smoothstep(.044,.265,uCloudCover);
     if (presence < .002) return vec4(0.);
     float edge = mix(.620,.468,smoothstep(.23,.92,uCloudCover));
-    vec2 base = projection + uCloudDrift.xy;
+    vec2 base = projection + uCloudDrift.xy + anchor;
     // Keep the original wind-stretched footprints in the same sky, then
     // intersect their vertical density profile instead of layering cards.
     vec2 span = projection * mix(.46,1.58,tower) * uCloudAltitudes.y / uCloudAltitudes.x;
@@ -88,7 +88,18 @@ export const CONVECTIVE_GLSL = /* glsl */ `
         #endif
         float lit = .17 + .70*exp(-2.22*sunward-.40*segmentMass);
         float absorbed = 1. - exp(-cloudExtinction(segmentMass)*stepTau);
-        scatter += transmittance*absorbed*cloudLighting(palette,lit,h);
+        vec3 illumination = cloudLighting(palette,lit,h);
+        if (uCloudIndirect > .5) {
+          // Directional sky entry through the same column, plus a bounded
+          // scattered contribution from nearby directly lit droplets.
+          float above = bankDensity(pos + vec3(0.,0.,.25),lod+.42,edge,tower,0.);
+          float skyEntry = exp(-1.62*above);
+          float transmittedSun = exp(-1.28*sunward);
+          float reScatter = (1.-exp(-.86*segmentMass)) * transmittedSun;
+          illumination += palette.ambient * (.26*skyEntry-.23*(1.-skyEntry));
+          illumination += palette.direct * (.14*reScatter);
+        }
+        scatter += transmittance*absorbed*illumination;
         transmittance *= 1.-absorbed;
         if (transmittance < .012) break;
       }

@@ -11,6 +11,12 @@ test('flag uses the authoritative local anchor and animated cloth stays attached
     optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
   });
   t.after(() => vite.close());
+  const { flagEntryDistance } = await vite.ssrLoadModule('/src/engine/flag-through-water.ts');
+  const span = 2, waterDepth = .7, height = 2;
+  const entry = flagEntryDistance(span, waterDepth, height);
+  const remaining = span - entry;
+  assert.ok(entry < span * waterDepth / (waterDepth + height));
+  assert.ok(Math.abs(1.333 * entry / Math.hypot(entry, waterDepth) - remaining / Math.hypot(remaining, height)) < .004);
   const { RaftFlag } = await vite.ssrLoadModule('/src/engine/raft-flag.ts');
   const flag = new RaftFlag(new THREE.Texture());
   t.after(() => flag.dispose());
@@ -20,6 +26,13 @@ test('flag uses the authoritative local anchor and animated cloth stays attached
   assert.ok(anchor && flag.group.visible);
   assert.deepEqual(flag.group.position.toArray(), [anchor.x, anchor.y, anchor.z]);
   const cloth = flag.group.getObjectByName('red-cloth-pennant');
+  const stick = flag.group.getObjectByName('flagpole-glow-stick');
+  assert.ok(stick?.isMesh && stick.position.y > 1.9);
+  assert.ok(stick.geometry.parameters.radiusTop <= .012 && stick.geometry.parameters.height > .2);
+  assert.ok(stick.material.emissiveIntensity > 0 && stick.material.emissiveIntensity < .6);
+  let castsLight = false;
+  flag.group.traverse(node => { castsLight ||= !!node.isLight; });
+  assert.equal(castsLight, false);
   const attrs = cloth.geometry.getAttribute('position');
   const join = [...attrs.array.slice(0, 12)];
   const end = attrs.getZ(attrs.count - 1);

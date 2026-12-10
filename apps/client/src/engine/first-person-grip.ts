@@ -43,6 +43,13 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     fingers: [[5, 32, 27], [12, 34, 28], [11.5, 31, 27], [4, 25, 24]],
     thumb: [2, -30, 68, 20],
   },
+  deck_lantern_item: {
+    pose: 'power', viewRoll: -.08,
+    modelContact: [0, .232, 0], handContact: [-.082, .005, .037],
+    modelToHand: modelBasis(Y_AXIS, X_AXIS, Z_AXIS.clone().negate()),
+    fingers: [[15, 36, 26], [16, 38, 26], [15, 36, 25], [13, 30, 23]],
+    thumb: [7, -24, 58, 19],
+  },
   tool_compass: {
     pose: 'support', viewRoll: .02,
     modelContact: [0, -.045, -.012], handContact: [-.083, .008, .026],

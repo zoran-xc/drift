@@ -19,9 +19,10 @@ export function getRaftBlockDimensions(typeId: string, size: number = GAME_CONFI
   if (isRaftFoundation(typeId)) {
     return { width: size, bottom: FOUNDATION_BOTTOM_Y, top: RAFT_DECK_TOP_Y };
   }
-  const height = (BLOCK_REGISTRY[typeId]?.heightScale ?? 0.6) * size;
+  const def = BLOCK_REGISTRY[typeId];
+  const height = (def?.heightScale ?? 0.6) * size;
   return {
-    width: typeId === 'pillar' ? 0.28 : size * 0.62,
+    width: typeId === 'pillar' ? 0.28 : size * (def?.widthScale ?? 0.62),
     bottom: RAFT_DECK_TOP_Y,
     top: RAFT_DECK_TOP_Y + height,
   };

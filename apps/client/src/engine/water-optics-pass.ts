@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { OPTICS_FUNCTIONS } from './water-optics.js';
 
+export interface OpaqueWaterCapture {
+  readonly color: THREE.Texture;
+  readonly depth: THREE.DepthTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface OpticalWater {
-  renderOpaque(scene: THREE.Scene, camera: THREE.Camera, omit?: readonly THREE.Object3D[]): void;
+  renderOpaque(scene: THREE.Scene, camera: THREE.Camera, omit?: readonly THREE.Object3D[]): OpaqueWaterCapture | undefined;
   dispose(): void;
 }
 
@@ -17,6 +24,12 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
     stencilBuffer: false,
   });
   target.texture.name = 'drift-water-scene-capture';
+  const capture: OpaqueWaterCapture = {
+    get color() { return target.texture; },
+    get depth() { return target.depthTexture!; },
+    get width() { return target.width; },
+    get height() { return target.height; },
+  };
   const size = new THREE.Vector2();
   const uniforms = {
     uOpticsScene: { value: target.texture },
@@ -59,6 +72,7 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
       }
       uniforms.uOpticsProjection.value.copy(camera.projectionMatrix);
       uniforms.uOpticsInvProjection.value.copy(camera.projectionMatrixInverse);
+      return capture;
     },
     dispose() {
       if (disposed) return;
