@@ -3,6 +3,7 @@ import {
   BLOCK_REGISTRY,
   GAME_CONFIG,
   getRaftBlockDimensions,
+  getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
   RAFT_DECK_TOP_Y,
@@ -109,6 +110,7 @@ export class RaftRenderer {
   private originX = 0;
   private originZ = 0;
   private constructYaw = 0;
+  private visualDraftY = 0;
   private currentConstruct: ConstructData | null = null;
   private readonly currentWaveTransform: RaftWaveTransform = { y: 0, pitch: 0, roll: 0 };
 
@@ -164,6 +166,7 @@ export class RaftRenderer {
 
   public setConstruct(construct: ConstructData): void {
     this.currentConstruct = construct;
+    this.visualDraftY = getConstructBuoyancy(construct).visualY;
     this.originX = construct.origin.x;
     this.originZ = construct.origin.z;
     this.constructYaw = construct.yaw;
@@ -355,10 +358,10 @@ export class RaftRenderer {
   public update(elapsedSec: number, sea?: SeaState): void {
     const span = Math.max(1.25, Math.min(6, this.boundingRadius * 0.58));
     const wave = getRaftWaveTransform(this.originX, this.originZ, elapsedSec, span, sea, this.constructYaw);
-    this.currentWaveTransform.y = wave.y;
+    this.currentWaveTransform.y = wave.y + this.visualDraftY;
     this.currentWaveTransform.pitch = wave.pitch;
     this.currentWaveTransform.roll = wave.roll;
-    this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + wave.y, this.originZ);
+    this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
     this.group.rotation.set(wave.pitch, this.constructYaw, wave.roll, 'YXZ');
     this.foamLayer.setTime(elapsedSec);
   }

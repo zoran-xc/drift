@@ -9,6 +9,7 @@ import {
   resolveRaftMovement,
   stepPlayerPhysics,
 } from '../dist/index.js';
+import { SEA_WATER_DENSITY_KG_M3 } from '../dist/world/buoyancy.js';
 
 const raft = createStarterShipConstruct();
 const neutral = { forward: 0, strafe: 0, jumpHeld: false, crouchActive: false, sprintRequested: false };
@@ -46,16 +47,49 @@ test('ground accelerates and brakes while a jump retains momentum and can change
   assert.ok(state.vz < 0);
 });
 
-test('water slows entry, idle sinking approaches a low speed, and swimming up remains available', () => {
+test('water slows entry and the passive descent, while swim and dive inputs still work', () => {
   const state = player({ y: WATER_SURFACE_Y + 0.05, vy: -5, onRaft: false });
   stepPlayerPhysics(state, neutral, dt, null);
   assert.equal(state.posture, 'swim');
   assert.ok(state.vy > -2);
-  for (let i = 0; i < 60; i++) stepPlayerPhysics(state, neutral, dt, null);
+  for (let i = 0; i < 30; i++) stepPlayerPhysics(state, neutral, dt, null);
+  const halfSecondVelocity = state.vy;
+  for (let i = 0; i < 30; i++) stepPlayerPhysics(state, neutral, dt, null);
   assert.ok(state.y < WATER_SURFACE_Y - 0.5 && state.y > WATER_SURFACE_Y - 1);
-  assert.ok(state.vy < -0.6 && state.vy > -0.8);
+  assert.ok(state.vy > halfSecondVelocity + 0.15 && state.vy < -0.35);
   for (let i = 0; i < 40; i++) stepPlayerPhysics(state, { ...neutral, jumpHeld: true }, dt, null);
   assert.equal(state.y, WATER_SURFACE_Y);
+  assert.equal(state.posture, 'swim');
+  for (let i = 0; i < 40; i++) stepPlayerPhysics(state, { ...neutral, crouchActive: true }, dt, null);
+  assert.ok(state.y < WATER_SURFACE_Y - 1);
+});
+
+test('immersed volume reverses passive motion below equilibrium without breaking the surface', () => {
+  const wet = { onRaft: false, swimming: true, posture: 'swim' };
+  const shallow = player({ ...wet, y: WATER_SURFACE_Y });
+  const middle = player({ ...wet, y: GAME_CONFIG.SEA_LEVEL - GAME_CONFIG.PLAYER_HEIGHT * 0.86 });
+  const deep = player({ ...wet, y: GAME_CONFIG.SEA_LEVEL - GAME_CONFIG.PLAYER_HEIGHT - 0.2 });
+  stepPlayerPhysics(shallow, neutral, dt, null);
+  stepPlayerPhysics(middle, neutral, dt, null);
+  stepPlayerPhysics(deep, neutral, dt, null);
+  assert.ok(shallow.vy < middle.vy && middle.vy < 0 && deep.vy > 0);
+
+  const equilibriumY = GAME_CONFIG.SEA_LEVEL - GAME_CONFIG.PLAYER_HEIGHT * 1000 / SEA_WATER_DENSITY_KG_M3;
+  for (let i = 0; i < 60 * 30; i++) {
+    stepPlayerPhysics(shallow, neutral, dt, null);
+    stepPlayerPhysics(deep, neutral, dt, null);
+    assert.ok(shallow.swimming && shallow.y <= WATER_SURFACE_Y);
+    assert.ok(deep.swimming && deep.y <= WATER_SURFACE_Y);
+  }
+  assert.ok(Math.abs(shallow.y - equilibriumY) < 0.01);
+  assert.ok(Math.abs(deep.y - equilibriumY) < 0.01);
+
+  const strongUpwardMotion = player({ ...wet, y: WATER_SURFACE_Y - 0.03, vy: GAME_CONFIG.JUMP_VELOCITY });
+  stepPlayerPhysics(strongUpwardMotion, neutral, dt, null);
+  assert.equal(strongUpwardMotion.y, WATER_SURFACE_Y);
+  assert.equal(strongUpwardMotion.vy, 0);
+  assert.equal(strongUpwardMotion.leapingOutOfWater, false);
+  assert.equal(strongUpwardMotion.posture, 'swim');
 });
 
 test('raft blocks sides and underside, supports landing, and allows swimming below the volume', () => {

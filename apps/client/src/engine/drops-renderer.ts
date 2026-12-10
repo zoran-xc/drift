@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { getItemDef, getWaveHeight, type ItemCategory, type WorldDropData } from '@drift/shared';
+import {
+  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
+  type ItemCategory, type WaterImpactMaterial, type WorldDropData,
+} from '@drift/shared';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
-import { getWaterImpactMaterial, WATER_IMPACT_PROFILES, type WaterImpactMaterial } from './water-impact-profile.js';
 
 const MAX_FOCUS_DISTANCE = 4.2;
 const MAX_FOCUS_DISTANCE_SQ = MAX_FOCUS_DISTANCE * MAX_FOCUS_DISTANCE;
@@ -29,6 +31,8 @@ interface DropEntry {
   group: THREE.Group;
   phaseOffset: number;
   surfaceKind: WaterImpactMaterial;
+  floats: boolean;
+  floatingY: number;
   surfaces: WetSurface[];
   wetness: number;
   wetStage: number;
@@ -189,11 +193,13 @@ export class DropsRenderer {
         const original = child.material as DropMaterial;
         surfaces.push({ mesh: child, original });
       }
+      const body = getItemWaterBody(drop.itemId);
       this.entries.set(drop.id, {
         data: drop,
         group,
         phaseOffset: hashDropPhase(drop.id),
-        surfaceKind: getWaterImpactMaterial(drop.itemId),
+        surfaceKind: body.material,
+        floats: floatsInSeawater(body), floatingY: getFloatingCenterOffset(body, .14) - DROP_FOCUS_CENTER_Y,
         surfaces, wetness: drop.onRaft ? 0 : 1, wetStage: 0,
       });
     }
@@ -232,9 +238,11 @@ export class DropsRenderer {
         const x = pos.x + (entry.data.x - pos.x) * (1 - Math.exp(-16 * dtSec));
         const z = pos.z + (entry.data.z - pos.z) * (1 - Math.exp(-16 * dtSec));
         const waveY = getWaveHeight(x, z, waveTime, waveScale);
+        const y = entry.floats ? waveY + entry.floatingY + bob : THREE.MathUtils.lerp(pos.y, entry.data.y - DROP_FOCUS_CENTER_Y,
+          1 - Math.exp(-18 * dtSec));
         const tiltX = Math.sin(elapsedSec * 1.6 + entry.phaseOffset) * 0.08;
         const tiltZ = Math.cos(elapsedSec * 1.3 + entry.phaseOffset) * 0.08;
-        entry.group.position.set(x, waveY + 0.035 + bob, z);
+        entry.group.position.set(x, y, z);
         entry.group.rotation.set(tiltX, spin, tiltZ, 'YXZ');
       }
     }
@@ -294,7 +302,7 @@ export class DropsRenderer {
     } else {
       const { x, z } = focusedEntry.group.position;
       const waveY = getWaveHeight(x, z, waveTime, waveScale);
-      this.ringTargetPos.set(x, waveY + 0.028, z);
+      this.ringTargetPos.set(x, focusedEntry.floats ? waveY + 0.028 : Math.min(GAME_CONFIG.SEA_LEVEL, focusedEntry.data.y), z);
     }
 
     if (!this.highlightFrame.visible || parentSwitched || this.lastRingDropId === null) {
@@ -360,7 +368,7 @@ export class DropsRenderer {
 
     const texture = getItemPixelTexture(itemId);
     const isDebugWand = itemId === 'debug_wand';
-    const metal = getWaterImpactMaterial(itemId) === 'metal';
+    const metal = getItemWaterBody(itemId).material === 'metal';
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: texture,

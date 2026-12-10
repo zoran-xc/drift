@@ -1,12 +1,16 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { ConstructData } from '../types/world.js';
+import { getBuoyancyRatio } from './buoyancy.js';
 import { isPositionOverRaft, resolveRaftMovement } from './raft-collision.js';
 
 export const WATER_SURFACE_Y = GAME_CONFIG.SEA_LEVEL - 0.65;
 const CLIMB_DEPTH = 0.7;
 const WATER_MIN_Y = -24;
-const SWIM_SINK_SPEED = 0.68;
+// Effective body density including normally inflated lungs; the upright collision body
+// approximates the immersed volume as a fraction of its height below mean sea level.
+const PLAYER_DENSITY_KG_M3 = 1000;
+const MAX_PASSIVE_SWIM_SPEED = 0.68;
 const GROUND_ACCELERATION = 13;
 const GROUND_BRAKING = 17;
 const AIR_STEERING = 3.8;
@@ -73,7 +77,14 @@ export function stepPlayerPhysics(
       state.vy = GAME_CONFIG.JUMP_VELOCITY * 0.92;
     } else {
       const verticalInput = Number(input.jumpHeld) - Number(input.crouchActive);
-      const targetVy = verticalInput === 0 ? -SWIM_SINK_SPEED : verticalInput * GAME_CONFIG.SWIM_SPEED * 0.95;
+      const submergedFraction = (GAME_CONFIG.SEA_LEVEL - state.y) / GAME_CONFIG.PLAYER_HEIGHT;
+      const buoyancy = getBuoyancyRatio(PLAYER_DENSITY_KG_M3, submergedFraction);
+      const floatAcceleration = GAME_CONFIG.GRAVITY * (buoyancy - 1);
+      // Bound the passive speed without losing changes in buoyancy between nearby depths.
+      const passiveSpeed = MAX_PASSIVE_SWIM_SPEED
+        * Math.tanh(floatAcceleration / (SWIM_VERTICAL_DRAG * MAX_PASSIVE_SWIM_SPEED));
+      const activeSpeed = GAME_CONFIG.SWIM_SPEED * 0.95;
+      const targetVy = Math.max(-activeSpeed, Math.min(activeSpeed, passiveSpeed + verticalInput * activeSpeed));
       state.vy += (targetVy - state.vy) * (1 - Math.exp(-SWIM_VERTICAL_DRAG * dt));
     }
   } else if (grounded && input.jumpHeld) {

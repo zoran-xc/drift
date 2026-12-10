@@ -1,3 +1,5 @@
+import { solidWaterBody, type MaterialWaterBody } from '../registries/water-materials.js';
+
 export interface FlotsamPosition {
   x: number;
   z: number;
@@ -14,6 +16,12 @@ export const FLOTSAM_SEEDS = [
 
 export type FlotsamKind = (typeof FLOTSAM_SEEDS)[number]['kind'];
 export const FLOTSAM_DRIFT_BOUND = 22;
+
+// A partly empty barrel displaces its outer volume, not just the wood in its shell.
+export const FLOTSAM_WATER_BODIES = {
+  plank: solidWaterBody('wood', .025),
+  barrel: { material: 'wood', massKg: 52, volumeM3: .115 },
+} as const satisfies Record<FlotsamKind, MaterialWaterBody>;
 
 /** Broad surface current, in metres per second. Waves only affect visual buoyancy. */
 export function getSurfaceCurrent(worldSeed: number, elapsedSec: number): FlotsamPosition {

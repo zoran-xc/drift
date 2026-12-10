@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import { GAME_CONFIG, getWaveHeight, type GraphicsQuality, type SeaState, type WorldDropData } from '@drift/shared';
+import {
+  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemWaterBody,
+  getSinkingBodyY, getTerrainHeight, getWaveHeight, solidWaterBody,
+  type GraphicsQuality, type MaterialWaterBody, type SeaState, type WaterImpactMaterial, type WorldDropData,
+} from '@drift/shared';
 import type { RaftRenderer } from './raft-renderer.js';
 import { OceanSplashCrowns } from './ocean-splash-crown.js';
-import { WATER_IMPACT_PROFILES, getWaterImpactMaterial, type WaterImpactMaterial } from './water-impact-profile.js';
 import { CONTACT_FRAGMENT, CONTACT_VERTEX, DROPLET_FRAGMENT, DROPLET_VERTEX } from './ocean-contact-shaders.js';
 
 type RaftContact = Pick<RaftRenderer, 'group' | 'getFloorTiles'>;
@@ -16,6 +19,7 @@ const PARTICLE_COUNT = BUDGET.high.droplets;
 const RING_COUNT = BUDGET.high.rings;
 const STAMP_COUNT = RING_COUNT + BUDGET.high.edges + BUDGET.high.flotsam;
 const TILE = GAME_CONFIG.BLOCK_SIZE;
+const DEMO_HALF_HEIGHT = .16;
 const GRAVITY = 9.81;
 const EDGE_FOAM_SECONDS = 0.62;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -27,7 +31,10 @@ type Edge = {
   distance: number; immersion: number; foamAge: number; foamPower: number; armed: boolean;
 };
 type Drop = { x: number; z: number; height: number; strength: number; material: WaterImpactMaterial };
-type Demo = Drop & { y: number; vy: number; age: number; hitAge: number; water: number };
+type Demo = Drop & {
+  body: MaterialWaterBody; floats: boolean; floorY: number; entryY: number; entrySpeed: number;
+  y: number; vy: number; age: number; hitAge: number; water: number;
+};
 
 const fracHash = (i: number): number => {
   const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
@@ -80,7 +87,7 @@ export class OceanContactEffects {
   private readonly trackedDrops = new Map<string, { raft: boolean; frame: number }>();
   private readonly pending: Drop[] = [];
   private demo: Demo | null = null;
-  private pendingDemo: Drop | null = null;
+  private pendingDemo: (Drop & { floorY: number }) | null = null;
   private customSurface: SampleSurface | undefined;
   private waveTime = 0;
   private waveScale = 1;
@@ -135,9 +142,15 @@ export class OceanContactEffects {
     this.contactMaterial.uniforms['uRingGain']!.value = embedded ? 0.38 : 0.80;
   }
 
-  public spawnDemoDrop(x: number, z: number, height = 2, strength = 1, material: WaterImpactMaterial = 'wood'): void {
+  public spawnDemoDrop(x: number, z: number, height = 2, strength = 1, material: WaterImpactMaterial = 'wood', worldSeed = 0): void {
     if (![x, z, height, strength].every(Number.isFinite)) return;
-    this.pendingDemo = { x, z, height: Math.max(0.2, Math.min(6, height)), strength: Math.max(0.1, Math.min(2, strength)), material };
+    this.pendingDemo = { x, z, height: Math.max(0.2, Math.min(6, height)), strength: Math.max(0.1, Math.min(2, strength)), material, floorY: getTerrainHeight(worldSeed, x, z) + DEMO_HALF_HEIGHT };
+  }
+
+  public clearDemoDrop(): void {
+    this.pendingDemo = null;
+    this.demo = null;
+    this.demoMesh.visible = false;
   }
 
   public triggerImpact(x: number, z: number, strength = 1, material: WaterImpactMaterial = 'wood'): void {
@@ -206,7 +219,7 @@ export class OceanContactEffects {
       const previous = this.trackedDrops.get(d.id);
       if (!d.onRaft && accepted < 4 && this.distanceSq(d.x, d.z) < range ** 2 &&
           (previous?.raft || (!previous && now - d.createdAt >= -1000 && now - d.createdAt <= 2200))) {
-        this.triggerImpact(d.x, d.z, 0.68, getWaterImpactMaterial(d.itemId));
+        this.triggerImpact(d.x, d.z, 0.68, getItemWaterBody(d.itemId).material);
         accepted += 1;
       }
       if (previous) {
@@ -223,7 +236,9 @@ export class OceanContactEffects {
     if (this.pendingDemo) {
       const p = this.pendingDemo;
       const water = this.height(p.x, p.z);
-      this.demo = { ...p, y: water + p.height, water, vy: 0, age: 0, hitAge: -1 };
+      const body = solidWaterBody(p.material, .36 * .32 * .34);
+      this.demo = { ...p, body, floats: floatsInSeawater(body), entryY: 0, entrySpeed: 0,
+        y: water + p.height, water, vy: 0, age: 0, hitAge: -1 };
       this.pendingDemo = null;
       this.demoMesh.visible = true;
       const profile = WATER_IMPACT_PROFILES[p.material];
@@ -238,25 +253,33 @@ export class OceanContactEffects {
     d.age += dt;
     const surface = this.height(d.x, d.z);
     if (d.hitAge < 0) {
-      const before = d.y - d.water - 0.12;
+      const before = d.y - d.water - DEMO_HALF_HEIGHT;
       const oldVelocity = d.vy;
       const waterVelocity = dt > 0 ? (surface - d.water) / dt : 0;
       d.y += d.vy * dt - 0.5 * GRAVITY * dt * dt;
       d.vy -= GRAVITY * dt;
-      const after = d.y - surface - 0.12;
+      const after = d.y - surface - DEMO_HALF_HEIGHT;
       if (after <= 0) {
         const fraction = clamp01(before / Math.max(0.001, before - after));
         const hitSurface = THREE.MathUtils.lerp(d.water, surface, fraction);
         const speed = Math.max(0.2, waterVelocity - (oldVelocity - GRAVITY * dt * fraction));
-        d.hitAge = 0;
-        d.y = surface + 0.12;
+        d.hitAge = dt * (1 - fraction);
+        d.entryY = hitSurface + DEMO_HALF_HEIGHT;
+        d.entrySpeed = speed * 0.68;
+        d.y = d.floats ? d.entryY : getSinkingBodyY(d.body, d.entryY, d.floorY, d.hitAge, d.entrySpeed);
         this.impact(d.x, d.z, d.strength, d.material, speed, hitSurface);
       }
       d.water = surface;
     } else {
       d.hitAge += dt;
-      d.y = surface + 0.08 - Math.sin(d.hitAge * 6.5) * 0.075 * Math.exp(-d.hitAge * 1.9) - Math.max(0, d.hitAge - 1.0) * 0.42;
-      if (d.hitAge > 1.8) {
+      if (d.floats) {
+        const rest = getFloatingCenterOffset(d.body, DEMO_HALF_HEIGHT);
+        const settling = (DEMO_HALF_HEIGHT - rest) * Math.exp(-3.8 * d.hitAge) * Math.cos(7.5 * d.hitAge);
+        d.y = surface + rest + settling;
+      } else {
+        d.y = getSinkingBodyY(d.body, d.entryY, d.floorY, d.hitAge, d.entrySpeed);
+      }
+      if (d.hitAge > (d.floats ? 2.8 : 8.0)) {
         this.demo = null;
         this.demoMesh.visible = false;
         return;

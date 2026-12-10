@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   FLOTSAM_SEEDS,
+  FLOTSAM_WATER_BODIES,
+  getFloatingCenterOffset,
   getSurfaceCurrent,
   getWaveHeight,
   type FlotsamKind,
@@ -88,7 +90,7 @@ export class FlotsamAmbience {
         yaw: seed.yaw,
         spinSpeed: (i % 2 === 0 ? 1 : -1) * 0.08,
         bobPhase: i * 1.37,
-        draftY: seed.kind === 'barrel' ? -0.05 : -0.015,
+        draftY: getFloatingCenterOffset(FLOTSAM_WATER_BODIES[seed.kind], seed.kind === 'barrel' ? .24 : .04),
       });
     }
   }

@@ -328,6 +328,24 @@ export function drawBackpackCanvas(): HTMLCanvasElement {
 
 const cachedItemDataUrls = new Map<string, string>();
 
+function drawDenseItemCanvas(metal: boolean): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  if (metal) {
+    px(ctx, 2, 5, '#252d34', 12, 8);
+    px(ctx, 4, 3, '#46545f', 10, 9);
+    px(ctx, 4, 4, '#9cabb8', 9, 3);
+    px(ctx, 3, 7, '#626f7b', 9, 4);
+    px(ctx, 5, 4, '#c8d4df', 5, 1);
+  } else {
+    px(ctx, 2, 7, '#343331', 12, 5);
+    px(ctx, 4, 5, '#53524d', 8, 8);
+    px(ctx, 6, 4, '#949084', 5, 2);
+    px(ctx, 4, 6, '#767469', 7, 3);
+    px(ctx, 10, 9, '#5e5c53', 3, 2);
+  }
+  return canvas;
+}
+
 export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
   switch (itemId) {
     case 'plank':
@@ -342,6 +360,10 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawCrateCanvas();
     case 'pillar_block':
       return drawPillarItemCanvas();
+    case 'scrap_metal':
+      return drawDenseItemCanvas(true);
+    case 'stone':
+      return drawDenseItemCanvas(false);
     case 'debug_wand':
     default:
       return drawWandItemCanvas();

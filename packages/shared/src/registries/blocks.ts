@@ -5,6 +5,7 @@ export interface BlockDef {
   solid: boolean;
   colorHex: number;
   heightScale: number;
+  installedMassKg?: number;
   /** 是否为核心方块（不可随意拆除） */
   isCore?: boolean;
 }
@@ -12,6 +13,7 @@ export interface BlockDef {
 export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   ship_core: {
     id: 'ship_core',
+    installedMassKg: 105,
     name: '船只核心',
     maxHp: 500,
     solid: true,
@@ -21,6 +23,7 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   },
   base_core: {
     id: 'base_core',
+    installedMassKg: 260,
     name: '基地核心',
     maxHp: 1000,
     solid: true,
@@ -38,6 +41,7 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   },
   pillar: {
     id: 'pillar',
+    installedMassKg: 33,
     name: '木柱',
     maxHp: 80,
     solid: true,
@@ -46,6 +50,7 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   },
   crate: {
     id: 'crate',
+    installedMassKg: 58,
     name: '木箱',
     maxHp: 100,
     solid: true,

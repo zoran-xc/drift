@@ -9,6 +9,10 @@ import {
   PROTOCOL_VERSION,
   ServerMessage,
   createInitialPlayerSave,
+  floatsInSeawater,
+  getItemWaterBody,
+  getSinkingBodyY,
+  getTerrainHeight,
   getRaftSpawnPoint,
   getSurfaceCurrent,
   migrateWorldSnapshot,
@@ -41,7 +45,7 @@ import {
   processPickupDrop,
   type RoomInventoryContext,
 } from './world-room-inventory.js';
-import { FlotsamRoomState, PlayerRoomState, WorldRoomState } from './world-state.js';
+import { FlotsamRoomState, PlayerRoomState, WorldRoomState, type WorldDropState } from './world-state.js';
 
 const MAX_CHAT_LENGTH = 200;
 
@@ -140,6 +144,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
 
     let elapsedSec = 0;
+    const dropFloors = new WeakMap<WorldDropState, number>();
     this.setSimulationInterval((dtMs) => {
       const dt = Math.min(0.1, dtMs / 1000);
       if (dt <= 0) return;
@@ -151,8 +156,22 @@ export class WorldRoom extends Room<WorldRoomState> {
         stepFloatingBody(body, radius, swimmers, construct, current, dt);
         recycleFlotsam(body, origin);
       });
+      const now = Date.now();
       this.state.drops.forEach((body) => {
-        if (!body.onRaft) stepFloatingBody(body, 0.20, swimmers, construct, current, dt);
+        if (body.onRaft) return;
+        const mass = getItemWaterBody(body.itemId);
+        if (floatsInSeawater(mass)) {
+          stepFloatingBody(body, 0.20, swimmers, construct, current, dt);
+          return;
+        }
+        let floor = dropFloors.get(body);
+        if (floor === undefined) {
+          floor = getTerrainHeight(this.state.worldSeed, body.x, body.z);
+          dropFloors.set(body, floor);
+        }
+        if (body.y > floor) {
+          body.y = getSinkingBodyY(mass, GAME_CONFIG.SEA_LEVEL, floor, (now - body.createdAt) / 1000);
+        }
       });
     }, this.patchRate);
   }
