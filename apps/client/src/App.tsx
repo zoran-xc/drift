@@ -133,7 +133,7 @@ export function App() {
         oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
       {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
-      {inRoom ? <GameHud /> : (activeModal === 'none' || activeModal === 'auth') && <TitleMenu />}
+      {inRoom ? <GameHud /> : activeModal === 'none' && <TitleMenu />}
 
       {/* 统一二级浮层弹窗 */}
       {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}

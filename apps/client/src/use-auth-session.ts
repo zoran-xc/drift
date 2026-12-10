@@ -19,12 +19,13 @@ export function useAuthSession(): void {
     let inFlight = false;
     let lastAttempt = 0;
     let rejectedInRoom: string | null = null;
+    let localBootstrapPending = canUseLocalDevLogin() && !getStoredToken();
 
     async function sync(reason: 'startup' | 'online' | 'foreground' | 'interval' | 'left-room') {
       const current = useAppStore.getState();
       const saved = getStoredToken();
       const candidate = saved ?? current.token;
-      const initialLocalLogin = reason === 'startup' && canUseLocalDevLogin();
+      const initialLocalLogin = localBootstrapPending && !current.user;
       const interval = current.user ? ACTIVE_RENEW_MS : FOREGROUND_RETRY_MS;
       if (disposed || inFlight || (!candidate && !initialLocalLogin)) return;
       if (candidate && rejectedInRoom === candidate && current.inRoom) return;
@@ -47,6 +48,7 @@ export function useAuthSession(): void {
               const next = token ?? candidate;
               if (next !== saved) setStoredToken(next);
               rejectedInRoom = null;
+              localBootstrapPending = false;
               useAppStore.getState().setAuth(next, user);
             }
             return;
@@ -68,6 +70,7 @@ export function useAuthSession(): void {
           if (sameSession()) {
             setStoredToken(token);
             rejectedInRoom = null;
+            localBootstrapPending = false;
             useAppStore.getState().setAuth(token, user);
           }
         }
@@ -82,6 +85,7 @@ export function useAuthSession(): void {
     const foreground = () => { if (document.visibilityState === 'visible') void sync('foreground'); };
     const online = () => void sync('online');
     const stopListening = useAppStore.subscribe((state, previous) => {
+      if (state.user) localBootstrapPending = false;
       if (previous.inRoom && !state.inRoom && rejectedInRoom) void sync('left-room');
     });
     const timer = window.setInterval(() => void sync('interval'), FOREGROUND_RETRY_MS);

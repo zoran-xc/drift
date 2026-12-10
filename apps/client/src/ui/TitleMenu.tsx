@@ -60,7 +60,7 @@ export function TitleMenu() {
     cancelRoomRecovery();
     clearStoredToken();
     logout();
-    setNotice(t("已退出当前海员账号"));
+    setNotice(t("已退出登录"));
   }
 
   return (
@@ -89,7 +89,7 @@ export function TitleMenu() {
             onClick={() => setActiveModal('auth')}
           >
             <UserIcon size={15} />
-            <span>{authLoading ? t("正在连接账号…") : t("海员登录 / 注册")}</span>
+            <span>{authLoading ? t("正在连接账号…") : t("登录 / 注册")}</span>
           </button>
         )}
       </header>

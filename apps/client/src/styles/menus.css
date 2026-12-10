@@ -737,3 +737,18 @@
 .dx-world-details dt { font-size: 11px; color: var(--hud-bone-dim); }
 .dx-world-details dd { font-size: 13px; margin: 4px 0 0; color: var(--hud-bone); }
 .dx-world-details .dx-world-actions { padding: 0 12px 12px; flex-wrap: wrap; }
+
+.dx-auth-form { gap: 14px; }
+.dx-auth-actions { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.dx-auth-switch {
+  border: 0;
+  border-radius: 4px;
+  padding: 7px 9px;
+  background: transparent;
+  color: var(--hud-bone-dim);
+  font: 600 13px/1.4 var(--hud-sans);
+  cursor: pointer;
+}
+.dx-auth-switch:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); color: var(--hud-bone); }
+.dx-auth-switch:disabled { cursor: wait; opacity: 0.5; }
+.dx-auth-error { margin: 0; color: #ffb0a1; font-size: 13px; line-height: 1.4; }

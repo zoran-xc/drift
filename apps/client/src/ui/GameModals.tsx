@@ -19,7 +19,6 @@ import { formatError, formatTimestamp } from './format.js';
 import { DxSelect } from './kit/Select.js';
 import { MenuPage } from './MenuPage.js';
 import {
-  CloseIcon,
   PlayIcon,
   DownloadIcon,
   PlusIcon,
@@ -46,7 +45,7 @@ export function AuthModal({ onClose }: ModalProps) {
     event.preventDefault();
     const trimmed = username.trim();
     if (trimmed.length < 2 || trimmed.length > 24) {
-      setLocalError(t("海员昵称需为 2~24 个字符"));
+      setLocalError(t("用户名需为 2–24 个字符"));
       return;
     }
     if (password.length < 6) {
@@ -67,7 +66,7 @@ export function AuthModal({ onClose }: ModalProps) {
       setWorlds(worlds);
       setNotice(
         mode === 'register'
-          ? t("欢迎登船，{0}", result.user.username)
+          ? t("账号已创建")
           : t("欢迎回来，{0}", result.user.username),
       );
       onClose();
@@ -79,86 +78,35 @@ export function AuthModal({ onClose }: ModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <dialog
-        open
-        className="game-dialog game-dialog--narrow"
-        aria-labelledby="auth-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 id="auth-modal-title" className="dialog-title">
-              {mode === 'login' ? t("海员登录") : t("登记新海员")}
-            </h2>
-            <p className="dialog-subtitle">{t("账号用于联机身份识别，世界存档安全保存在本机浏览器")}</p>
-          </div>
-          <button type="button" className="icon-btn" aria-label={t("关闭")} onClick={onClose}>
-            <CloseIcon size={18} />
+    <MenuPage title={mode === 'login' ? t('登录') : t('注册')} onBack={onClose}>
+      <form className="game-form dx-auth-form" onSubmit={(event) => void handleSubmit(event)}>
+        <label className="game-field">
+          <span>{t('用户名')}</span>
+          <input type="text" className="game-input" value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            autoComplete="username" autoFocus required maxLength={24} />
+        </label>
+        <label className="game-field">
+          <span>{t('密码')}</span>
+          <input type="password" className="game-input" value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required />
+        </label>
+        {localError && <p className="dx-auth-error" role="alert">{localError}</p>}
+        <div className="dx-auth-actions">
+          <button type="submit" className="game-btn game-btn--primary" disabled={submitting}>
+            {submitting ? t('请稍候…') : mode === 'login' ? t('登录') : t('创建账号')}
+          </button>
+          <button type="button" className="dx-auth-switch" disabled={submitting} onClick={() => {
+            setMode(mode === 'login' ? 'register' : 'login');
+            setPassword('');
+            setLocalError(null);
+          }}>
+            {mode === 'login' ? t('注册账号') : t('已有账号？登录')}
           </button>
         </div>
-
-        <div className="dialog-body">
-          <div className="segment-group segment-group--full">
-            <button
-              type="button"
-              className={`segment-btn ${mode === 'login' ? 'is-active' : ''}`}
-              onClick={() => {
-                setMode('login');
-                setLocalError(null);
-              }}
-            >{t("已有账号登录")}</button>
-            <button
-              type="button"
-              className={`segment-btn ${mode === 'register' ? 'is-active' : ''}`}
-              onClick={() => {
-                setMode('register');
-                setLocalError(null);
-              }}
-            >{t("注册新账号")}</button>
-          </div>
-
-          {localError && <div className="inline-error">{localError}</div>}
-
-          <form className="game-form" onSubmit={(e) => void handleSubmit(e)}>
-            <label className="game-field">
-              <span>{t("海员昵称")}</span>
-              <input
-                type="text"
-                className="game-input"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t("2~24 位字符")}
-                autoComplete="username"
-                autoFocus
-                required
-              />
-            </label>
-
-            <label className="game-field">
-              <span>{t("登录密码")}</span>
-              <input
-                type="password"
-                className="game-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t("至少 6 位")}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                required
-              />
-            </label>
-
-            <button
-              type="submit"
-              className="game-btn game-btn--primary game-btn--block"
-              disabled={submitting}
-            >
-              {submitting ? t("连接海事局...") : mode === 'login' ? t("登船") : t("登记并登船")}
-            </button>
-          </form>
-        </div>
-      </dialog>
-    </div>
+      </form>
+    </MenuPage>
   );
 }
 
