@@ -46,3 +46,15 @@ pnpm --filter @drift/server exec tsx --test test/flotsam-system.test.ts
 ## 许可证
 
 Drift 原创代码按 [MIT License](LICENSE) 发布。外部源码和美术参考的出处以及适用条款见 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+### 生产更新
+
+部署机需提供 Docker Compose v2（支持 `up --wait`）、`flock` 和 Bash。
+部署先保留旧页面和哈希资源，再构建候选镜像；通过健康检查后，仅替换网页
+入口和不可缓存的 `/build-version.json`。旧页面仍可继续请求其资源；
+避免使用固定路径覆盖已发布的静态文件。当前不会自动清理旧资源，可在确认
+不再有旧客户端使用该版本后维护磁盘。
+
+需要重启服务时，服务端等待房主浏览器确认存档后退出，超时也会退出。
+未收到确认不代表进度已落盘。服务端重启后内存房间不保留；
+房主从最近一次已保存的进度重开，其他玩家重新加入。

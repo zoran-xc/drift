@@ -7,6 +7,7 @@ import { closeAuthDb, initAuthDb } from './auth/db.js';
 import { LOOPBACK_ORIGIN } from './auth/local-dev.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { serverConfig } from './config.js';
+import { drainRoomCheckpoints } from './rooms/checkpoint-drain.js';
 import { registerRoomDirectoryRoutes } from './rooms/room-directory.js';
 import { WorldRoom } from './rooms/world-room.js';
 
@@ -50,6 +51,12 @@ async function bootstrap(): Promise<void> {
     }
     shuttingDown = true;
     console.log(`[drift-server] received ${signal}, shutting down...`);
+    try {
+      const drain = await drainRoomCheckpoints();
+      console.log(`[drift-server] checkpoint drain: ${drain.saved} saved, ${drain.unconfirmed} unconfirmed`);
+    } catch (error) {
+      console.error('[drift-server] error during checkpoint drain:', error);
+    }
     try {
       await gameServer.gracefullyShutdown(false);
     } catch (error) {

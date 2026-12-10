@@ -25,11 +25,15 @@ fi
 
 cd "${ROOT_DIR}"
 
-echo "[deploy] 1/4 本机类型检查与生产构建..."
+echo "[deploy] 1/2 本机类型检查与生产构建..."
 pnpm typecheck
 pnpm build
+node deploy/stamp-web-build.mjs
 
-echo "[deploy] 2/4 同步构建产物到 ${DEPLOY_HOST}:${DEPLOY_DIR}..."
+echo "[deploy] 2/2 构建候选镜像、退出旧房间并发布到 ${DEPLOY_HOST}:${DEPLOY_DIR}..."
+# Run the uploaded revision of the installer without relying on an existing
+# remote copy. Only the tar stream goes to the installer's stdin.
+printf -v REMOTE_INSTALL 'bash -c %q -- %q' "$(cat deploy/install-release.sh)" "${DEPLOY_DIR}"
 COPYFILE_DISABLE=1 tar -czf - \
   package.json \
   pnpm-workspace.yaml \
@@ -40,38 +44,6 @@ COPYFILE_DISABLE=1 tar -czf - \
   apps/server/dist \
   apps/client/dist \
   deploy \
-| ssh "${SSH_OPTS[@]}" "${DEPLOY_HOST}" "
-  set -euo pipefail
-  mkdir -p ${DEPLOY_DIR}
-  rm -rf ${DEPLOY_DIR}/packages/shared/dist ${DEPLOY_DIR}/apps/server/dist ${DEPLOY_DIR}/apps/client/dist
-  tar -xzf - -C ${DEPLOY_DIR}
-"
-
-echo "[deploy] 3/4 远端重建并重启容器..."
-ssh "${SSH_OPTS[@]}" "${DEPLOY_HOST}" "
-  set -euo pipefail
-  cd ${DEPLOY_DIR}
-  if [[ ! -f .env ]]; then
-    echo '[deploy] 错误：远端缺少 ${DEPLOY_DIR}/.env，请先初始化环境变量。' >&2
-    exit 1
-  fi
-  docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
-  docker compose -f deploy/docker-compose.yml ps
-"
-
-echo "[deploy] 4/4 验证远端健康检查..."
-ssh "${SSH_OPTS[@]}" "${DEPLOY_HOST}" "
-  set -euo pipefail
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsS http://127.0.0.1:18080/api/health; then
-      echo ''
-      exit 0
-    fi
-    sleep 1
-  done
-  echo '[deploy] 健康检查超时，最近服务端日志：' >&2
-  docker logs --tail 40 drift-server >&2 || true
-  exit 1
-"
+| ssh "${SSH_OPTS[@]}" "${DEPLOY_HOST}" "${REMOTE_INSTALL}"
 
 echo "[deploy] 上线完成！访问地址：https://${DEPLOY_DOMAIN}"
