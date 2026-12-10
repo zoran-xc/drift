@@ -165,7 +165,7 @@ export class OceanContactEffects {
 
   public update(
     dt: number, waveTime: number, sea: SeaState, camera: THREE.Camera, raft?: RaftContact,
-    drops?: readonly WorldDropData[], daylight = 1, sampleSurface?: SampleSurface, flotsam?: THREE.Object3D,
+    drops?: readonly WorldDropData[], daylight = 1, sampleSurface?: SampleSurface, flotsam?: THREE.Object3D, worldTimeMs = Date.now(),
   ): void {
     const step = Math.max(0, Math.min(dt, 0.1));
     const cap = BUDGET[this.quality];
@@ -182,7 +182,7 @@ export class OceanContactEffects {
     this.contactMaterial.uniforms['uTime']!.value = this.time;
     this.contactMaterial.uniforms['uDaylight']!.value = daylight;
     this.particleMaterial.uniforms['uDaylight']!.value = daylight;
-    this.trackDrops(drops, cap.range);
+    this.trackDrops(drops, cap.range, worldTimeMs);
     this.updateDemo(step);
     this.updateRaft(step, sea, raft);
     this.updateFlotsam(step, sea, flotsam);
@@ -208,12 +208,11 @@ export class OceanContactEffects {
     return (x - this.eye.x) ** 2 + (z - this.eye.z) ** 2;
   }
 
-  private trackDrops(drops: readonly WorldDropData[] | undefined, range: number): void {
+  private trackDrops(drops: readonly WorldDropData[] | undefined, range: number, now: number): void {
     if (!drops) {
       this.trackedDrops.clear();
       return;
     }
-    const now = Date.now();
     let accepted = 0;
     for (const d of drops) {
       const previous = this.trackedDrops.get(d.id);

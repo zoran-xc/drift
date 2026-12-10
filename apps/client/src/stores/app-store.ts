@@ -7,6 +7,7 @@ import {
   type InventorySlot,
   type PlayerPosture,
   type RoomMetaPayload,
+  type RoomClockState,
   type UserProfile,
   type WorldDropData,
   type WorldSnapshot,
@@ -69,6 +70,7 @@ export interface AppState {
 
   inRoom: boolean;
   roomMeta: RoomMetaPayload | null;
+  roomClock: RoomClockState | null;
   players: RoomPlayerItem[];
   chatMessages: ChatBroadcastPayload[];
   lastSavedAt: number | null;
@@ -98,6 +100,7 @@ export interface AppState {
   setConnecting: (connecting: boolean) => void;
   enterRoom: (isHost: boolean, lastSavedAt?: number | null, snapshot?: WorldSnapshot | null) => void;
   setRoomMeta: (roomMeta: RoomMetaPayload | null) => void;
+  setRoomClock: (roomClock: RoomClockState | null) => void;
   appendChatMessage: (message: ChatBroadcastPayload) => void;
   setLastSavedAt: (lastSavedAt: number | null) => void;
   resetRoomState: () => void;
@@ -142,6 +145,7 @@ export const useAppStore = create<AppState>()((set) => ({
 
   inRoom: false,
   roomMeta: null,
+  roomClock: null,
   players: [],
   chatMessages: [],
   lastSavedAt: null,
@@ -185,6 +189,7 @@ export const useAppStore = create<AppState>()((set) => ({
       focusedDrop: null,
       inRoom: false,
       roomMeta: null,
+      roomClock: null,
       players: [],
       chatMessages: [],
       lastSavedAt: null,
@@ -218,9 +223,11 @@ export const useAppStore = create<AppState>()((set) => ({
       players: [],
       chatMessages: [],
       roomMeta: null,
+      roomClock: null,
       telemetry: DEFAULT_TELEMETRY,
     }),
   setRoomMeta: (roomMeta) => set({ roomMeta }),
+  setRoomClock: (roomClock) => set({ roomClock }),
   appendChatMessage: (message) =>
     set((state) => {
       const next = [...state.chatMessages, message];
@@ -243,6 +250,7 @@ export const useAppStore = create<AppState>()((set) => ({
       focusedDrop: null,
       activeSnapshot: null,
       roomMeta: null,
+      roomClock: null,
       players: [],
       chatMessages: [],
       lastSavedAt: null,

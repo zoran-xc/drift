@@ -19,6 +19,7 @@ const PICKUP_MAX_DISTANCE = 4.8;
 export interface RoomInventoryContext {
   state: WorldRoomState;
   snapshot: WorldSnapshot;
+  worldTimeMs: number;
   sendInventoryToClient: (client: Client, userId: string) => void;
   sendSystemMessageToClient: (client: Client, text: string) => void;
 }
@@ -104,7 +105,7 @@ export function processInventoryDrop(
   drop.y = pos.y;
   drop.z = pos.z;
   drop.onRaft = pos.onRaft;
-  drop.createdAt = Date.now();
+  drop.createdAt = ctx.worldTimeMs;
   ctx.state.drops.set(drop.id, drop);
 
   ctx.snapshot.updatedAt = Date.now();

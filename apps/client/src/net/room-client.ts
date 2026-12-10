@@ -21,6 +21,7 @@ import {
   type PlayerMovePayload,
   type PlayerPosture,
   type RoomMetaPayload,
+  type RoomClockState,
   type SelectHotbarPayload,
   type SnapshotSyncPayload,
   type WorldDropData,
@@ -301,11 +302,16 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   room.onMessage<RoomMetaPayload>(ServerMessage.ROOM_META, (meta) => {
     const store = useAppStore.getState();
     store.setRoomMeta(meta);
+    store.setRoomClock(meta.clock ?? null);
     if (store.user && meta.hostUserId === store.user.id) {
       // 确保房主身份与最新房间元信息一致
       useAppStore.setState({ isHost: true });
     }
     syncRoomState(room.state);
+  });
+
+  room.onMessage<RoomClockState>(ServerMessage.ROOM_CLOCK, (clock) => {
+    if (activeRoom === room) useAppStore.getState().setRoomClock(clock);
   });
 
   room.onMessage<ChatBroadcastPayload>(ServerMessage.CHAT_BROADCAST, (message) => {
@@ -487,6 +493,10 @@ export function sendPlayerMove(payload: PlayerMovePayload): void {
   } catch {
     // 房间关闭过渡期忽略残余移动帧
   }
+}
+
+export function sendWorldPaused(paused: boolean): void {
+  activeRoom?.send(ClientMessage.SET_WORLD_PAUSED, paused);
 }
 
 /**

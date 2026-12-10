@@ -4,12 +4,15 @@ import {
   DEFAULT_USER_SETTINGS,
   GAME_CONFIG,
   getRaftSpawnPoint,
+  getRoomTimeMs,
+  RUNNING_ROOM_CLOCK,
   type AvatarDNA,
   type ConstructData,
   type FlotsamPosition,
   type GraphicsQuality,
   type SeaState,
   type PlayerMovePayload,
+  type RoomClockState,
   type UserSettings,
   type WorldDropData,
   type WaterImpactMaterial,
@@ -154,6 +157,11 @@ export class DriftSceneManager {
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private elapsedSec = 0;
+  private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
+  private frozenSceneNeedsDraw = false;
+  private restoreRoomViewAfterDebug = false;
+  private readonly frozenCameraPosition = new THREE.Vector3();
+  private readonly frozenCameraRotation = new THREE.Quaternion();
   private lastHudEmitMs = 0;
   private onHudUpdateCb: ((hud: LocalPlayerHudState) => void) | null = null;
   private onFocusedDropChangeCb: ((drop: WorldDropData | null) => void) | null = null;
@@ -348,8 +356,21 @@ export class DriftSceneManager {
     this.splashCloseup = enabled;
   }
 
+  public setWorldClock(clock: RoomClockState | null): void {
+    if (this.worldClock.pausedAtMs === null && clock?.pausedAtMs != null) {
+      this.frozenCameraPosition.copy(this.camera.position);
+      this.frozenCameraRotation.copy(this.camera.quaternion);
+    }
+    this.worldClock = clock ?? RUNNING_ROOM_CLOCK;
+    this.frozenSceneNeedsDraw = true;
+  }
+
   public setOceanPreview(controls: OceanPreviewControls | null): void {
-    if (!controls && this.atmosphere.preview) this.contactEffects.clearDemoDrop();
+    if (!controls && this.atmosphere.preview) {
+      this.contactEffects.clearDemoDrop();
+      this.restoreRoomViewAfterDebug = true;
+      this.atmosphere.resetTransition();
+    }
     this.atmosphere.preview = controls;
   }
 
@@ -483,6 +504,8 @@ export class DriftSceneManager {
   }
 
   public applyGraphics(settings: GraphicsApplyOptions): void {
+    this.frozenSceneNeedsDraw = true;
+    if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
     if (this.disposed) return;
     this.quality = settings.quality;
     this.camera.fov = clampFov(settings.fov);
@@ -568,6 +591,7 @@ export class DriftSceneManager {
 
   private handleResize(): void {
     if (this.disposed) return;
+    this.frozenSceneNeedsDraw = true;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
@@ -581,18 +605,30 @@ export class DriftSceneManager {
       if (this.disposed) return;
       const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) * 0.001));
       this.lastFrameMs = nowMs;
-      this.update(dtSec, nowMs);
+      this.rafId = window.requestAnimationFrame(tick);
       const sky = this.atmosphere;
-      const visualDt = sky.preview?.playing === false ? 0 : dtSec;
-      if (this.oceanProbe?.visible) {
-        this.oceanProbe.position.x = this.raftRenderer.group.position.x;
-        this.oceanProbe.position.z = this.raftRenderer.group.position.z;
+      const worldFrozen = this.mode === 'room' && this.worldClock.pausedAtMs !== null;
+      const running = !worldFrozen || sky.preview !== null;
+      const refresh = this.restoreRoomViewAfterDebug;
+      if (!running && !refresh && !this.frozenSceneNeedsDraw) return;
+      this.frozenSceneNeedsDraw = false;
+      this.restoreRoomViewAfterDebug = false;
+
+      if (running || refresh) {
+        const worldTimeMs = getRoomTimeMs(this.worldClock, Date.now());
+        const step = running ? dtSec : 0;
+        this.update(step, nowMs, worldTimeMs, worldFrozen);
+        const visualDt = sky.preview?.playing === false ? 0 : step;
+        if (this.oceanProbe?.visible) {
+          this.oceanProbe.position.x = this.raftRenderer.group.position.x;
+          this.oceanProbe.position.z = this.raftRenderer.group.position.z;
+        }
+        this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
+        this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
+          this.contactDrops, sky.daylight, undefined, this.flotsamAmbience.group, worldTimeMs);
+        this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
+        this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
       }
-      this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater);
-      this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
-        this.contactDrops, sky.daylight, undefined, this.flotsamAmbience.group);
-      this.oceanExperiment?.setImpacts?.(this.contactEffects.rippleSources);
-      this.oceanExperiment?.update?.(visualDt, sky.waveTime, sky.sea, sky, this.camera, this.raftRenderer.group.position);
       const surface = this.oceanExperiment;
       const shadow = this.renderer.shadowMap;
       const previousAutoUpdate = shadow.autoUpdate;
@@ -606,16 +642,15 @@ export class DriftSceneManager {
       } finally {
         shadow.autoUpdate = previousAutoUpdate;
       }
-      this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
   }
 
-  private update(dtSec: number, nowMs: number): void {
+  private update(dtSec: number, nowMs: number, worldTimeMs: number, worldFrozen: boolean): void {
     const sky = this.atmosphere;
     const visualDt = sky.preview?.playing === false ? 0 : dtSec;
-    this.elapsedSec += visualDt;
-    sky.update(dtSec, this.elapsedSec, this.mode === 'room');
+    if (!worldFrozen) this.elapsedSec += visualDt;
+    sky.update(dtSec, this.elapsedSec, this.mode === 'room', worldTimeMs);
     this.skyFogColor.copy(sky.horizonColor);
     this.skyBgColor.copy(sky.horizonColor);
     this.skyDome.setAtmosphere({
@@ -744,6 +779,20 @@ export class DriftSceneManager {
           sky.sea.waveScale,
         ),
       );
+      return;
+    }
+
+    if (worldFrozen) {
+      // Local developer weather can keep animating without advancing the player.
+      const closeup = Boolean(sky.preview && this.splashCloseup);
+      this.firstPersonBody.group.visible = !closeup;
+      this.firstPersonHand.group.visible = !closeup;
+      if (closeup) this.aimAtWaterline();
+      else {
+        this.camera.position.copy(this.frozenCameraPosition);
+        this.camera.quaternion.copy(this.frozenCameraRotation);
+      }
+      this.setUnderwaterFog(!closeup && this.controller.getHudState().underwater);
       return;
     }
 

@@ -8,6 +8,10 @@ import {
   GAME_CONFIG,
   PROTOCOL_VERSION,
   ServerMessage,
+  RUNNING_ROOM_CLOCK,
+  canPauseRoom,
+  getRoomTimeMs,
+  setRoomClockPaused,
   createInitialPlayerSave,
   floatsInSeawater,
   getItemWaterBody,
@@ -20,6 +24,7 @@ import {
   type ChatBroadcastPayload,
   type InventorySyncPayload,
   type RoomMetaPayload,
+  type RoomClockState,
   type SnapshotSyncPayload,
   type WorldSnapshot,
 } from '@drift/shared';
@@ -52,6 +57,7 @@ const MAX_CHAT_LENGTH = 200;
 export class WorldRoom extends Room<WorldRoomState> {
   private snapshot!: WorldSnapshot;
   private creatorUserId = '';
+  private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
   private readonly sessionToUser = new Map<string, AuthTokenPayload>();
   private readonly userToClient = new Map<string, Client>();
   private readonly lastMoveAt = new Map<string, number>();
@@ -146,6 +152,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     let elapsedSec = 0;
     const dropFloors = new WeakMap<WorldDropState, number>();
     this.setSimulationInterval((dtMs) => {
+      if (this.worldClock.pausedAtMs !== null) return;
       const dt = Math.min(0.1, dtMs / 1000);
       if (dt <= 0) return;
       elapsedSec += dt;
@@ -156,7 +163,7 @@ export class WorldRoom extends Room<WorldRoomState> {
         stepFloatingBody(body, radius, swimmers, construct, current, dt);
         recycleFlotsam(body, origin);
       });
-      const now = Date.now();
+      const now = getRoomTimeMs(this.worldClock, Date.now());
       this.state.drops.forEach((body) => {
         if (body.onRaft) return;
         const mass = getItemWaterBody(body.itemId);
@@ -180,6 +187,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     return {
       state: this.state,
       snapshot: this.snapshot,
+      worldTimeMs: getRoomTimeMs(this.worldClock, Date.now()),
       sendInventoryToClient: (client, userId) => this.sendInventoryToClient(client, userId),
       sendSystemMessageToClient: (client, text) => this.sendSystemMessageToClient(client, text),
     };
@@ -213,37 +221,52 @@ export class WorldRoom extends Room<WorldRoomState> {
       this.broadcast(ServerMessage.CHAT_BROADCAST, message);
     });
 
+    this.onMessage(ClientMessage.SET_WORLD_PAUSED, (client, raw: unknown) => {
+      const sender = this.sessionToUser.get(client.sessionId);
+      if (!sender || typeof raw !== 'boolean'
+        || !canPauseRoom(sender.userId, this.state.hostUserId, this.sessionToUser.size)) return;
+      this.changeWorldPause(raw);
+    });
+
     this.onMessage(ClientMessage.PLAYER_MOVE, (client, raw: unknown) => {
-      this.handlePlayerMove(client, raw);
+      if (this.worldClock.pausedAtMs === null) this.handlePlayerMove(client, raw);
     });
 
     this.onMessage(ClientMessage.SELECT_HOTBAR, (client, raw: unknown) => {
-      this.handleSelectHotbar(client, raw);
+      if (this.worldClock.pausedAtMs === null) this.handleSelectHotbar(client, raw);
     });
 
     this.onMessage(ClientMessage.INVENTORY_MOVE, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.worldClock.pausedAtMs === null) processInventoryMove(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.INVENTORY_DROP, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.worldClock.pausedAtMs === null) processInventoryDrop(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.PICKUP_DROP, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.worldClock.pausedAtMs === null) processPickupDrop(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.DEBUG_GIVE_ITEM, (client, raw: unknown) => {
       const sender = this.sessionToUser.get(client.sessionId);
-      if (sender) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
+      if (sender && this.worldClock.pausedAtMs === null) processDebugGiveItem(this.getInventoryContext(), client, sender.userId, raw);
     });
 
     this.onMessage(ClientMessage.UPDATE_AVATAR_DNA, (client, raw: unknown) => {
       this.handleUpdateAvatarDna(client, raw);
     });
+  }
+
+  private changeWorldPause(paused: boolean): void {
+    const next = setRoomClockPaused(this.worldClock, paused, Date.now());
+    if (next === this.worldClock) return;
+    this.worldClock = next;
+    this.lastMoveAt.clear();
+    this.broadcast(ServerMessage.ROOM_CLOCK, next);
   }
 
   private handlePlayerMove(client: Client, raw: unknown): void {
@@ -367,6 +390,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     this.state.players.set(auth.userId, playerState);
     this.sessionToUser.set(client.sessionId, auth);
     this.userToClient.set(auth.userId, client);
+    if (this.sessionToUser.size > 1) this.changeWorldPause(false);
 
     updateRoomPlayerCount(this.state.roomCode, this.state.players.size);
 
@@ -377,6 +401,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       worldId: this.state.worldId,
       worldName: this.state.worldName,
       worldSeed: this.state.worldSeed,
+      clock: this.worldClock,
       serverVersion: APP_VERSION,
       protocolVersion: PROTOCOL_VERSION,
     };

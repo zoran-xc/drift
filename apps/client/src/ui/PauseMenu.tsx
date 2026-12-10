@@ -8,6 +8,7 @@ import { DxHints, DxPanel, DxRule } from './kit/index.js';
 /** ESC 暂停菜单：与主界面统一风格；房间码与船员列表只在这里出现。 */
 export function PauseMenu() {
   const roomMeta = useAppStore((s) => s.roomMeta);
+  const worldPaused = useAppStore((s) => s.roomClock?.pausedAtMs != null);
   const players = useAppStore((s) => s.players);
   const lastSavedAt = useAppStore((s) => s.lastSavedAt);
   const isHost = useAppStore((s) => s.isHost);
@@ -53,7 +54,7 @@ export function PauseMenu() {
       <div className="dx-stage-body">
         <section className="dx-menu-col">
           <div className="dx-pause-head">
-            <span className="dx-label">DRIFT · 已暂停</span>
+            <span className="dx-label">{worldPaused ? 'DRIFT · 世界已暂停' : 'DRIFT · 暂停菜单'}</span>
             <h2 className="dx-title">{roomMeta?.worldName ?? '漂流海域'}</h2>
             <p className="dx-pause-world">种子 {roomMeta?.worldSeed ?? '—'}</p>
             <DxRule />

@@ -59,10 +59,14 @@ export class OceanAtmosphere {
   private previewHour = MENU_HOUR;
   private initialized = false;
 
-  public update(dt: number, elapsed: number, room: boolean): void {
+  public resetTransition(): void {
+    this.initialized = false;
+  }
+
+  public update(dt: number, elapsed: number, room: boolean, worldTimeMs = Date.now()): void {
     const p = this.preview;
     if (p?.playing) this.previewTime += dt;
-    const time = room ? Date.now() * 0.001 - EPOCH_SEC : elapsed;
+    const time = room ? worldTimeMs * 0.001 - EPOCH_SEC : elapsed;
     const autoTime = p ? this.previewTime + 25 : time;
     const env = getOceanEnvironment(autoTime, room ? this.seed : 0);
     const seaBlend = typeof p?.sea === 'number' ? THREE.MathUtils.clamp(p.sea, 0, SEA_STATES.length - 1) : null;

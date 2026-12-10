@@ -1,5 +1,6 @@
 import type { AvatarDNA } from '../types/avatar.js';
 import type { InventorySlot, WorldSnapshot } from '../types/world.js';
+import type { RoomClockState } from '../world/room-clock.js';
 
 export const WORLD_ROOM_NAME = 'world' as const;
 
@@ -13,6 +14,7 @@ export const ClientMessage = {
   CHAT_MESSAGE: 'chat_message',
   /** 玩家位姿与动作状态同步（20Hz） */
   PLAYER_MOVE: 'player_move',
+  SET_WORLD_PAUSED: 'set_world_paused',
   /** 快捷栏切换同步 */
   SELECT_HOTBAR: 'select_hotbar',
   /** 背包格子交换 / 合并 / 拆分 */
@@ -33,6 +35,7 @@ export const ServerMessage = {
   SNAPSHOT_SYNC: 'snapshot_sync',
   /** 房间元信息（房间码、房主 ID、世界名、种子、版本） */
   ROOM_META: 'room_meta',
+  ROOM_CLOCK: 'room_clock',
   /** 聊天/系统通知广播 */
   CHAT_BROADCAST: 'chat_broadcast',
   /** 服务端单发给本人的权威背包状态 */
@@ -100,6 +103,7 @@ export interface RoomMetaPayload {
   worldId: string;
   worldName: string;
   worldSeed: number;
+  clock?: RoomClockState;
   serverVersion: string;
   protocolVersion: number;
 }

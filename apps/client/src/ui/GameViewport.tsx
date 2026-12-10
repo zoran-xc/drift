@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import { GAME_CONFIG } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
-import { sendPlayerMove } from '../net/room-client.js';
+import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -32,6 +32,8 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
 
   const inRoom = useAppStore((s) => s.inRoom);
   const roomMeta = useAppStore((s) => s.roomMeta);
+  const roomClock = useAppStore((s) => s.roomClock);
+  const isHost = useAppStore((s) => s.isHost);
   const user = useAppStore((s) => s.user);
   const activeSnapshot = useAppStore((s) => s.activeSnapshot);
   const players = useAppStore((s) => s.players);
@@ -133,6 +135,7 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
         lastDropRequest.current = pendingDrop.id;
         mgr.demoOceanSplash(pendingDrop.material);
       }
+      mgr.setWorldClock(state.roomClock);
       mgr.setEnvironmentSeed(state.roomMeta?.worldSeed ?? state.activeSnapshot?.worldSeed ?? 0);
       const firstConstruct = state.activeSnapshot?.constructs[0];
       if (firstConstruct) {
@@ -144,7 +147,7 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
       mgr.setLocalHeldItem(state.inventory[state.selectedHotbar]?.itemId ?? null);
       mgr.setInputEnabled(
         state.inRoom &&
-          !state.paused &&
+          !state.paused && state.roomClock?.pausedAtMs == null &&
           !state.inventoryOpen &&
           state.activeModal === 'none' &&
           !state.chatOpen,
@@ -157,6 +160,14 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
       managerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    managerRef.current?.setWorldClock(roomClock);
+  }, [roomClock]);
+
+  useEffect(() => {
+    if (inRoom && isHost && roomMeta) sendWorldPaused(paused && players.length === 1);
+  }, [inRoom, isHost, roomMeta, paused, players.length]);
 
   // 同步当前登录用户 ID
   useEffect(() => {
@@ -271,12 +282,12 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
     const mgr = managerRef.current;
     if (!mgr) return;
     const canControl =
-      inRoom && !paused && !inventoryOpen && activeModal === 'none' && !chatOpen;
+      inRoom && !paused && roomClock?.pausedAtMs == null && !inventoryOpen && activeModal === 'none' && !chatOpen;
     mgr.setInputEnabled(canControl);
     if (!canControl) {
       mgr.exitPointerLock();
     }
-  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused]);
+  }, [activeModal, chatOpen, inRoom, inventoryOpen, paused, roomClock]);
 
   // 响应暂停菜单「继续漂流」请求 Pointer Lock
   useEffect(() => {
@@ -284,7 +295,7 @@ export function GameViewport({ avatarDebug, oceanDebug }: { avatarDebug: boolean
       const state = useAppStore.getState();
       if (
         state.inRoom &&
-        !state.paused &&
+        !state.paused && state.roomClock?.pausedAtMs == null &&
         !state.inventoryOpen &&
         state.activeModal === 'none' &&
         !state.chatOpen
