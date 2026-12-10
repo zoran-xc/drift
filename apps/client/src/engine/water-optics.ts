@@ -34,7 +34,11 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
     if (straightRaw < .99999) {
       vec3 straightHit = opticsViewAt(straightUV, straightRaw);
       float straightDepth = dot(surfaceNormal, surface - straightHit);
-      if (straightDepth > 0. && straightHit.z < surface.z) {
+      // Reduced-resolution capture samples a neighboring camera ray. Comparing its
+      // camera z with this pixel rejects valid fragments as a wave crosses a plank.
+      // Use the geometric tangent plane; let the main depth test resolve the contact.
+      if (abs(straightDepth) <= .025) return texture2D(uOpticsScene, straightUV).rgb;
+      if (straightDepth > 0.) {
         travel = min(travel, straightDepth / max(.25, -dot(surfaceNormal, bent)));
       }
     }
@@ -45,14 +49,14 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
     if (raw >= .99999) return volumeColor;
     vec3 hit = opticsViewAt(sampleUV, raw);
     float signedDepth = dot(surfaceNormal, surface - hit);
-    if (signedDepth <= 0. || hit.z >= surface.z) {
+    if (signedDepth <= 0.) {
       // Redirect above-water leakage, but never restore a silhouette when the warped ray misses.
       sampleUV = straightUV;
       if (straightRaw >= .99999) return volumeColor;
       hit = opticsViewAt(sampleUV, straightRaw);
       signedDepth = dot(surfaceNormal, surface - hit);
     }
-    if (signedDepth <= 0. || hit.z >= surface.z) return volumeColor;
+    if (signedDepth <= 0.) return volumeColor;
 
     float path = min(25., length(hit - surface));
     // Beer–Lambert extinction: little color cast at the surface, warm wavelengths
@@ -60,7 +64,6 @@ export const OPTICS_FUNCTIONS = /* glsl */ `
     vec3 extinction = mix(vec3(.19, .13, .10), vec3(.47, .16, .10), smoothstep(.20, 1.10, path));
     vec3 transmittance = exp(-extinction * path);
     return mix(volumeColor, texture2D(uOpticsScene, sampleUV).rgb, transmittance);
-
   }
 
   vec3 opticsReflection(vec3 surface, vec3 V, vec3 N, vec3 surfaceNormal, vec3 env) {
