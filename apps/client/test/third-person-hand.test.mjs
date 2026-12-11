@@ -110,14 +110,14 @@ test('full-body avatar uses two independent authored hands mounted on the forear
   setPlayerHeldItem(player, null);
   assert.ok(rightThumb.quaternion.equals(rightRest));
 
-  for (const id of ['plank', 'plastic', 'palm_leaf', 'tool_hammer']) {
+  for (const id of ['plank', 'plastic', 'palm_leaf', 'tool_hammer', 'stone', 'scrap', 'raw_potato', 'raw_beet', 'cloth']) {
     setPlayerHeldItem(player, id);
     assert.equal(socket.children.length, 1, id);
     assert.ok(rightThumb.quaternion.angleTo(rightRest) > .1, id);
     const contact = socket.children[0].localToWorld(new Vector3(...gripAnchorForItem(id)));
     assert.ok(contact.distanceTo(socket.getWorldPosition(new Vector3())) < 1e-7, id);
   }
-  for (const id of ['foundation_block', 'crate_block', 'pillar_block', 'stone', 'scrap_metal', 'debug_wand', 'deck_lantern_item']) {
+  for (const id of ['foundation_block', 'crate_block', 'pillar_block', 'scrap_metal', 'debug_wand', 'deck_lantern_item']) {
     setPlayerHeldItem(player, id);
     assert.equal(socket.children.length, 0, id);
     assert.ok(rightThumb.quaternion.equals(rightRest), id);

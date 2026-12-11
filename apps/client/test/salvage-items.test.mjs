@@ -125,7 +125,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     assert.ok(bounds.getCenter(new THREE.Vector3()).length() < 1e-6, kind);
     assert.ok(model.halfHeight > .01, kind);
     assert.ok(bounds.getSize(new THREE.Vector3()).lengthSq() > .02, kind);
-    if (kind.startsWith('leaf')) assert.equal(model.group.children.length, FLOTSAM_VARIANTS[kind].count);
+    if (kind === 'leaf' || kind === 'leaf-pair' || kind === 'leaf-bundle') assert.equal(model.group.children.length, FLOTSAM_VARIANTS[kind].count);
     model.dispose();
   }
   const sea = new FlotsamAmbience();
