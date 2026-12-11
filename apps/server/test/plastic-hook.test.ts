@@ -6,8 +6,10 @@ import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
 import { addItemToInventory } from '../src/systems/inventory-system.js';
 import { tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
 
-test('Raft recipe costs one plank and two plastic, and dropped hook wear survives inventory pickup', () => {
+test("Drift's hook costs one plank, two plastic and one rope, and dropped hook wear survives inventory pickup", () => {
   const save = createInitialPlayerSave('id', 'Sailor');
+  assert.equal(tryCraftInventoryRecipe(save.inventory, PLASTIC_HOOK_ID), 'materials');
+  assert.equal(tryCraftInventoryRecipe(save.inventory, 'rope'), null);
   assert.equal(tryCraftInventoryRecipe(save.inventory, PLASTIC_HOOK_ID), null);
   assert.equal(save.inventory[0]?.count, 7);
   assert.equal(save.inventory[1]?.count, 6);

@@ -19,6 +19,7 @@ export interface ItemDef {
   category: ItemCategory;
   maxStack: number;
   maxDurability?: number;
+  hungerRestore?: number;
   colorHex: number;
   /** 若该物品可直接放置为方块，指向对应的 BlockDef.id */
   placeBlockId?: string;
@@ -46,7 +47,7 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     name: '塑料',
     category: 'resource',
     maxStack: RESOURCE_STACK_LIMIT,
-    colorHex: 0x5aa9e6,
+    colorHex: 0xe2ad37,
     description: '两份可在甲板底下加装一只浮筒',
   },
   palm_leaf: {
@@ -66,6 +67,31 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0xc39b66,
     description: '用植物纤维编成的一圈麻绳',
     waterBody: { material: 'wood', massKg: .42, volumeM3: .0006 },
+  },
+  scrap: {
+    id: 'scrap', name: '金属碎片', category: 'resource', maxStack: RESOURCE_STACK_LIMIT,
+    colorHex: 0x7c7771, description: '打捞来的破旧金属碎块，不是金属锭',
+    waterBody: solidWaterBody('metal', .003),
+  },
+  stone: {
+    id: 'stone', name: '石头', category: 'resource', maxStack: RESOURCE_STACK_LIMIT,
+    colorHex: 0x7a807b, description: '从漂流容器中翻出的石块',
+    waterBody: solidWaterBody('stone', .004),
+  },
+  cloth: {
+    id: 'cloth', name: '布匹', category: 'resource', maxStack: RESOURCE_STACK_LIMIT,
+    colorHex: 0x8e9c9c, description: '从海上漂来的旧家具拆下的布料',
+    waterBody: { material: 'wood', massKg: .22, volumeM3: .00028 },
+  },
+  raw_potato: {
+    id: 'raw_potato', name: '生土豆', category: 'consumable', maxStack: RESOURCE_STACK_LIMIT,
+    hungerRestore: 10, colorHex: 0xb9955e, description: '吃下后回复 10 点饥饿值',
+    waterBody: { material: 'wood', massKg: .23, volumeM3: .00021 },
+  },
+  raw_beet: {
+    id: 'raw_beet', name: '生甜菜根', category: 'consumable', maxStack: RESOURCE_STACK_LIMIT,
+    hungerRestore: 10, colorHex: 0xa54e64, description: '吃下后回复 10 点饥饿值',
+    waterBody: { material: 'wood', massKg: .23, volumeM3: .00022 },
   },
   [PLASTIC_HOOK_ID]: {
     id: PLASTIC_HOOK_ID,

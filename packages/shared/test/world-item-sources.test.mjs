@@ -12,7 +12,7 @@ test('starter deck is scenery, with only material inventory and finished gamepla
   assert(Object.values(world.constructs[0].blocks).every(block => isRaftFoundation(block.typeId)));
   assert.deepEqual(new Set(Object.values(FLOTSAM_VARIANTS).map(variant => variant.itemId)), new Set(['plank', 'plastic', 'palm_leaf']));
   assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer', 'rope', 'tool_plastic_hook']);
-  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['palm_leaf', 'plank', 'plastic', 'rope', 'tool_hammer', 'tool_plastic_hook']);
+  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'palm_leaf', 'plank', 'plastic', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'stone', 'tool_hammer', 'tool_plastic_hook']);
   assert.equal(getItemDef('foundation_block'), undefined);
   world.players.test = player;
   player.inventory.push({itemId:'gear_sailor_hood', count:1}, {itemId:'tool_hammer', count:1}, {itemId:'rope', count:2});
