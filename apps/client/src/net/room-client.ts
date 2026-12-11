@@ -39,6 +39,7 @@ import {
   type WorldDropData,
   type WorldSnapshot,
 } from '@drift/shared';
+import { rememberRecentPlay } from '../storage/recent-play.js';
 import { getWorld, listWorlds, saveWorld } from '../storage/world-db.js';
 import { RoomCheckpoints, type CheckpointResult } from './checkpoint.js';
 import { useAppStore, type RoomPlayerItem } from '../stores/app-store.js';
@@ -551,6 +552,7 @@ export async function createHostedRoom(
       ...(avatarDna ? { avatarDna } : {}),
     };
     const room = await colyseusClient.create<WorldRoomStateLike>(WORLD_ROOM_NAME, options);
+    if (store.user) rememberRecentPlay(store.user.id, { kind: 'world', worldId: migratedSnapshot.worldId });
     store.enterRoom(true, migratedSnapshot.updatedAt, migratedSnapshot);
     bindRoomEvents(room);
     store.setNotice(t("已启航进入世界「{0}」", migratedSnapshot.name));
@@ -600,6 +602,7 @@ export async function joinRoomByCode(
       ...(avatarDna ? { avatarDna } : {}),
     };
     const room = await colyseusClient.joinById<WorldRoomStateLike>(resolved.roomId, options);
+    if (store.user) rememberRecentPlay(store.user.id, { kind: 'room', roomCode: resolved.roomCode, worldName: resolved.worldName });
     store.enterRoom(false, null, null);
     bindRoomEvents(room);
     store.setNotice(t("已登上好友木筏「{0}」", resolved.worldName));

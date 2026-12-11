@@ -1,7 +1,8 @@
 import { getLanguage, t } from '../i18n/language.js';
 import { APP_VERSION, PROTOCOL_VERSION } from '@drift/shared';
 import { clearStoredToken } from '../net/api.js';
-import { cancelRoomRecovery, createHostedRoom } from '../net/room-client.js';
+import { cancelRoomRecovery, createHostedRoom, joinRoomByCode } from '../net/room-client.js';
+import { readRecentPlay } from '../storage/recent-play.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { formatTimestamp } from './format.js';
@@ -26,18 +27,25 @@ export function TitleMenu() {
   const logout = useAppStore((s) => s.logout);
   const setNotice = useAppStore((s) => s.setNotice);
 
-  const latestWorld = worlds[0] ?? null;
+  const lastPlay = user ? readRecentPlay(user.id) : null;
+  const lastWorld = (lastPlay?.kind === 'world' ? worlds.find((world) => world.worldId === lastPlay.worldId) : null) ?? worlds[0];
+  const lastRoom = lastPlay?.kind === 'room' ? lastPlay : null;
+  const canContinue = Boolean(lastRoom || lastWorld);
 
   async function handleContinue(): Promise<void> {
     if (!token || !user) {
       setActiveModal('auth');
       return;
     }
-    if (!latestWorld) {
+    if (lastRoom) {
+      await joinRoomByCode(token, lastRoom.roomCode, useAvatarStore.getState().dna);
+      return;
+    }
+    if (!lastWorld) {
       setActiveModal('worlds');
       return;
     }
-    await createHostedRoom(token, latestWorld, useAvatarStore.getState().dna);
+    await createHostedRoom(token, lastWorld, useAvatarStore.getState().dna);
   }
 
   function handleOpenWorlds(): void {
@@ -105,22 +113,19 @@ export function TitleMenu() {
           </div>
 
           <nav className="dx-nav" aria-label={t("主导航")}>
-            {user && latestWorld ? (
-              <button
-                type="button"
-                className="dx-nav-item dx-nav-item--primary"
-                disabled={connecting || authLoading}
-                onClick={() => void handleContinue()}
-              >
-                <span className="dx-nav-icon"><PlayIcon size={17} /></span>
-                <span className="dx-nav-text">
-                  <strong>{connecting ? t("正在进入…") : t("继续游戏")}</strong>
-                  <small>
-                    {latestWorld.name} · {formatTimestamp(latestWorld.updatedAt)}
-                  </small>
-                </span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="dx-nav-item dx-nav-item--primary"
+              disabled={connecting || authLoading}
+              onClick={() => void handleContinue()}
+            >
+              <span className="dx-nav-icon"><PlayIcon size={17} /></span>
+              <span className="dx-nav-text">
+                <strong>{connecting ? t("正在进入…") : canContinue ? t("继续游玩") : t("开始游戏")}</strong>
+                {lastRoom ? <small>{lastRoom.worldName} · {t("好友房间")}</small> : lastWorld ? (
+                  <small>{lastWorld.name} · {formatTimestamp(lastWorld.updatedAt)}</small>
+                    </span>
+            </button>
 
             <button
               type="button"
