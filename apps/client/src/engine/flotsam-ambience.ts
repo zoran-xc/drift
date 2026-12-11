@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  FLOTSAM_SEEDS, FLOTSAM_VARIANTS, getFloatingCenterOffset, getFlotsamPickupId, getFlotsamPhysicalShape, getFlotsamVisualIndex, getWaveHeight,
+  BARREL_LOOK_COUNT, isFloatingSalvage, FLOTSAM_SEEDS, FLOTSAM_VARIANTS, getFloatingCenterOffset, getFlotsamPickupId, getFlotsamPhysicalShape, getFlotsamVisualIndex, getWaveHeight,
   sampleDebrisDrift, type FlotsamBody, type FlotsamKind, type WorldDropData,
 } from '@drift/shared';
 import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
@@ -18,6 +18,8 @@ interface FlotsamItem {
   look: number;
   generation: number;
 }
+
+export type FocusedFlotsam = WorldDropData & { salvageName?: string };
 
 export class FlotsamAmbience {
   public readonly group = new THREE.Group();
@@ -48,7 +50,7 @@ export class FlotsamAmbience {
   }
 
   private getModel(kind: FlotsamKind, look: number) {
-    const cycle = kind === 'plastic-bottle' ? 8 : kind === 'plastic-jug' || kind === 'plastic-can' ? 3
+    const cycle = kind === 'barrel' ? BARREL_LOOK_COUNT : kind === 'plastic-bottle' ? 8 : kind === 'plastic-jug' || kind === 'plastic-can' ? 3
       : kind === 'plank-pair' || kind === 'plank-bundle' ? 6 : 1;
     const key = kind + ':' + look % cycle;
     let model = this.models.get(key);
@@ -64,12 +66,12 @@ export class FlotsamAmbience {
     if (!positions.length) for (const item of this.items) if (item) item.hasRoomPosition = false;
   }
 
-  public getFocused(camera: THREE.PerspectiveCamera): WorldDropData | null {
+  public getFocused(camera: THREE.PerspectiveCamera): FocusedFlotsam | null {
     camera.getWorldPosition(this.eye);
     camera.getWorldDirection(this.forward);
     this.pickupMesh = null;
     let best = -.01;
-    let focus: WorldDropData | null = null;
+    let focus: FocusedFlotsam | null = null;
     for (const [i, item] of this.items.entries()) {
       const body = this.roomPositions[i];
       if (!body?.active || body.emerging || !item?.mesh.visible) continue;
@@ -79,8 +81,9 @@ export class FlotsamAmbience {
       if (dot < (distance <= 1.8 ? .65 : .88) || dot - distance * .05 <= best) continue;
       best = dot - distance * .05;
       this.pickupMesh = item.mesh;
-      const { itemId, count } = FLOTSAM_VARIANTS[body.kind];
+      const { itemId, count, name } = FLOTSAM_VARIANTS[body.kind];
       focus = { id: getFlotsamPickupId(i, body.generation), itemId, count,
+        salvageName: isFloatingSalvage(body.kind) ? name : undefined,
         x: body.x, y: item.mesh.position.y, z: body.z, phase: 'floating', onRaft: false, createdAt: 0 };
     }
     return focus;

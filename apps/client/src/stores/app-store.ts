@@ -85,7 +85,7 @@ export interface AppState {
   inventory: (InventorySlot | null)[];
   worldDrops: WorldDropData[];
   flotsam: FlotsamBody[];
-  focusedDrop: WorldDropData | null;
+  focusedDrop: (WorldDropData & { salvageName?: string }) | null;
   telemetry: LocalPlayerTelemetry;
 
   inRoom: boolean;

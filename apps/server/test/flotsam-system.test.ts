@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, GAME_CONFIG, getFlotsamCellKey,
+import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, FLOATING_SALVAGE, GAME_CONFIG, getFlotsamCellKey,
   createInitialWorldSnapshot, getShipFlagAnchor, getShipFlagLocal, migrateWorldSnapshot, sampleDebrisDrift, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver, type FlotsamSaveData } from '@drift/shared';
 import { parsePlayerMovePayload } from '../src/systems/movement-system.js';
 import { createFlotsamSpawnMemory, findFlotsamForPickup, refreshNaturalFlotsam, retireFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
@@ -168,6 +168,7 @@ test('starter debris is nearby and immediately collectable, ordinary births rese
   const count = seedStarterFlotsam(pool, ship, 42);
   assert.ok(count >= 4 && count <= 6);
   assert.ok(pool.slice(0, count).every(item => item.active && Math.hypot(item.x, item.z) < 60 && !isPositionOverRaft(ship, item.x, item.z)));
+  assert.equal(pool[1]!.kind, 'barrel');
   const first = pool[0]!;
   assert.ok(findFlotsamForPickup(pool, getFlotsamPickupId(0, 1), { x: first.x, y: 0, z: first.z }, 3));
   const dormant = [makeSlot()];
@@ -297,4 +298,23 @@ test('co-op passage uses the shared room cap and gives separate ships upstream s
     assert.ok(pool.filter(body => body.active).length + manual.length <= FLOTSAM_SPAWN_CONFIG.roomCap);
   }
   for (const ship of [a,b]) assert.ok(pool.some(body => body.active && body.passingShipId === ship.id));
+});
+
+
+test('a naturally respawning slot emits every cargo type on the surface', () => {
+  const pool = [makeSlot()];
+  const seen = new Set<string>();
+  const context = { ships: [], observers: [observed(0, 0, 0, Math.PI)] };
+  const memory = createFlotsamSpawnMemory(42, 0);
+  for (let i = 0; i < 20; i++) {
+    const now = (i + 1) * 30_000;
+    memory.probes = [{ x: 0, z: -32, unseenSince: now - FLOTSAM_SPAWN_CONFIG.normalUnseenMs }];
+    refreshNaturalFlotsam(pool, context, now, 42, memory, [], true, () => 0, () => 1);
+    assert.ok(pool[0]!.active);
+    assert.equal(pool[0]!.generation, i + 1);
+    assert.equal(pool[0]!.surfaceOffset, 0);
+    if ((FLOATING_SALVAGE as readonly string[]).includes(pool[0]!.kind)) seen.add(pool[0]!.kind);
+    retireFlotsam(pool[0]!, now);
+  }
+  assert.deepEqual([...seen], [...FLOATING_SALVAGE]);
 });

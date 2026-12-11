@@ -8,6 +8,7 @@ import {
   type InventoryDropPayload,
   type InventoryMovePayload,
   type InventorySlot,
+  type SalvageStack,
   type ItemDef,
   type PickupDropPayload,
 } from '@drift/shared';
@@ -283,4 +284,11 @@ export function parsePickupDropPayload(raw: unknown): PickupDropPayload | null {
     return null;
   }
   return { dropId: raw.dropId };
+}
+
+/** A pickup must fit entirely, including all contents of natural salvage. */
+export function planPickupInventory(slots: readonly (InventorySlot | null)[], loot: readonly SalvageStack[]) {
+  const next = slots.map(slot => slot && { ...slot });
+  return loot.every(({ itemId, count, durability }) => !addItemToInventory(next, itemId, count, durability).remaining)
+    ? next : null;
 }

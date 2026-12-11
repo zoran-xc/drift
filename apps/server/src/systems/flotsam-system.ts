@@ -4,6 +4,7 @@ import {
   GAME_CONFIG,
   FLOTSAM_SEEDS,
   FLOTSAM_VARIANTS,
+  FLOATING_SALVAGE,
   getFlotsamPickupId,
   getFlotsamCellKey,
   type FlotsamSpawnContext,
@@ -194,10 +195,14 @@ type NaturalPool = ArrayLike<CollectableFlotsam | undefined>;
 const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function activate(
-  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage, seasonSec = 0,
+  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage, seasonSec = 0, starter = false,
 ): void {
   const generation = body.generation + 1;
-  const kind = FLOTSAM_SEEDS[(index + generation - 1) % FLOTSAM_SEEDS.length]!.kind;
+  const sequence = index + generation - 1;
+  const special = sequence % (FLOATING_SALVAGE.length * 4);
+  const kind = starter && index === 1 ? 'barrel'
+    : !starter && surfaceOffset === 0 && special % 4 === 1 ? FLOATING_SALVAGE[Math.floor(special / 4)]!
+    : FLOTSAM_SEEDS[sequence % FLOTSAM_SEEDS.length]!.kind;
   const current = (surfaceOffset < 0 ? sampleOceanCurrent : sampleDebrisDrift)(seed, at.x, at.z, seasonSec);
   Object.assign(body, {
     x: at.x, z: at.z, vx: current.x, vz: current.z, active: true, respawnAt: 0,
@@ -226,7 +231,7 @@ export function seedStarterFlotsam(
           || isPositionOverRaft(ship, point.x, point.z, .70)) continue;
       const body = bodies[count];
       if (!body || body.active) break;
-      activate(body, count, point, seed, 0, lane, seasonSec);
+      activate(body, count, point, seed, 0, lane, seasonSec, true);
       occupied.push(point);
       count++;
       break;

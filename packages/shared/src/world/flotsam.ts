@@ -19,6 +19,11 @@ export const FLOTSAM_VARIANTS = {
   'plastic-shard': { name: '蓝色塑料块', itemId: 'plastic', count: 1, radius: .17, waterBody: solidWaterBody('plastic', .003) },
   'plastic-bottle': { name: '塑料瓶', itemId: 'plastic', count: 1, radius: .34, waterBody: { material: 'plastic', massKg: .17, volumeM3: .0012 } },
   'plastic-jug': { name: '洗涤剂壶', itemId: 'plastic', count: 2, radius: .28, waterBody: { material: 'plastic', massKg: .37, volumeM3: .004 } },
+  barrel: { name: '漂流木桶', itemId: 'plank', count: 1, radius: .46, waterBody: { material: 'wood', massKg: 95, volumeM3: .56 } },
+  'cargo-crate': { name: '漂流木箱', itemId: 'plank', count: 1, radius: .70, waterBody: { material: 'wood', massKg: 130, volumeM3: .49 } },
+  'long-crate': { name: '漂流长货箱', itemId: 'plank', count: 1, radius: 1.12, waterBody: { material: 'wood', massKg: 215, volumeM3: .96 } },
+  'drift-sofa': { name: '漂流沙发', itemId: 'plank', count: 1, radius: .89, waterBody: { material: 'wood', massKg: 100, volumeM3: .35 } },
+  'leafy-trunk': { name: '带叶浮木', itemId: 'plank', count: 1, radius: .83, waterBody: solidWaterBody('wood', .15) },
   'plastic-can': { name: '塑料罐', itemId: 'plastic', count: 2, radius: .13, waterBody: { material: 'plastic', massKg: .24, volumeM3: .002 } },
 } as const satisfies Record<string, { name: string; itemId: string; count: number; radius: number; waterBody: MaterialWaterBody }>;
 

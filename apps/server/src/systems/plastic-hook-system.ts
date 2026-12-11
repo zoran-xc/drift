@@ -1,11 +1,11 @@
-import { FLOTSAM_VARIANTS, GAME_CONFIG, PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
-  getFlotsamPickupId, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData } from '@drift/shared';
+import { GAME_CONFIG, PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
+  getFlotsamPickupId, getFlotsamLoot, getFlotsamPhysicalShape, getFlotsamVisualIndex, isFloatingSalvage, type SalvageStack, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData } from '@drift/shared';
 import type { PlayerRoomState, WorldRoomState } from '../rooms/world-state.js';
-import { addItemToInventory } from './inventory-system.js';
+import { planPickupInventory } from './inventory-system.js';
 import { retireFlotsam } from './flotsam-system.js';
 
 type Catch = {
-  id: string; itemId: string; count: number; durability?: number;
+  id: string; reach: number; loot(): SalvageStack[];
   x: number; z: number;
   move(x: number, z: number): void;
   remove(): void;
@@ -71,13 +71,16 @@ export class PlasticHooks {
     ctx.state.flotsam.forEach((body, i) => {
       if (!body.active || body.emerging) return;
       const id = getFlotsamPickupId(i, body.generation);
-      targets.set(id, { id, ...FLOTSAM_VARIANTS[body.kind], x: body.x, z: body.z,
+      const { radius } = getFlotsamPhysicalShape(body.kind, getFlotsamVisualIndex(i, body.generation));
+      targets.set(id, { id, reach: isFloatingSalvage(body.kind) ? Math.max(.54, radius + .20) : .54, x: body.x, z: body.z,
+        loot: () => getFlotsamLoot(body.kind, ctx.state.worldSeed, id),
         move(x, z) { body.x = x; body.z = z; body.vx = body.vz = 0; },
         remove() { retireFlotsam(body, ctx.now); } });
     });
     ctx.state.drops.forEach(drop => {
       if (drop.phase !== 'floating') return;
-      targets.set(drop.id, { id: drop.id, itemId: drop.itemId, count: drop.count, durability: drop.durability,
+      targets.set(drop.id, { id: drop.id, reach: .54,
+        loot: () => [{ itemId: drop.itemId, count: drop.count, durability: drop.durability }],
         x: drop.x, z: drop.z,
         move(x, z) { drop.x = x; drop.z = z; drop.vx = drop.vz = 0; },
         remove() { ctx.state.drops.delete(drop.id); } });
@@ -119,7 +122,7 @@ export class PlasticHooks {
       if (player.hookPhase === 'water') {
         player.hookY = ctx.water(player.hookX, player.hookZ) + .035;
         for (const target of targets.values()) {
-          if (this.owners.has(target.id) || Math.hypot(target.x - player.hookX, target.z - player.hookZ) > .54) continue;
+          if (this.owners.has(target.id) || Math.hypot(target.x - player.hookX, target.z - player.hookZ) > target.reach) continue;
           cast.caught.add(target.id);
           this.owners.set(target.id, id);
         }
@@ -133,8 +136,8 @@ export class PlasticHooks {
       for (const targetId of cast.caught) {
         const target = targets.get(targetId);
         if (!target) continue;
-        const inventory = save.inventory.map(slot => slot && { ...slot });
-        if (addItemToInventory(inventory, target.itemId, target.count, target.durability).remaining) continue;
+        const inventory = planPickupInventory(save.inventory, target.loot());
+        if (!inventory) continue;
         // Pickup resources may merge into other slots; retain the exact tool object until this cast is complete.
         inventory[save.selectedHotbar] = cast.slot;
         save.inventory = inventory;

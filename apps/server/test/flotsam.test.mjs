@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createInitialWorldSnapshot, FLOTSAM_SEEDS, FLOTSAM_VARIANTS, GAME_CONFIG, getFlotsamPickupId, migrateWorldSnapshot,
+  createInitialWorldSnapshot, FLOTSAM_SEEDS, FLOTSAM_VARIANTS, GAME_CONFIG, getFlotsamPickupId, getFlotsamLoot, migrateWorldSnapshot,
 } from '@drift/shared';
 import { processPickupDrop } from '../dist/rooms/world-room-inventory.js';
 import { mergeTouchingLeaves } from '../dist/systems/flotsam-system.js';
@@ -68,4 +68,35 @@ test('pickup checks distance and generation, grants variant yield once, and keep
   assert.equal(body.active, false);
   assert.equal(updates, 1);
   assert.equal(playerSave.inventory[0].count + playerSave.inventory[1].count, 18 + FLOTSAM_VARIANTS['plank-bundle'].count);
+});
+
+test('mixed cargo cannot partly empty, survives save/reopen, and awards deterministic loot once', () => {
+  const state = new WorldRoomState();
+  state.worldSeed = 42;
+  const body = makeBody('cargo-crate');
+  body.generation = 1;
+  state.flotsam.push(body);
+  state.players.set('p', { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 });
+  const snapshot = createInitialWorldSnapshot({ name: 'Salvage checkpoint', worldSeed: state.worldSeed });
+  snapshot.flotsam = FLOTSAM_SEEDS.map(() => ({ x: 0, z: 0, vx: 0, vz: 0, kind: body.kind, generation: 1, active: true }));
+  const reopen = migrateWorldSnapshot(snapshot);
+  assert.equal(reopen.flotsam[0].kind, body.kind);
+  const pickupId = getFlotsamPickupId(0, body.generation);
+  const expected = getFlotsamLoot(reopen.flotsam[0].kind, reopen.worldSeed, pickupId);
+  const playerSave = { inventory: [null] };
+  let messages = 0;
+  let updates = 0;
+  const ctx = { state, snapshot: { players: { p: playerSave } }, worldTimeMs: 1000,
+    sendInventoryToClient() { updates++; }, sendSystemMessageToClient() { messages++; } };
+  const pickup = () => processPickupDrop(ctx, {}, 'p', { dropId: pickupId });
+  pickup();
+  assert.deepEqual(playerSave.inventory, [null]);
+  assert.equal(body.active, true);
+  assert.equal(messages, 1);
+  playerSave.inventory = Array(10).fill(null);
+  pickup();
+  pickup();
+  assert.deepEqual(playerSave.inventory.filter(Boolean), expected);
+  assert.equal(body.active, false);
+  assert.equal(updates, 1);
 });

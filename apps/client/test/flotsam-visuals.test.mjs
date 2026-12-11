@@ -98,3 +98,27 @@ test('extended server slots render lazily and can be picked up without appearing
   ambience.update(.016, 0, 0, 1, false, () => 0, eye, 800);
   assert.equal(ambience.group.children.filter(o => o.visible).length, FLOTSAM_SEEDS.length);
 });
+
+test('floating cargo has meter-scale silhouettes and exactly five barrel looks', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { createFloatingSalvageModel } = await vite.ssrLoadModule('/src/engine/floating-salvage-models.ts');
+  const metrics = (kind, look = 0) => {
+    const model = createFloatingSalvageModel(kind, new THREE.Texture(), look);
+    const box = new THREE.Box3().setFromObject(model.group, true);
+    assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-6);
+    assert.ok(model.group.children.every(mesh => mesh.geometry.attributes.position.array.every(Number.isFinite)));
+    model.dispose();
+    return box.getSize(new THREE.Vector3());
+  };
+  const barrel = Array.from({ length: 5 }, (_, i) => metrics('barrel', i));
+  for (const size of barrel) assert.ok(size.x < 1 && size.z < 1 && size.y >= 1.2 && size.y <= 1.25);
+  assert.equal(new Set(barrel.map(size => size.x.toFixed(3))).size, 5);
+  assert.ok(metrics('cargo-crate').z >= .98 && metrics('cargo-crate').z <= 1.02);
+  assert.ok(metrics('long-crate').z >= 1.98 && metrics('long-crate').z <= 2.02);
+  assert.ok(metrics('leafy-trunk').x >= 1.55 && metrics('leafy-trunk').x <= 1.7);
+  assert.ok(metrics('drift-sofa').x > 1.5);
+});

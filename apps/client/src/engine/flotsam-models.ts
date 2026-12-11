@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { FlotsamKind } from '@drift/shared';
+import { isFloatingSalvage, type FlotsamKind } from '@drift/shared';
+import { createFloatingSalvageModel } from './floating-salvage-models.js';
 import { createSalvageItemModel } from './salvage-item-models.js';
 
 type Point = readonly [number, number];
@@ -236,6 +237,7 @@ function displayJug(model: Builder, variant: number): void {
 
 export function createFlotsamModel(kind: FlotsamKind, woodTexture: THREE.Texture, seed = 0): Model {
   const variant = Math.trunc(seed) >>> 0;
+  if (isFloatingSalvage(kind)) return createFloatingSalvageModel(kind, woodTexture, variant);
   if (kind === 'leaf' || kind === 'leaf-pair' || kind === 'leaf-bundle') {
     return createPlantFiberModel(kind === 'leaf' ? 1 : kind === 'leaf-pair' ? 2 : 3);
   }

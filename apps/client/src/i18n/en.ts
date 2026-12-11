@@ -1,4 +1,9 @@
 export const english: Readonly<Record<string, string>> = {
+  "漂流木桶": "Drifting barrel",
+  "漂流木箱": "Drifting crate",
+  "漂流长货箱": "Drifting cargo crate",
+  "漂流沙发": "Drifting sofa",
+  "带叶浮木": "Leafy driftwood",
   "春季": "Spring",
   "夏季": "Summer",
   "秋季": "Autumn",

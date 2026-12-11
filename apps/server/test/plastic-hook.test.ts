@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createInitialPlayerSave, PLASTIC_HOOK_ID } from '@drift/shared';
+import { createInitialPlayerSave, getFlotsamLoot, PLASTIC_HOOK_ID } from '@drift/shared';
 import { FlotsamRoomState, PlayerRoomState, WorldDropState, WorldRoomState } from '../src/rooms/world-state.js';
 import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
 import { addItemToInventory } from '../src/systems/inventory-system.js';
@@ -93,4 +93,22 @@ test('hook retrieves placed crate contents and wear, but cannot grab the sinking
   r.frames(80);
   assert.deepEqual([...r.state.drops.keys()], ['raw']);
   assert.deepEqual(r.save.inventory[4], { itemId: PLASTIC_HOOK_ID, count: 1, durability: 11 });
+});
+
+test('a single cast delivers every cargo stack and applies durability just once', () => {
+  const r = rig();
+  r.cast();
+  const body = Object.assign(new FlotsamRoomState(), { kind: 'long-crate', x: 1.05, z: r.player.hookZ });
+  r.state.flotsam.push(body);
+  const count = (itemId: string) => r.save.inventory.reduce((sum, slot) => slot?.itemId === itemId ? sum + slot.count : sum, 0);
+  const expected = getFlotsamLoot('long-crate', r.state.worldSeed, 'flotsam:0:' + body.generation).map(item => ({
+    itemId: item.itemId, count: count(item.itemId) + item.count,
+  }));
+  r.frames(1);
+  r.reel();
+  r.frames(80);
+  assert.equal(body.active, false);
+  assert.ok(expected.every(item => count(item.itemId) === item.count));
+  assert.equal(r.save.inventory[3]?.durability, 39);
+  assert.equal(r.changes(), 1);
 });

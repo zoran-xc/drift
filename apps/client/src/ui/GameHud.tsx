@@ -88,6 +88,12 @@ export function GameHud() {
         </div>
       )}
 
+      {playing && !rescue && focusedDrop?.salvageName && (
+        <div className="hud-prompt" role="status">
+          <KeyCap code={keyBindings.interact} />
+          <span>{t(focusedDrop.salvageName)}</span>
+        </div>
+      )}
       {playing && !rescue && focusedDrop && parcelDef && (
         <div className="hud-prompt hud-parcel-list" role="status">
           <span className="hud-prompt-name">{t(parcelDef.name)}</span>

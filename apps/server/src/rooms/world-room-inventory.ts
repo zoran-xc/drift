@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@colyseus/core';
-import { FLOTSAM_VARIANTS, MAX_WORLD_DROPS, splitWorldDropCount, type WorldSnapshot } from '@drift/shared';
+import { getFlotsamLoot, MAX_WORLD_DROPS, splitWorldDropCount, type WorldSnapshot } from '@drift/shared';
 import {
   addItemToInventory,
+  planPickupInventory,
   moveInventorySlot,
   parseInventoryDropPayload,
   parseInventoryMovePayload,
@@ -149,10 +150,8 @@ export function processPickupDrop(
   if (payload.dropId.startsWith('flotsam:')) {
     const body = findFlotsamForPickup(ctx.state.flotsam, payload.dropId, playerState, PICKUP_MAX_DISTANCE);
     if (!body) return;
-    const { itemId, count } = FLOTSAM_VARIANTS[body.kind];
-    // Keep a collectable bundle intact if the backpack cannot hold its full yield.
-    const nextInventory = playerSave.inventory.map((slot) => slot && { ...slot });
-    if (addItemToInventory(nextInventory, itemId, count).remaining > 0) {
+    const nextInventory = planPickupInventory(playerSave.inventory, getFlotsamLoot(body.kind, ctx.state.worldSeed, payload.dropId));
+    if (!nextInventory) {
       ctx.sendSystemMessageToClient(client, '背包空间不足，无法拾取');
       return;
     }
