@@ -10,7 +10,7 @@ process.env.DRIFT_LOCAL_DEV_LOGIN = '1';
 process.env.JWT_SECRET = 'regular-token-secret-for-local-dev-auth-test';
 
 const { registerAuthRoutes } = await import('../dist/auth/routes.js');
-const { verifyAuthToken } = await import('../dist/auth/jwt.js');
+const { signAuthToken, verifyAuthToken } = await import('../dist/auth/jwt.js');
 
 test('local account requires a direct loopback request and its token is rejected in production', async (t) => {
   const app = Fastify();
@@ -108,4 +108,10 @@ test('active local sessions renew for seven days; expired or proxied sessions ne
   assert.equal((await check(renewed)).statusCode, 200);
   now += 6 * day;
   assert.equal((await check(renewed)).statusCode, 401);
+});
+
+test('email-account tokens work and legacy account tokens cannot authenticate', () => {
+  const account = { userId: 'fixture-email-account', username: '海员-fixture' };
+  assert.deepEqual(verifyAuthToken(signAuthToken(account)), account);
+  assert.equal(verifyAuthToken(jwt.sign(account, process.env.JWT_SECRET)), null);
 });

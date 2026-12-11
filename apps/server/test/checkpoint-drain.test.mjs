@@ -36,7 +36,7 @@ test('room drain accepts only a matching host ACK; an offline/unresponsive host 
 
   const client = new Client(`ws://127.0.0.1:${port}`);
   const options = (userId) => ({
-    token: jwt.sign({ userId, username: userId }, secret),
+    token: jwt.sign({ userId, username: userId }, secret, { audience: 'drift-email-account', expiresIn: '2m' }),
     protocolVersion: PROTOCOL_VERSION,
     clientVersion: APP_VERSION,
   });

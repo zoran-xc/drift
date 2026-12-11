@@ -37,7 +37,7 @@ test('the sole host freezes the server tick; a guest joins and resumes it for ev
 
   const client = new Client(`ws://127.0.0.1:${port}`);
   const options = (userId) => ({
-    token: jwt.sign({ userId, username: userId }, secret),
+    token: jwt.sign({ userId, username: userId }, secret, { audience: 'drift-email-account', expiresIn: '2m' }),
     protocolVersion: PROTOCOL_VERSION,
     clientVersion: APP_VERSION,
   });
@@ -159,7 +159,7 @@ test('two live clients receive gradual flotsam near both independent player anch
   }, 'local game server never started');
   const client = new Client(`ws://127.0.0.1:${port}`);
   const options = (name) => ({
-    token: jwt.sign({ userId: name, username: name }, secret),
+    token: jwt.sign({ userId: name, username: name }, secret, { audience: 'drift-email-account', expiresIn: '2m' }),
     protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION,
   });
   const snapshot = createInitialWorldSnapshot({ name: 'Distributed spawn integration', worldSeed: 42 });
@@ -208,7 +208,7 @@ test('new room synchronizes nearby starter debris once, and reopening a checkpoi
   }, 'local game server never started');
   const connection = new Client(`ws://127.0.0.1:${port}`);
   const identity = 'starter-collector';
-  const options = { token: jwt.sign({ userId: identity, username: identity }, secret),
+  const options = { token: jwt.sign({ userId: identity, username: identity }, secret, { audience: 'drift-email-account', expiresIn: '2m' }),
     protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION, action: 'create' };
   const snapshot = createInitialWorldSnapshot({ name: 'Initial flotsam', worldSeed: 42 });
   const player = createInitialPlayerSave(identity, identity);
@@ -264,7 +264,7 @@ test('authoritative survival replicates to a real client, pauses, then respawns 
   snapshot.players[id] = { ...createInitialPlayerSave(id, id), position: { x: 10, y: -6, z: 12 }, hp: 2,
     hunger: 0, thirst: 0, oxygen: 2 };
   const host = await new Client(`ws://127.0.0.1:${port}`).create(WORLD_ROOM_NAME, {
-    token: jwt.sign({ userId: id, username: id }, secret), action: 'create',
+    token: jwt.sign({ userId: id, username: id }, secret, { audience: 'drift-email-account', expiresIn: '2m' }), action: 'create',
     protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION, snapshot,
   });
   t.after(() => { try { host.connection.close(); } catch {} });

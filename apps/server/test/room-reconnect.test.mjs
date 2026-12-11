@@ -41,7 +41,7 @@ test('same-room host/guest recovery requires the same account, preserves state, 
 
   const hostId = 'recovery-host';
   const guestId = 'recovery-guest';
-  const jwtFor = (userId) => jwt.sign({ userId, username: userId }, secret, { expiresIn: '2m' });
+  const jwtFor = (userId) => jwt.sign({ userId, username: userId }, secret, { audience: 'drift-email-account', expiresIn: '2m' });
   const version = { protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION };
   const options = (userId) => ({ ...version, token: jwtFor(userId) });
   const client = new Client(ws);

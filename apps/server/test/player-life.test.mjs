@@ -36,7 +36,7 @@ test('authoritative real rooms: solo resurrection, multiplayer carry to deck, an
   const { token: localToken } = await devResponse.json();
   const connection = new Client(`ws://127.0.0.1:${port}`);
   const dev = 'drift-local-developer', friend = 'rescue-crewmate';
-  const joinOptions = (id) => ({ token: id === dev ? localToken : jwt.sign({ userId: id, username: id }, secret), protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION });
+  const joinOptions = (id) => ({ token: id === dev ? localToken : jwt.sign({ userId: id, username: id }, secret, { audience: 'drift-email-account', expiresIn: '2m' }), protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION });
   const snapshot = createInitialWorldSnapshot({ name: 'Life cycle', worldSeed: 42 });
   const hostSave = createInitialPlayerSave(dev, 'Local dev');
   hostSave.position = { x: 1, y: .11, z: 1 };
