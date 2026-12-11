@@ -45,47 +45,89 @@ test('the base hook reels at 4.25 metres per second rather than 5', () => {
   assert.ok(Math.abs(r.player.hookZ - z - .85) < 1e-6);
 });
 
-test('empty casts stay free; multiple catches delivered together consume a single use', () => {
+test('each launch charges once, even when empty; duplicate and invalid actions do not charge', () => {
+  const r = rig();
+  const input = (raw: unknown) => r.hooks.input(r.player, r.save, raw);
+  assert.equal(input({ kind: 'cast', charge: NaN }), false);
+  assert.equal(r.save.inventory[3]?.durability, 40);
+  assert.equal(input({ kind: 'cast', charge: .35 }), true);
+  assert.equal(r.save.inventory[3]?.durability, 39, 'charged before touching water');
+  assert.equal(input({ kind: 'cast', charge: .35 }), false);
+  assert.equal(input({ kind: 'cancel' }), true);
+  assert.equal(input({ kind: 'cancel' }), false);
+  assert.equal(r.save.inventory[3]?.durability, 39);
+  r.cast();
+  assert.equal(r.save.inventory[3]?.durability, 38);
+  r.reel();
+  r.frames(80);
+  assert.equal(r.player.hookPhase, '');
+  assert.equal(r.save.inventory[3]?.durability, 38);
+});
+
+test('right-click drops dragged debris and parcels at their current position without collecting them', () => {
   const r = rig();
   r.cast();
-  assert.equal(r.player.hookPhase, 'water');
-  r.hooks.input(r.player, r.save, { kind: 'cancel' });
-  assert.equal(r.player.hookPhase, '');
-  assert.equal(r.save.inventory[3]?.durability, 40);
-  r.cast();
   const z = r.player.hookZ;
-  for (const x of [-.2, .2]) r.state.flotsam.push(Object.assign(new FlotsamRoomState(), { kind: 'plank', x, z }));
+  const body = Object.assign(new FlotsamRoomState(), { kind: 'plank', x: -.2, z });
+  const parcel = Object.assign(new WorldDropState(), { id: 'parcel', x: .2, z, itemId: 'plank', count: 2, phase: 'floating' });
+  r.state.flotsam.push(body);
+  r.state.drops.set(parcel.id, parcel);
   r.reel();
   r.frames(4);
   r.hooks.input(r.player, r.save, { kind: 'reel', active: false });
   const stopped = r.player.hookZ;
   r.frames(8);
   assert.equal(r.player.hookZ, stopped, 'releasing left mouse stops reeling');
+  assert.ok(body.z > z && parcel.z > z);
+  const at = [body.x, body.z, parcel.x, parcel.z];
+  assert.equal(r.hooks.input(r.player, r.save, { kind: 'cancel' }), true);
+  r.frames(20);
+  assert.equal(r.player.hookPhase, '');
+  assert.deepEqual([body.x, body.z, parcel.x, parcel.z], at);
+  assert.equal(body.active, true);
+  assert.equal(r.state.drops.has(parcel.id), true);
+  assert.equal(r.save.inventory[0]?.count, 8);
+  assert.equal(r.save.inventory[3]?.durability, 39);
+  assert.equal(r.changes(), 0);
+  r.cast();
   r.reel();
   r.frames(80);
-  assert.equal(r.player.hookPhase, '');
-  assert.equal(r.save.inventory[0]?.count, 10);
-  assert.equal(r.save.inventory[3]?.durability, 39);
-  assert.equal(r.changes(), 1);
-  assert.ok(r.state.flotsam.every(body => !body.active));
+  assert.equal(r.save.inventory[0]?.count, 11, 'the released cargo can be caught again');
+  assert.equal(r.save.inventory[3]?.durability, 38);
 });
 
-test('one remaining use breaks the hook on delivery; a full bag keeps the salvage and wear', () => {
-  for (const full of [true, false]) {
+test('the last cast can finish or cancel without bringing the spent hook back', () => {
+  for (const cancel of [true, false]) {
     const r = rig(1);
-    if (full) for (let i = 0; i < r.save.inventory.length; i++) {
-      if (i !== 3) r.save.inventory[i] = { itemId: 'plastic', count: 20 };
-    }
     r.cast();
+    assert.equal(r.save.inventory[3], null);
+    assert.equal(r.player.hookPhase, 'water');
     const body = Object.assign(new FlotsamRoomState(), { kind: 'plank', x: 0, z: r.player.hookZ });
     r.state.flotsam.push(body);
     r.reel();
+    r.frames(4);
+    if (cancel) r.hooks.input(r.player, r.save, { kind: 'cancel' });
     r.frames(80);
-    assert.equal(body.active, full);
-    assert.equal(r.changes(), full ? 0 : 1);
-    assert.equal(r.save.inventory[3]?.durability, full ? 1 : undefined);
-    if (!full) assert.equal(r.save.inventory[3], null);
+    assert.equal(body.active, cancel);
+    assert.equal(r.save.inventory[0]?.count, cancel ? 8 : 9);
+    assert.equal(r.save.inventory[3], null);
+    assert.equal(r.player.hookPhase, '');
   }
+});
+
+test('an accepted cast still wears the hook when the pack cannot hold the salvage', () => {
+  const r = rig(2);
+  for (let i = 0; i < r.save.inventory.length; i++) {
+    if (i !== 3) r.save.inventory[i] = { itemId: 'plastic', count: 20 };
+  }
+  r.cast();
+  const body = Object.assign(new FlotsamRoomState(), { kind: 'plank', x: 0, z: r.player.hookZ });
+  r.state.flotsam.push(body);
+  r.reel();
+  r.frames(80);
+  assert.equal(body.active, true);
+  assert.equal(r.changes(), 0);
+  assert.equal(r.save.inventory[3]?.durability, 1);
 });
 
 test('hook retrieves placed crate contents and wear, but cannot grab the sinking raw counterpart', () => {

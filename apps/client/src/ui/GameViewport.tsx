@@ -3,7 +3,7 @@ import { DEFAULT_AVATAR_DNA, isSurvivalWeakened } from '@drift/shared';
 import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
+import { GAME_CONFIG, PLASTIC_HOOK_ID, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
 import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
 import { readSavedCharacterFor, useAccountCharacterStore } from '../stores/account-character-store.js';
@@ -23,6 +23,11 @@ function syncOceanDebug(manager: DriftSceneManager, debug: OceanDebugState | nul
   manager.setSplashCloseup(debug?.closeup ?? false);
   manager.setOceanProbe(debug?.probe ?? false);
   manager.setFlotsamSpawnPreview(debug?.spawn ?? null);
+}
+
+function localHeldItem(s: ReturnType<typeof useAppStore.getState>) {
+  return s.players.some(p => p.userId === s.user?.id && p.hookPhase)
+    ? PLASTIC_HOOK_ID : s.inventory[s.selectedHotbar]?.itemId ?? null;
 }
 
 export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWorld = null }: { avatarDebug: boolean; oceanDebug: OceanDebugState | null; developerTab: string; previewWorld?: WorldSnapshot | null }) {
@@ -164,8 +169,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       }
       mgr.setWorldDrops(state.worldDrops);
       mgr.setFlotsam(state.flotsam);
-      const held = state.inventory[state.selectedHotbar];
-      mgr.setLocalHeldItem(held?.itemId ?? null);
+      mgr.setLocalHeldItem(localHeldItem(state));
       unbindInput = bindGameplayInput(mgr, container);
       window.requestAnimationFrame(() => {
         if (!disposed) window.dispatchEvent(new Event('drift:scene-ready'));
@@ -341,11 +345,11 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
 
   // The selected inventory item drives the local avatar hand, not the camera.
   useEffect(() => useAppStore.subscribe((state, previous) => {
-    const selected = state.inventory[state.selectedHotbar];
-    const prior = previous.inventory[previous.selectedHotbar];
-    if (selected?.itemId === prior?.itemId) return;
-    const removed = state.selectedHotbar === previous.selectedHotbar && Boolean(prior) && !selected;
-    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, removed);
+    const selected = localHeldItem(state);
+    const prior = localHeldItem(previous);
+    if (selected === prior) return;
+    const removed = state.selectedHotbar === previous.selectedHotbar && !!prior && !selected;
+    managerRef.current?.setLocalHeldItem(selected, removed);
   }), []);
 
   // 20Hz 上报本地玩家位姿到服务端

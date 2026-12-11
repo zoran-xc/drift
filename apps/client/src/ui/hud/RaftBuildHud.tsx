@@ -1,3 +1,4 @@
+import { DurabilityBar } from './DurabilityBar.js';
 import { canMirrorRaftBuild, getItemDef, getRaftBuildEntry, RAFT_BUILD_CATALOG, RAFT_BUILD_MATERIAL_NAMES, RAFT_BUILD_RECIPES, RAFT_REINFORCEMENT_COSTS } from '@drift/shared';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getCachedItemThumbnail, requestBuildThumbnail } from '../../assets/item-thumbnail.js';
@@ -234,8 +235,7 @@ export function RaftBuildHud() {
   </button>);
   return <>
     {!open && hud.wear !== null && <div className="raft-build-wear">
-      <span>{t('耐久 {0}%', hud.wear)}</span>
-      <progress max={100} value={hud.wear} aria-label={t('耐久 {0}%', hud.wear)} />
+      <DurabilityBar max={100} value={hud.wear} />
     </div>}
     {!open && materialCounts.length > 0 && <div className="raft-build-material">
       {materialCounts.map(([id, have, need]) => <span className="raft-build-cost" data-short={Number(have) < Number(need)} key={id}>

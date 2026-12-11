@@ -437,7 +437,11 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
       const player = this.state.players.get(id);
       const save = this.snapshot.players[id];
-      if (player && save) this.plasticHooks.input(player, save, raw);
+      if (player && save && this.plasticHooks.input(player, save, raw)) {
+        this.snapshot.updatedAt = Date.now();
+        this.sendInventoryToClient(client, id);
+        this.sendSnapshotToHost('player_change');
+      }
     });
 
     this.onMessage(ClientMessage.SELECT_HOTBAR, (client, raw: unknown) => {

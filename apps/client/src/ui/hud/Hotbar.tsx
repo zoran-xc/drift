@@ -1,6 +1,7 @@
 import { t } from '../../i18n/language.js';
 import { GAME_CONFIG, formatKeyCode, getItemDef, HOTBAR_ACTIONS, type InventorySlot, type KeyBindings } from '@drift/shared';
 import { ItemBadge } from '../ItemBadge.js';
+import { ItemDurabilityBar } from './DurabilityBar.js';
 import { VitalBar } from './VitalBar.js';
 import type { ReactNode } from 'react';
 
@@ -42,8 +43,7 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals, pro
           const def = slot ? getItemDef(slot.itemId) : undefined;
           const active = i === selected;
           const shortcut = t(formatKeyCode(keyBindings[action]));
-          const wear = def?.maxDurability ? `${slot?.durability ?? def.maxDurability}/${def.maxDurability}` : null;
-          const label = def ? `${t(def.name)} ×${slot?.count ?? 0}${wear ? ` · ${t('耐久 {0}', wear)}` : ''}` : t("快捷栏 {0}", i + 1);
+          const label = def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("快捷栏 {0}", i + 1);
           return (
             <div key={action} className="hud-slot-cell">
               <button
@@ -55,7 +55,7 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals, pro
                 aria-label={`${label} · ${shortcut}`}
               >
                 {slot && <ItemBadge itemId={slot.itemId} size={30} />}
-                {wear && <span className="hud-slot-count" aria-hidden="true">{wear}</span>}
+                {slot && <ItemDurabilityBar item={slot} />}
                 {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
               </button>
               <span className={`hud-slot-key${active ? ' is-active' : ''}`} aria-hidden="true">{shortcut}</span>

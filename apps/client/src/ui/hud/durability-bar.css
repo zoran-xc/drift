@@ -1,0 +1,19 @@
+.durability-bar {
+  appearance: none;
+  display: block;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: rgb(0 0 0 / .58);
+  color: #9fd46d;
+  pointer-events: none;
+}
+.durability-bar::-webkit-progress-bar { background: transparent; }
+.durability-bar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
+.durability-bar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
+.hud-slot > .durability-bar, .inventory-slot > .durability-bar {
+  position: absolute;
+  inset: auto 7px 4px;
+  width: calc(100% - 14px);
+}
+.raft-build-wear > .durability-bar { width: 64px; }

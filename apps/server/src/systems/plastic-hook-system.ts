@@ -13,7 +13,7 @@ type Catch = {
   remove(): void;
 };
 
-type Cast = { slot: NonNullable<PlayerSaveData['inventory'][number]>; vx: number; vy: number; vz: number;
+type Cast = { slotIndex: number; slot: PlayerSaveData['inventory'][number]; vx: number; vy: number; vz: number;
   age: number; reeling: boolean; caught: Set<string> };
 type Context = {
   state: WorldRoomState;
@@ -42,18 +42,24 @@ export class PlasticHooks {
     for (const cast of this.casts.values()) cast.reeling = false;
   }
 
-  input(player: PlayerRoomState, save: PlayerSaveData, raw: unknown): void {
-    if (!raw || typeof raw !== 'object') return;
+  // True means the room should checkpoint the cast's durable changes.
+  input(player: PlayerRoomState, save: PlayerSaveData, raw: unknown): boolean {
+    if (!raw || typeof raw !== 'object') return false;
     const { kind, charge, active } = raw as Record<string, unknown>;
     const current = this.casts.get(player.userId);
     if (current) {
-      if (kind === 'cancel' && !current.caught.size) this.clear(player);
-      else if (kind === 'reel' && typeof active === 'boolean') current.reeling = active;
-      return;
+      if (kind === 'cancel') {
+        this.clear(player); // Releases ownership only; loot stays at its current world position.
+        return true;
+      }
+      if (kind === 'reel' && typeof active === 'boolean') current.reeling = active;
+      return false;
     }
-    const slot = save.inventory[save.selectedHotbar];
+    const slotIndex = save.selectedHotbar;
+    const slot = save.inventory[slotIndex];
+    const remaining = slot?.durability ?? PLASTIC_HOOK_DURABILITY;
     if (kind !== 'cast' || !slot || slot.itemId !== PLASTIC_HOOK_ID || player.posture === 'swim'
-      || typeof charge !== 'number' || !Number.isFinite(charge)) return;
+      || remaining <= 0 || typeof charge !== 'number' || !Number.isFinite(charge)) return false;
     const strength = Math.max(0, Math.min(1, charge));
     const pitch = Math.max(-.42, Math.min(.60, player.pitch + .14));
     const speed = 4.5 + 11.5 * strength;
@@ -63,8 +69,12 @@ export class PlasticHooks {
     player.hookY = player.y + getPlayerEyeHeight(player.posture) - .26;
     player.hookZ = player.z + dz * .48;
     player.hookPhase = 'air';
-    this.casts.set(player.userId, { slot, vx: dx * Math.cos(pitch) * speed, vz: dz * Math.cos(pitch) * speed,
-      vy: Math.sin(pitch) * speed, age: 0, reeling: false, caught: new Set() });
+    // The last cast can finish even though the spent tool has left the inventory.
+    slot.durability = remaining - 1;
+    if (slot.durability === 0) save.inventory[slotIndex] = null;
+    this.casts.set(player.userId, { slotIndex, slot: slot.durability === 0 ? null : slot, vx: dx * Math.cos(pitch) * speed,
+      vz: dz * Math.cos(pitch) * speed, vy: Math.sin(pitch) * speed, age: 0, reeling: false, caught: new Set() });
+    return true;
   }
 
   step(dt: number, ctx: Context): void {
@@ -98,7 +108,7 @@ export class PlasticHooks {
         continue;
       }
       if (cast.age > 90 || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > 34 || !ctx.available(id) || player.posture === 'swim' || !save
-        || save.inventory[save.selectedHotbar] !== cast.slot) { this.clear(player); continue; }
+        || save.selectedHotbar !== cast.slotIndex || save.inventory[cast.slotIndex] !== cast.slot) { this.clear(player); continue; }
 
       if (player.hookPhase === 'air') {
         player.hookX += cast.vx * dt;
@@ -141,18 +151,13 @@ export class PlasticHooks {
         const inventory = planPickupInventory(save.inventory, target.loot());
         if (!inventory) continue;
         // Pickup resources may merge into other slots; retain the exact tool object until this cast is complete.
-        inventory[save.selectedHotbar] = cast.slot;
+        if (cast.slot) inventory[cast.slotIndex] = cast.slot;
         save.inventory = inventory;
         target.remove();
         targets.delete(targetId);
         delivered = true;
       }
-      if (delivered) {
-        const durability = (cast.slot.durability ?? PLASTIC_HOOK_DURABILITY) - 1;
-        if (durability > 0) cast.slot.durability = durability;
-        else save.inventory[save.selectedHotbar] = null;
-        ctx.changed(id);
-      }
+      if (delivered) ctx.changed(id);
       this.clear(player);
     }
   }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   GAME_CONFIG,
+  PLASTIC_HOOK_ID,
   getRaftSpawnPoint,
   isPositionOverRaft,
   type AvatarDNA,
@@ -117,8 +118,8 @@ export class RemotePlayerManager {
         existing.moving = player.moving ?? false;
         existing.sprinting = player.sprinting ?? false;
         existing.hookActive = Boolean(player.hookPhase);
-        if (player.heldItemId !== undefined) {
-          setPlayerHeldItem(existing.avatar, player.heldItemId);
+        if (player.hookPhase || player.heldItemId !== undefined) {
+          setPlayerHeldItem(existing.avatar, player.hookPhase ? PLASTIC_HOOK_ID : player.heldItemId ?? null);
         }
         if (player.avatarDna && dnaKey !== existing.lastDnaKey) {
           applyAvatarDNA(existing.avatar, player.avatarDna);
@@ -137,7 +138,7 @@ export class RemotePlayerManager {
       const avatar = createStylizedPlayerMesh({
         isHost: player.isHost,
         username: player.username,
-        heldItemId: player.heldItemId ?? null,
+        heldItemId: player.hookPhase ? PLASTIC_HOOK_ID : player.heldItemId ?? null,
         avatarDna: player.avatarDna,
       });
       const nameplate = createNameplateSprite(player.username, player.isHost);

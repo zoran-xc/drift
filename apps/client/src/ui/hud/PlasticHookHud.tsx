@@ -9,7 +9,7 @@ import { HOOK_CHARGE_MS, useThrowMeter } from './throw-meter-store.js';
 const me = (s: AppState) => s.players.find(p => p.userId === s.user?.id);
 const holdsHook = (s: AppState) => s.inventory[s.selectedHotbar]?.itemId === PLASTIC_HOOK_ID;
 const canUse = (s: AppState) => s.inRoom && s.pointerLocked && !s.inventoryOpen && !s.chatOpen
-  && !s.paused && !s.roomRecovery && s.activeModal === 'none' && holdsHook(s)
+  && !s.paused && !s.roomRecovery && s.activeModal === 'none' && (holdsHook(s) || !!me(s)?.hookPhase)
   && me(s)?.life === 'alive' && me(s)?.posture !== 'swim';
 
 export function PlasticHookHud() {
@@ -45,7 +45,8 @@ export function PlasticHookHud() {
     };
     const up = (event: MouseEvent) => {
       if (event.button !== 0 || !held) return;
-      const shouldCast = held === 'charge' && canUse(useAppStore.getState());
+      const state = useAppStore.getState();
+      const shouldCast = held === 'charge' && canUse(state) && holdsHook(state);
       const charge = Math.min(1, (performance.now() - since) / HOOK_CHARGE_MS);
       stop();
       if (shouldCast) sendPlasticHook({ kind: 'cast', charge });
@@ -75,6 +76,6 @@ export function PlasticHookHud() {
   if (!visible) return null;
   return <div className="hud-prompt" aria-label={t('塑料钩')}>
     <span><KeyCap code="Mouse0" />{t(phase ? '按住收线' : '按住蓄力，松开抛钩')}</span>
-    {phase && <span><KeyCap code="Mouse2" />{t('收回空钩')}</span>}
+    {phase && <span><KeyCap code="Mouse2" />{t('取消抛钩')}</span>}
   </div>;
 }

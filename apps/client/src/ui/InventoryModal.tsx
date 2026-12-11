@@ -1,3 +1,4 @@
+import { ItemDurabilityBar } from './hud/DurabilityBar.js';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { EQUIPMENT_SLOTS, GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef, isWearableItem, type InventorySlot } from '@drift/shared';
 import { t } from '../i18n/language.js';
@@ -133,7 +134,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
         }}
       >
         {keyLabel && <span className="inventory-slot-key">{keyLabel}</span>}
-        {holding ? <><ItemBadge itemId={holding.itemId} size={48} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
+        {holding ? <><ItemBadge itemId={holding.itemId} size={48} /><ItemDurabilityBar item={holding} />{holding.count > 1 && <span className="inventory-count">{holding.count}</span>}</>
           : null}
       </button>
     );
