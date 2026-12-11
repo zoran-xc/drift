@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OLD_WOOD_DECK, createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely } from '@drift/shared';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import jwt from 'jsonwebtoken';
+import { APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, createInitialPlayerSave } from '@drift/shared';
+import { OLD_WOOD_DECK, createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockMaxHp, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely } from '@drift/shared';
 import { applyRaftBuild } from '../dist/systems/raft-build-system.js';
 
 test('new and legacy worlds have distinct grid sizes without moving legacy state', () => {
@@ -171,4 +176,147 @@ test('authoritative hammer upgrades and explicitly downgrades the core without c
   assert.deepEqual(getShipCoreAddress(ship), core);
   assert.equal(inventory[1], null, 'not a newly invented refund mechanic');
   assert.equal(applyRaftBuild(ship, inventory, 0, player, downgrade), false);
+});
+
+const door = { ...build('construct', 1, 0, 0, 0), blockId: 'build_door_wood', mirrored: true };
+const doorKey = '1,0,0,edge-x';
+const onDoor = kind => ({ ...build(kind, 1, 0, 0, 0), key: doorKey });
+
+test('construct uses authoritative recipe, rejects malformed and obstructed targets, and debits only on success', () => {
+  const ship = fresh().constructs[0], player = getRaftSpawnPoint(ship);
+  const bag = [stack('tool_hammer', 1), stack('plank', 2), stack('plank', 3), stack('nail', 2)];
+  const before = structuredClone({ ship, bag });
+  for (const invalid of [
+    { ...door, gx: '1' }, { ...door, rotation: 4 }, { ...door, gy: 0.5 },
+    { ...door, mirrored: 'true' }, { ...door, gx: 10_000 }, { ...door, key: '__proto__' },
+    { ...door, key: '1,0,0,wrong-slot' }, { ...door, blockId: 'constructor' },
+  ]) assert.equal(applyRaftBuild(ship, bag, 0, player, invalid), false);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, door), false, 'fails when only the second cost is missing');
+  assert.deepEqual({ ship, bag }, before);
+  bag.push(stack('nail', 2));
+  assert.equal(applyRaftBuild(ship, bag, 1, player, door), false, 'no hammer');
+  assert.equal(applyRaftBuild(ship, bag, 0, player, door, [{ x: 1, y: .12, z: -.5 }]), false, 'another player in the wall');
+  assert.equal(applyRaftBuild(ship, bag, 0, player, door), true);
+  assert.deepEqual(bag, [stack('tool_hammer', 1), null, stack('plank', 1), null, stack('nail', 1)]);
+  const built = ship.blocks[doorKey];
+  assert.deepEqual(built, { typeId: door.blockId, rotation: 0, hp: getRaftBlockMaxHp(built), meta: { mirrored: true } });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, door), false, 'cannot overwrite');
+});
+
+test('toggle ignores the held item, refit preserves saved door state, and patch restores half maximum durability', () => {
+  const save = fresh(), ship = save.constructs[0], player = getRaftSpawnPoint(ship);
+  const bag = [stack('tool_hammer', 1), stack('plank', 32), stack('nail', 32), stack('palm_leaf', 32), null];
+  assert.equal(applyRaftBuild(ship, bag, 0, player, door), true);
+  const block = () => ship.blocks[doorKey];
+  assert.equal(applyRaftBuild(ship, bag, 4, player, onDoor('toggle')), true, 'works barehanded');
+  assert.equal(block().meta.open, true);
+  block().meta.note = 'fixture';
+  assert.equal(applyRaftBuild(ship, bag, 1, player, onDoor('toggle')), true, 'works holding a non-tool');
+  assert.equal(block().meta.open, undefined);
+  assert.equal(applyRaftBuild(ship, bag, 4, player, onDoor('toggle')), true);
+  block().hp = getRaftBlockMaxHp(block()) * .25;
+  const before = structuredClone({ ship, bag });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...onDoor('refit'), blockId: 'build_wall_wood' }), false, 'refit cannot change shape');
+  assert.deepEqual({ ship, bag }, before);
+  const thatchDoor = 'build_door_thatch';
+  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...onDoor('refit'), blockId: thatchDoor }), true);
+  assert.deepEqual(block(), {
+    typeId: thatchDoor, rotation: 0, hp: getRaftBlockMaxHp(block()) * .25,
+    meta: { mirrored: true, open: true, note: 'fixture' },
+  });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, onDoor('repair')), true);
+  assert.equal(block().hp, getRaftBlockMaxHp(block()) * .75);
+  assert.deepEqual(migrateWorldSnapshot(JSON.parse(JSON.stringify(save))).constructs[0].blocks[doorKey], block());
+});
+
+test('reinforcement and pontoons are independent; failed reinforcement is atomic and duplicate is free', () => {
+  const save = fresh(), ship = save.constructs[0], player = getRaftSpawnPoint(ship);
+  const bag = [stack('tool_hammer', 1), stack('scrap', 3), stack('nail', 1)];
+  const getTile = () => ship.blocks['1,0,0'];
+  getTile().pontoons = 2;
+  getTile().hp = 45;
+  const target = build('reinforce', 1, 0);
+  const before = structuredClone({ ship, bag });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, target), false);
+  assert.deepEqual({ ship, bag }, before);
+  bag.push(stack('nail', 1));
+  const baseMaxHp = getRaftBlockMaxHp(getTile());
+  assert.equal(applyRaftBuild(ship, bag, 0, player, target), true);
+  assert.equal(getTile().pontoons, 2);
+  assert.equal(getTile().meta.reinforced, true);
+  assert.equal(getRaftBlockMaxHp(getTile()), baseMaxHp * 1.3);
+  assert.ok(Math.abs(getTile().hp / getRaftBlockMaxHp(getTile()) - .45) < 1e-9);
+  assert.deepEqual(bag, [stack('tool_hammer', 1), null, null, null]);
+  bag[1] = stack('scrap', 3);
+  bag[2] = stack('nail', 2);
+  const reinforced = structuredClone({ ship, bag });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, target), false);
+  assert.deepEqual({ ship, bag }, reinforced);
+  bag[3] = stack('plank', 12);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...build('refit', 1, 0), blockId: 'build_deck_strong' }), true);
+  assert.equal(getTile().typeId, 'build_deck_strong');
+  assert.equal(getTile().pontoons, 2, 'refit preserves independently installed pontoons');
+  assert.equal(getTile().meta.reinforced, true, 'refit preserves reinforcement');
+  assert.ok(Math.abs(getTile().hp / getRaftBlockMaxHp(getTile()) - .45) < 1e-9);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, build('repair', 1, 0)), true);
+  assert.ok(Math.abs(getTile().hp / getRaftBlockMaxHp(getTile()) - .95) < 1e-9,
+    'new decks patch by half even at a legacy three-part address');
+  assert.deepEqual(migrateWorldSnapshot(JSON.parse(JSON.stringify(save))).constructs[0].blocks['1,0,0'], getTile());
+});
+
+test('an actual room broadcasts builds and empty-hand toggles and checkpoints the extended structure', { timeout: 12_000 }, async t => {
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const secret = 'isolated-construction-test-secret';
+  const server = spawn(process.execPath, ['dist/index.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'development', DRIFT_LOCAL_DEV_LOGIN: '1', JWT_SECRET: secret, DATABASE_URL: '' },
+    stdio: 'ignore',
+  });
+  t.after(() => server.kill());
+  const waitFor = async (read, message) => {
+    for (let i = 0; i < 120; i++) {
+      const value = await read();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.fail(message);
+  };
+  await waitFor(async () => {
+    try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; }
+  }, 'room server did not start');
+  const { Client } = createRequire(new URL('../../client/package.json', import.meta.url))('colyseus.js');
+  const client = new Client(`ws://127.0.0.1:${port}`);
+  const options = userId => ({
+    token: jwt.sign({ userId, username: userId }, secret, { audience: 'drift-email-account', expiresIn: '2m' }),
+    protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION,
+  });
+  const world = fresh(), ship = world.constructs[0];
+  const builder = createInitialPlayerSave('builder', 'builder', ship);
+  builder.inventory = [stack('tool_hammer', 1), null, stack('plank', 4), stack('nail', 3)];
+  world.players.builder = builder;
+  const host = await client.create(WORLD_ROOM_NAME, { ...options('builder'), action: 'create', snapshot: world });
+  t.after(() => { try { host.connection.close(); } catch {} });
+  const roomCode = await waitFor(() => host.state?.roomCode, 'host state did not sync');
+  const guest = await client.joinById(host.roomId, { ...options('observer'), action: 'join', roomCode });
+  t.after(() => { try { guest.connection.close(); } catch {} });
+  let guestShip, checkpoint, bag;
+  guest.onMessage(ServerMessage.RAFT_CONSTRUCT, raft => { guestShip = raft; });
+  host.onMessage(ServerMessage.RAFT_CONSTRUCT, () => {});
+  host.onMessage(ServerMessage.SNAPSHOT_SYNC, result => { checkpoint = result.snapshot; });
+  host.onMessage(ServerMessage.INVENTORY_SYNC, inventory => { bag = inventory.slots; });
+  host.send(ClientMessage.BUILD_RAFT_PART, door);
+  await waitFor(() => guestShip?.blocks[doorKey]?.typeId === door.blockId
+    && checkpoint?.constructs[0].blocks[doorKey]?.meta?.mirrored === true
+    && bag?.[2] === null && bag[3] === null, 'door build, inventory, or checkpoint never reached clients');
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 1 });
+  await waitFor(() => guest.state.players?.get('builder')?.selectedHotbar === 1, 'hotbar did not switch');
+  assert.equal(bag[1], null);
+  host.send(ClientMessage.BUILD_RAFT_PART, onDoor('toggle'));
+  await waitFor(() => guestShip?.blocks[doorKey]?.meta?.open === true
+    && checkpoint?.constructs[0].blocks[doorKey]?.meta?.open === true, 'empty-hand toggle was not broadcast and saved');
+  assert.deepEqual(migrateWorldSnapshot(JSON.parse(JSON.stringify(checkpoint))).constructs[0].blocks[doorKey],
+    guestShip.blocks[doorKey]);
 });
