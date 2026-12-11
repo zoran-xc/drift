@@ -1,15 +1,18 @@
 import * as THREE from 'three';
-import { getRaftBlockDimensions, isRaftFoundation, OLD_WOOD_DECK, type RaftBuildTarget } from '@drift/shared';
+import { getRaftBlockDimensions, getRaftBuildEntry, getRaftConstructionKey, getRaftConstructionPose, type BlockData, isRaftFoundation, OLD_WOOD_DECK, type RaftBuildTarget } from '@drift/shared';
 import { BEAM_Y, BEAM_Z_OFFSETS, makeDeckBeam, makeDeckPlank, makeDeckRope,
   MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
 import { makeOldWoodDeck } from './old-wood-deck.js';
+import { RaftConstructionModels } from './raft-construction-geometry.js';
 import { setPontoonPose } from './raft-pontoons.js';
 
 export type RaftBuildPreviewModel = {
-  target: RaftBuildTarget;
+  target: RaftBuildTarget & { key?: string };
   reason: 'position' | 'materials' | null;
   blockId: string;
   gy: number;
+  blockKey?: string;
+  blockMeta?: BlockData['meta'];
   blockRotation: 0 | 1 | 2 | 3;
 };
 
@@ -36,10 +39,17 @@ export class RaftBuildPreview {
   private readonly color = guideMaterial();
   private readonly oldDeck = new THREE.Mesh(makeOldWoodDeck(), this.color);
   private readonly block = new THREE.Mesh(this.box, this.color);
+  private readonly construction = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(this.box, this.color);
   private pontoonParts = 0;
   private missingPontoons = 0;
 
-  public constructor() {
+  private readonly ownsModels: boolean;
+  private readonly models: RaftConstructionModels;
+
+  public constructor(models?: RaftConstructionModels) {
+    this.models = models ?? new RaftConstructionModels();
+    this.ownsModels = !models;
+    this.construction.name = 'construction-preview';
     this.group.name = 'raft-build-silhouette';
     this.deck.name = 'deck';
     this.pontoons.name = 'missing-pontoons';
@@ -51,9 +61,9 @@ export class RaftBuildPreview {
       group.name = side === 0 ? 'left-pontoon' : 'right-pontoon';
       this.pontoons.add(group);
     }
-    this.oldDeck.renderOrder = this.block.renderOrder = 8;
+    this.construction.renderOrder = this.oldDeck.renderOrder = this.block.renderOrder = 8;
     this.oldDeck.name = 'old-deck';
-    this.group.add(this.deck, this.pontoons, this.block, this.oldDeck);
+    this.group.add(this.deck, this.pontoons, this.block, this.oldDeck, this.construction);
   }
 
   public setPontoonModel(parts: readonly THREE.InstancedMesh[]): void {
@@ -72,7 +82,7 @@ export class RaftBuildPreview {
     parent.add(mesh);
   }
 
-  public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0, missingPontoons = 0): void {
+  public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0, missingPontoons = 0, existingMeta?: BlockData['meta']): void {
     this.group.visible = !!next && next.reason !== 'position';
     if (!next || next.reason === 'position') return;
     const { target, blockId, reason, blockRotation } = next;
@@ -81,9 +91,21 @@ export class RaftBuildPreview {
     this.group.rotation.y = upgrade ? 0 : blockRotation * Math.PI / 2;
     const color = reason === 'materials' ? RED : GREEN;
     this.color.color.setHex(color);
+    const entry = !upgrade && blockId !== OLD_WOOD_DECK && blockId !== 'foundation' && blockId !== 'wood_foundation' ? getRaftBuildEntry(blockId) : undefined;
+    this.construction.visible = Boolean(entry);
+    if (entry) {
+      const meta = next.blockMeta ?? existingMeta;
+      const key = next.blockKey ?? target.key ?? getRaftConstructionKey(entry,target.gx,next.gy,target.gz,blockRotation);
+      const pose = getRaftConstructionPose(key, { typeId: blockId, rotation: blockRotation, hp: 0, meta }, size);
+      if (!pose) { this.group.visible = false; return; }
+      this.group.position.set(pose.x,pose.y,pose.z);
+      this.group.rotation.y = pose.rotation * Math.PI / 2;
+      this.construction.geometry = this.models.geometry(entry, meta);
+      this.construction.scale.setScalar(size);
+    }
     this.oldDeck.visible = !upgrade && blockId === OLD_WOOD_DECK;
-    this.deck.visible = !upgrade && !this.oldDeck.visible && isRaftFoundation(blockId);
-    this.block.visible = !upgrade && !this.deck.visible && !this.oldDeck.visible;
+    this.deck.visible = !upgrade && !entry && !this.oldDeck.visible && isRaftFoundation(blockId);
+    this.block.visible = !upgrade && !entry && !this.deck.visible && !this.oldDeck.visible;
     if (this.oldDeck.visible) this.oldDeck.scale.set(size / MODEL_TILE, 1, size / MODEL_TILE);
     this.pontoons.visible = upgrade && missingPontoons !== 0;
     this.missingPontoons = upgrade ? missingPontoons : 0;
@@ -120,6 +142,7 @@ export class RaftBuildPreview {
   public dispose(): void {
     for (const geometry of [this.box, this.plank, this.beam, this.rope, this.oldDeck.geometry]) geometry.dispose();
     this.color.dispose();
+    if (this.ownsModels) this.models.dispose();
     for (const material of this.floatMaterials) material.dispose();
   }
 }

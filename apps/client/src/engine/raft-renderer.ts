@@ -7,6 +7,7 @@ import {
   getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
+  getRaftBuildEntry, getRaftConstructionPose,
   pontoonMask,
   RAFT_DECK_TOP_Y,
   type BlockData,
@@ -17,6 +18,7 @@ import {
 } from '@drift/shared';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { RaftBuildPreview, type RaftBuildPreviewModel } from './raft-build-preview.js';
+import { constructionGeometryKey, RaftConstructionModels } from './raft-construction-geometry.js';
 import { RaftFlag } from './raft-flag.js';
 import { RaftPontoons } from './raft-pontoons.js';
 import { BEAM_Y, BEAM_Z_OFFSETS, hashDeckGrid, makeDeckBeam, makeDeckPlank, makeDeckRope,
@@ -43,7 +45,7 @@ export interface LocalTilePosition {
 
 function parseGridKey(key: string): [number, number, number] | null {
   const parts = key.split(',');
-  if (parts.length !== 3) return null;
+  if (parts.length < 3) return null;
   const gx = Number(parts[0]);
   const gy = Number(parts[1]);
   const gz = Number(parts[2]);
@@ -91,7 +93,8 @@ export class RaftRenderer {
   private readonly ropeMaterial: THREE.MeshStandardMaterial;
   private readonly ropeMesh: THREE.InstancedMesh;
 
-  private readonly buildPreview = new RaftBuildPreview();
+  private readonly constructionModels = new RaftConstructionModels();
+  private readonly buildPreview = new RaftBuildPreview(this.constructionModels);
   private readonly pontoons = new RaftPontoons(this.group);
   private readonly flag: RaftFlag;
   private gridSize: number = MODEL_TILE;
@@ -196,8 +199,18 @@ export class RaftRenderer {
     this.solidBounds.length = 0;
     this.waterline = [];
     const foundations = new Set<string>();
+    const builds = new Map<string, { mesh: THREE.InstancedMesh; count: number }>();
+    const capacities = new Map<string, number>();
+    const catalogEntry = (typeId: string) => typeId !== OLD_WOOD_DECK && typeId !== 'foundation' && typeId !== 'wood_foundation' ? getRaftBuildEntry(typeId) : undefined;
+    const signatureFor = (entry: NonNullable<ReturnType<typeof getRaftBuildEntry>>, block: BlockData) =>
+      constructionGeometryKey(entry, block.meta) + (block.meta?.reinforced === true ? '/reinforced' : '');
     for (const [key, block] of Object.entries(construct.blocks)) {
       if (isRaftFoundation(block.typeId)) foundations.add(key);
+      const entry = catalogEntry(block.typeId);
+      if (entry) {
+        const signature = signatureFor(entry, block);
+        capacities.set(signature, (capacities.get(signature) ?? 0) + 1);
+      }
     }
     this.clearExtras();
 
@@ -216,6 +229,38 @@ export class RaftRenderer {
       if (!coords) continue;
 
       const [gx, gy, gz] = coords;
+      const build = catalogEntry(block.typeId);
+      if (build) {
+        const pose = getRaftConstructionPose(key, block, this.gridSize);
+        if (!pose) continue;
+        const signature = signatureFor(build, block);
+        let batch = builds.get(signature);
+        if (!batch) {
+          const geometry = this.constructionModels.geometry(build, block.meta);
+          const material = this.constructionModels.material(build, block.meta?.reinforced === true);
+          const mesh = new THREE.InstancedMesh(geometry, material, capacities.get(signature)!);
+          mesh.name = 'construction-' + build.id;
+          mesh.castShadow = mesh.receiveShadow = true;
+          this.extrasGroup.add(mesh);
+          batch = { mesh, count: 0 };
+          builds.set(signature, batch);
+        }
+        this.dummy.position.set(pose.x,pose.y,pose.z);
+        this.dummy.rotation.set(0,pose.rotation * Math.PI / 2,0);
+        this.dummy.scale.setScalar(this.gridSize);
+        this.dummy.updateMatrix();
+        batch.mesh.setMatrixAt(batch.count++,this.dummy.matrix);
+        const bounds = batch.mesh.geometry.boundingBox!.clone().applyMatrix4(this.dummy.matrix);
+        if (build.category !== 'access' && build.shape !== 'window' && build.shape !== 'half-window' && block.meta?.open !== true) {
+          this.solidBounds.push(bounds);
+        }
+        minX = Math.min(minX,bounds.min.x); maxX = Math.max(maxX,bounds.max.x);
+        minZ = Math.min(minZ,bounds.min.z); maxZ = Math.max(maxZ,bounds.max.z);
+        if (build.category === 'foundation' && !build.shape.includes('platform')) {
+          this.floorTiles.push({ x: pose.x, y: pose.y, z: pose.z });
+        }
+        continue;
+      }
       const localX = gx * this.gridSize;
       const localY = getRaftBlockGridOffsetY(gy, this.gridSize, block);
       const localZ = gz * this.gridSize;
@@ -245,6 +290,7 @@ export class RaftRenderer {
       }
     }
 
+    for (const { mesh, count } of builds.values()) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; }
     this.oldDeckMesh.count = oldDeckCount;
     this.oldDeckMesh.instanceMatrix.needsUpdate = true;
     this.plankMesh.count = tileCount * PLANKS_PER_TILE;
@@ -371,6 +417,7 @@ export class RaftRenderer {
   }
 
   private clearExtras(): void {
+    for (const object of this.extrasGroup.children) if (object instanceof THREE.InstancedMesh) object.dispose();
     this.extrasGroup.clear();
     for (let i = 0; i < this.extraGeometries.length; i += 1) this.extraGeometries[i]?.dispose();
     for (let i = 0; i < this.extraMaterials.length; i += 1) this.extraMaterials[i]?.dispose();
@@ -411,11 +458,11 @@ export class RaftRenderer {
 
   public setBuildPreview(target: RaftBuildPreviewModel | null): void {
     if (!target) { this.buildPreview.sync(null, this.gridSize); return; }
-    const block = this.currentConstruct?.blocks[`${target.target.gx},${target.gy},${target.target.gz}`];
+    const block = this.currentConstruct?.blocks[target.blockKey ?? target.target.key ?? `${target.target.gx},${target.gy},${target.target.gz}`];
     const y = block && target.target.kind !== 'place' ? getRaftBlockGridOffsetY(target.gy, this.gridSize, block) : 0;
     const missing = target.target.kind === 'upgrade' && block ? 3 & ~pontoonMask(block) : 0;
     if (missing) this.buildPreview.setPontoonModel(this.pontoons.modelMeshes);
-    this.buildPreview.sync(target, this.gridSize, y, missing);
+    this.buildPreview.sync(target, this.gridSize, y, missing, block?.meta);
   }
 
   public updateBuildPreviewOcclusion(cameraWorldPosition: THREE.Vector3): void {
@@ -481,6 +528,7 @@ export class RaftRenderer {
 
   public dispose(): void {
     this.buildPreview.dispose();
+    this.constructionModels.dispose();
     this.flag.dispose();
     this.pontoons.dispose();
     this.clearExtras();
