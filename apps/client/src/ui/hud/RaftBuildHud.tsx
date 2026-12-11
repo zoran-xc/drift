@@ -245,7 +245,7 @@ export function RaftBuildHud() {
       </span>)}
       {hud.reason === 'materials' && <span className="raft-build-warning">{t('材料不足')}</span>}
     </div>}
-    {!open && (hud.item || hud.toggle) && <div className="raft-build-hint">
+    {!open && (hud.item || hud.toggle) && <div className="hud-prompt raft-build-hint">
       {hud.reason === 'position' && <span className="raft-build-warning">{t('此处无法执行')}</span>}
       {hud.toggle && <span><KeyCap code={interact} size="sm" />{t(hud.toggle === 'open' ? '打开' : '关闭')}</span>}
       {hud.item && <span><KeyCap code="Mouse0" size="sm" />{hammer ? modeName(mode) : t('放置')}</span>}

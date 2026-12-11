@@ -1,4 +1,7 @@
 import { create } from 'zustand';
-import type { ThrowLevel } from './throw-charge.js';
 
-export const useThrowMeter = create<{ level: ThrowLevel | null }>(() => ({ level: null }));
+export const HOOK_CHARGE_MS = 1100;
+
+export const useThrowMeter = create<{ hookStartedAt: number | null; throwStartedAt: number | null }>(
+  () => ({ hookStartedAt: null, throwStartedAt: null }),
+);

@@ -21,7 +21,7 @@ export function useHudHotkeys(): void {
     const mac = /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
 
     let rawThrow = false;
-    const charge = createThrowCharge((level) => useThrowMeter.setState({ level }));
+    const charge = createThrowCharge((throwStartedAt) => useThrowMeter.setState({ throwStartedAt }));
     const selection = (s: AppState) => {
       if (!s.inRoom || s.activeModal !== 'none' || s.chatOpen || s.paused || s.inventoryOpen) return null;
       const player = s.players.find((player) => player.userId === s.user?.id);

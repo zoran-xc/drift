@@ -2,7 +2,8 @@ import type { InventoryDropPayload, InventorySlot } from '@drift/shared';
 
 export type ThrowLevel = NonNullable<InventoryDropPayload['chargeLevel']>;
 
-const thresholds = [0, 220, 460, 720] as const;
+export const THROW_CHARGE_MS = 720;
+const thresholds = [0, 220, 460, THROW_CHARGE_MS] as const;
 
 export function getThrowLevel(elapsedMs: number): ThrowLevel {
   if (elapsedMs >= thresholds[3]) return 4;
@@ -16,15 +17,14 @@ interface ThrowSelection {
   item: InventorySlot;
 }
 
-export function createThrowCharge(show: (level: ThrowLevel | null) => void) {
+export function createThrowCharge(show: (startedAt: number | null) => void) {
   let hold: (ThrowSelection & { startedAt: number }) | null = null;
-  let timers: ReturnType<typeof setTimeout>[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   function cancel(): void {
     if (!hold) return;
     hold = null;
-    for (const timer of timers) clearTimeout(timer);
-    timers = [];
+    clearTimeout(timer);
     show(null);
   }
 
@@ -40,8 +40,7 @@ export function createThrowCharge(show: (level: ThrowLevel | null) => void) {
       if (hold) return;
       hold = { ...selection, startedAt };
       // A tap should not flash the meter.
-      timers = [150, ...thresholds.slice(1)].map((delay) =>
-        setTimeout(() => show(getThrowLevel(performance.now() - startedAt)), delay));
+      timer = setTimeout(() => show(startedAt), 150);
     },
     update(selection: ThrowSelection | null): void {
       if (!matches(selection)) cancel();

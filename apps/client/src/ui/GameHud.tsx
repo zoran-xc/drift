@@ -9,6 +9,7 @@ import { InventoryModal } from './InventoryModal.js';
 import { PauseMenu } from './PauseMenu.js';
 import { ChatFeed } from './hud/ChatFeed.js';
 import { Hotbar } from './hud/Hotbar.js';
+import { AimReticle } from './hud/AimReticle.js';
 import { KeyCap } from './hud/KeyCap.js';
 import { PlasticHookHud } from './hud/PlasticHookHud.js';
 import { RaftBuildHud } from './hud/RaftBuildHud.js';
@@ -24,7 +25,7 @@ function edibleHeldItem(s: AppState): string | undefined {
 
 /**
  * 减法 HUD：常驻只有「状态条 + 快捷栏」；
- * 准星提示、聊天、锁定提示都按需出现，房间信息收进暂停菜单。
+ * 快捷栏上方并排显示当前操作，准星只用于瞄准和蓄力。
  */
 export function GameHud() {
   const paused = useAppStore((s) => s.paused);
@@ -81,38 +82,7 @@ export function GameHud() {
     <div className={`hud${playing ? '' : ' is-dimmed'}`}>
       <div className="hud-vignette" aria-hidden="true" />
 
-      {playing && <div className="hud-reticle" aria-hidden="true" />}
-
-      {playing && rescue && (
-        <div className="hud-prompt" role="status">
-          {rescue !== 'return' && <KeyCap code={keyBindings.interact} />}
-          <span>{t(rescue === 'carry' ? '扛起队友' : rescue === 'revive' ? '救起队友' : '把队友带回甲板')}</span>
-        </div>
-      )}
-
-      {playing && pointerLocked && !chatOpen && !rescue && focusedDrop && focusedTitle && (
-        <div className="hud-pickup-preview" role="status">
-          {focusedItem ? <span aria-hidden="true"><ItemBadge itemId={focusedItem.id} size={34} /></span>
-            : <KeyCap code={keyBindings.interact} />}
-          <span className="hud-prompt-name">{t(focusedTitle)}</span>
-          {focusedItem && focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
-        </div>
-      )}
-
-      {food && !rescue && !focusedTitle && (
-        <div className="hud-prompt"><KeyCap code="Mouse0" /><span>{t('食用')}</span></div>
-      )}
-
-      <RaftBuildHud />
-      <PlasticHookHud />
-
-      {playing && !chatOpen && !pointerLocked && (
-        <div className="hud-resume-hint">
-          <KeyCap code="Mouse0" />
-          <span>{t("点击画面继续")}</span>
-        </div>
-      )}
-
+      {playing && pointerLocked && !chatOpen && <AimReticle />}
       <ChatFeed messages={chatMessages} open={chatOpen} onClose={() => setChatOpen(false)} />
 
       {!inventoryOpen && <Hotbar
@@ -121,6 +91,34 @@ export function GameHud() {
         keyBindings={keyBindings}
         onSelect={selectSlot}
         vitals={vitals}
+        prompts={<>
+          {playing && pointerLocked && !chatOpen && rescue && (
+            <div className="hud-prompt" role="status"><span>
+              {rescue !== 'return' && <KeyCap code={keyBindings.interact} />}
+              {t(rescue === 'carry' ? '扛起队友' : rescue === 'revive' ? '救起队友' : '把队友带回甲板')}
+            </span></div>
+          )}
+
+          {playing && pointerLocked && !chatOpen && !rescue && focusedDrop && focusedTitle && (
+            <div className="hud-prompt hud-pickup-preview" role="status"><span>
+              <KeyCap code={keyBindings.interact} />
+              {focusedItem && <ItemBadge itemId={focusedItem.id} size={34} />}
+              <span className="hud-prompt-name">{t(focusedTitle)}</span>
+              {focusedItem && focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
+            </span></div>
+          )}
+
+          {food && !rescue && !focusedTitle && (
+            <div className="hud-prompt"><span><KeyCap code="Mouse0" />{t('食用')}</span></div>
+          )}
+
+          <RaftBuildHud />
+          <PlasticHookHud />
+
+          {playing && !chatOpen && !pointerLocked && (
+            <div className="hud-prompt"><span><KeyCap code="Mouse0" />{t('点击画面继续')}</span></div>
+          )}
+        </>}
       />}
 
       {inventoryOpen && activeModal === 'none' && !paused && (
