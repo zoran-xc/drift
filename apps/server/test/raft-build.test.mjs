@@ -211,6 +211,9 @@ test('toggle ignores the held item, refit preserves saved door state, and patch 
   assert.equal(applyRaftBuild(ship, bag, 4, player, onDoor('toggle')), true, 'works barehanded');
   assert.equal(block().meta.open, true);
   block().meta.note = 'fixture';
+  assert.equal(applyRaftBuild(ship, bag, 4, player, onDoor('toggle'), [{ x: 1, y: .12, z: -.5 }]), false,
+    'cannot close on a player in the opening');
+  assert.equal(block().meta.open, true);
   assert.equal(applyRaftBuild(ship, bag, 1, player, onDoor('toggle')), true, 'works holding a non-tool');
   assert.equal(block().meta.open, undefined);
   assert.equal(applyRaftBuild(ship, bag, 4, player, onDoor('toggle')), true);
@@ -219,7 +222,7 @@ test('toggle ignores the held item, refit preserves saved door state, and patch 
   assert.equal(applyRaftBuild(ship, bag, 0, player, { ...onDoor('refit'), blockId: 'build_wall_wood' }), false, 'refit cannot change shape');
   assert.deepEqual({ ship, bag }, before);
   const thatchDoor = 'build_door_thatch';
-  const refit = { ...onDoor('refit'), blockId: thatchDoor };
+  const refit = { ...onDoor('refit'), blockId: 'thatch' };
   bag[2] = stack('nail', 2);
   const insufficient = structuredClone({ ship, bag });
   assert.equal(applyRaftBuild(ship, bag, 0, player, refit), false, 'fails atomically when only the third resource is missing');
@@ -260,7 +263,7 @@ test('reinforcement and pontoons are independent; failed reinforcement is atomic
   assert.equal(applyRaftBuild(ship, bag, 0, player, target), false);
   assert.deepEqual({ ship, bag }, reinforced);
   bag[3] = stack('plank', 12);
-  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...build('refit', 1, 0), blockId: 'build_deck_strong' }), true);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...build('refit', 1, 0), blockId: 'strong' }), true);
   assert.equal(getTile().typeId, 'build_deck_strong');
   assert.equal(getTile().pontoons, 2, 'refit preserves independently installed pontoons');
   assert.equal(getTile().meta.reinforced, true, 'refit preserves reinforcement');
@@ -306,9 +309,11 @@ test('an actual room broadcasts builds and empty-hand toggles and checkpoints th
   world.players.builder = builder;
   const host = await client.create(WORLD_ROOM_NAME, { ...options('builder'), action: 'create', snapshot: world });
   t.after(() => { try { host.connection.close(); } catch {} });
+  host.onMessage('*', () => {});
   const roomCode = await waitFor(() => host.state?.roomCode, 'host state did not sync');
   const guest = await client.joinById(host.roomId, { ...options('observer'), action: 'join', roomCode });
   t.after(() => { try { guest.connection.close(); } catch {} });
+  guest.onMessage('*', () => {});
   let guestShip, checkpoint, bag;
   guest.onMessage(ServerMessage.RAFT_CONSTRUCT, raft => { guestShip = raft; });
   host.onMessage(ServerMessage.RAFT_CONSTRUCT, () => {});

@@ -1,5 +1,5 @@
 import {
-  GAME_CONFIG, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftBlockSafely, setRaftConstructionBlockSafely,
+  GAME_CONFIG, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftConstructionBlockSafely,
   type BlockData, type ConstructData, type InventorySlot, type RaftBuildKind, type RaftBuildTarget, type Vec3,
 } from '@drift/shared';
 
@@ -48,7 +48,6 @@ export function applyRaftBuild(
   if ([...remaining.values()].some(count => count > 0)) return false;
 
   const old = raft.blocks[plan.key];
-  const extended = plan.key !== `${gx},${plan.gy},${gz}`;
   let next: BlockData;
   if (kind === 'construct' || kind === 'deck' || kind === 'deck_standard' || kind === 'place') {
     next = { typeId: plan.blockId, rotation: plan.rotation ?? rotation, hp: 100 };
@@ -76,10 +75,7 @@ export function applyRaftBuild(
       next.hp = old.hp / maxHp * getRaftBlockMaxHp(next);
     }
   }
-  const applied = extended
-    ? setRaftConstructionBlockSafely(raft, plan.key, next)
-    : setRaftBlockSafely(raft, gx, plan.gy, gz, next);
-  if (!applied) return false;
+  if (!setRaftConstructionBlockSafely(raft, plan.key, next)) return false;
   for (const [index, count] of debits) {
     const stack = inventory[index]!;
     inventory[index] = stack.count === count ? null : { ...stack, count: stack.count - count };
