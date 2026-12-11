@@ -13,7 +13,7 @@ export function createPlasticHookModel(castShadow = true) {
   const plastic = getSalvageSurface('plastic');
   const wood = new THREE.MeshStandardMaterial({ color: 0xca9b62, map: timber, roughness: .82, flatShading: true });
   const orange = new THREE.MeshStandardMaterial({ color: 0xe37737, map: plastic,
-    bumpMap: plastic, bumpScale: .002, roughness: .7, flatShading: true });
+    bumpMap: plastic, bumpScale: .002, roughness: .7 });
   const wrap = new THREE.MeshStandardMaterial({ color: 0xc4a270, map: fibers, bumpMap: fibers, bumpScale: .0015, roughness: .93 });
   function add(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, x = 0, y = 0, z = 0) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -33,16 +33,33 @@ export function createPlasticHookModel(castShadow = true) {
       [.181 - shorter, side * .037, .088], [.144 - shorter, side * .037, .128],
       [.097 - shorter, side * .029, .106],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    const tooth = new THREE.TubeGeometry(spine, 17, .027, 6, false);
+    const rings = 64, sides = 12;
+    const tooth = new THREE.TubeGeometry(spine, rings, .027, sides, false);
     const pos = tooth.getAttribute('position'), uv = tooth.getAttribute('uv');
     const point = new THREE.Vector3(), center = new THREE.Vector3();
+    const tipRadius = .011;
+    const capStart = 1 - tipRadius / spine.getLength();
     for (let i = 0; i < pos.count; i++) {
       const u = uv.getX(i);
       spine.getPointAt(u, center);
-      point.fromBufferAttribute(pos, i).sub(center).multiplyScalar(1 - .98 * THREE.MathUtils.smoothstep(u, .27, 1)).add(center);
+      const cap = THREE.MathUtils.clamp((u - capStart) / (1 - capStart), 0, 1);
+      const radius = u < capStart
+        ? THREE.MathUtils.lerp(.027, tipRadius, THREE.MathUtils.smoothstep(u, .27, capStart))
+        : tipRadius * Math.sqrt(1 - cap * cap);
+      point.fromBufferAttribute(pos, i).sub(center).multiplyScalar(radius / .027).add(center);
       pos.setXYZ(i, point.x, point.y, point.z);
     }
     tooth.computeVertexNormals();
+    // Keep the UV seam, but give both copies of its vertices the same lighting.
+    const normals = tooth.getAttribute('normal');
+    for (let ring = 0; ring < rings; ring++) {
+      const index = ring * (sides + 1);
+      point.fromBufferAttribute(normals, index).add(center.fromBufferAttribute(normals, index + sides)).normalize();
+      normals.setXYZ(index, point.x, point.y, point.z);
+      normals.setXYZ(index + sides, point.x, point.y, point.z);
+    }
+    spine.getTangentAt(1, point);
+    for (let i = rings * (sides + 1); i < pos.count; i++) normals.setXYZ(i, point.x, point.y, point.z);
     add(tooth, orange);
   }
   const bottle = new THREE.LatheGeometry([[0, -.080], [.027, -.078], [.034, -.064], [.034, .043],
@@ -60,7 +77,8 @@ export function createPlasticHookModel(castShadow = true) {
   const tail = new THREE.Object3D();
   tail.name = 'hook-rope-tail';
   tail.position.set(eyeX - .019, 0, 0); // Cord exits the aft side of the hole.
-  const center = new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3());
+  // Keep the original pivot used by the hand grip and cast, independent of the tooth silhouette.
+  const center = new THREE.Vector3(.000135859, -.000695402, .033727914);
   for (const mesh of meshes) mesh.position.sub(center);
   tail.position.sub(center);
   group.add(tail);
