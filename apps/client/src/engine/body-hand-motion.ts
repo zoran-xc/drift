@@ -136,7 +136,7 @@ export class BodyHandMotion {
     if (this.holdsHook) {
       lower(true, 1);
       // The released hook's follow-through and charged backswing stay authored.
-      if (!hookActive) lower(false, 1 - Math.min(1, hookCharge));
+      if (!hookActive) lower(false, 1.38 * (1 - Math.min(1, hookCharge)));
     } else {
       const action = this.state.phase === 'pickup' || this.state.phase === 'interact' ? this.state : null;
       if (this.current || action) {

@@ -4,6 +4,8 @@ import type { PlayerRoomState, WorldRoomState } from '../rooms/world-state.js';
 import { planPickupInventory } from './inventory-system.js';
 import { retireFlotsam } from './flotsam-system.js';
 
+const BASE_HOOK_REEL_SPEED_MPS = 4.25;
+
 type Catch = {
   id: string; reach: number; loot(): SalvageStack[];
   x: number; z: number;
@@ -114,7 +116,7 @@ export class PlasticHooks {
         const dx = player.x - player.hookX, dz = player.z - player.hookZ;
         const length = Math.hypot(dx, dz);
         if (length > .75) {
-          const t = Math.min(1, 5 * dt / length);
+          const t = Math.min(1, BASE_HOOK_REEL_SPEED_MPS * dt / length);
           player.hookX += dx * t;
           player.hookZ += dz * t;
         }
