@@ -78,12 +78,34 @@ test('the ghost and mounted slot share mesh and world pose on both grid sizes', 
     const gy = Number(key.split(',')[1]);
     ship.gridSize = gridSize;
     ship.blocks = { [key]: { typeId: blockId, rotation, hp: 100, meta } };
+    const installedBlocks = ship.blocks;
+    ship.blocks = {};
     renderer.setConstruct(ship);
-    renderer.setBuildPreview({ target: { kind: 'build', gx: 1, gy, gz: 0, rotation, key },
-      blockKey: key, blockId, blockRotation: rotation, gy, reason: null });
+    renderer.setBuildPreview({ target: { kind: 'construct', gx: 1, gy, gz: 0, rotation, key },
+      blockKey: key, blockId, blockRotation: rotation, gy, mirrored: meta?.mirrored, blockMeta: { open: meta?.open }, reason: null });
+    ship.blocks = installedBlocks;
+    renderer.setConstruct(ship);
     renderer.update(1.48);
     renderer.group.updateMatrixWorld(true);
     const installed = renderer.group.getObjectByName('construction-' + blockId);
+    assert.strictEqual(ghost.geometry, installed.geometry);
+    installed.getMatrixAt(0, matrix);
+    matrix.premultiply(installed.matrixWorld);
+    assert.ok(matrix.elements.every((entry, n) => Math.abs(ghost.matrixWorld.elements[n] - entry) < 1e-6), blockId);
+  }
+  for (const blockId of ['old_wood_foundation','foundation','build_tri-deck_wood']) {
+    const key = '1,0,0';
+    const block = { typeId: blockId, rotation: 1, hp: 100, meta: { reinforced: false, mirrored: blockId.startsWith('build_') } };
+    ship.blocks = { [key]: block };
+    renderer.setConstruct(ship);
+    renderer.setBuildPreview({ target: { kind: 'reinforce', gx: 1, gz: 0, key, rotation: 1 },
+      blockId, blockRotation: 1, gy: 0, reason: null });
+    assert.equal(ghost.visible, true);
+    assert.equal(renderer.buildPreviewOverlay.getObjectByName('old-deck').visible, false);
+    block.meta.reinforced = true;
+    renderer.setConstruct(ship);
+    renderer.group.updateMatrixWorld(true);
+    const installed = renderer.group.getObjectByName('construction-reinforcement');
     assert.strictEqual(ghost.geometry, installed.geometry);
     installed.getMatrixAt(0, matrix);
     matrix.premultiply(installed.matrixWorld);

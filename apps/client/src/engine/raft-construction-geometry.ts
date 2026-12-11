@@ -59,7 +59,13 @@ function createGeometry(entry: Entry, open: boolean, mirrored: boolean): THREE.B
     for(let i=0;i<n;i++) box(w-.012,y1-y0,.075,x0+(i+.5)*w,(y0+y1)/2,z,i%3===0 ? 1 : 0);
   }
 
-  if (shape.includes('deck') || shape.includes('floor') || shape.includes('platform')) {
+  if (shape.startsWith('reinforcement')) {
+    const outline = shape.endsWith('-tri') ? triangle : square;
+    for (let i=0;i<outline.length;i++) {
+      const [ax,az] = outline[i]!, [bx,bz] = outline[(i+1)%outline.length]!;
+      bar([ax*.944,-.035,az*.944],[bx*.944,-.035,bz*.944],.079,0);
+    }
+  } else if (shape.includes('deck') || shape.includes('floor') || shape.includes('platform')) {
     const tri = shape.startsWith('tri-'), y = shape.includes('platform') ? .5 : 0;
     const depth = shape.includes('deck') ? .16 : .095;
     for(let i=0;i<5;i++) {
@@ -203,6 +209,7 @@ export class RaftConstructionModels {
   private readonly geometries = new Map<string, THREE.BufferGeometry>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial[]>();
   private thatchTexture?: THREE.DataTexture;
+  public readonly reinforcementMaterial = new THREE.MeshStandardMaterial({ color: 0x808e91, metalness: .42, roughness: .76 });
 
   public geometry(entry: Entry, meta?: BlockData['meta']): THREE.BufferGeometry {
     const key = constructionGeometryKey(entry, meta);
@@ -214,18 +221,21 @@ export class RaftConstructionModels {
     return geometry;
   }
 
-  public material(entry: Entry, reinforced = false): THREE.MeshStandardMaterial[] {
-    const key = reinforced ? entry.material + '/reinforced' : entry.material;
+  public reinforcement(entry: Entry, meta?: BlockData['meta']): THREE.BufferGeometry {
+    return this.geometry({ ...entry, shape: entry.shape === 'tri-deck' ? 'reinforcement-tri' : 'reinforcement' }, meta);
+  }
+
+  public material(entry: Entry): THREE.MeshStandardMaterial[] {
+    const key = entry.material;
     let materials = this.materials.get(key);
     if (!materials) {
       const pack = getPixelTexturePack();
       const colors = { rough:[0xc8a275,0xb6966c], wood:[0xf3d3a3,0xc9a77c], strong:[0xb3a398,0x777d7e],
         thatch:[0xa98b46,0xb59a58], rope:[0xddc399,0xb9a17f] }[entry.material];
       materials = colors.map((color, index) => new THREE.MeshStandardMaterial({
-        color: reinforced && index===1 ? 0x7b817e : color,
+        color,
         roughness: .93,
-        metalness: reinforced && index===1 ? .32 : 0,
-        map: reinforced && index===1 ? null : entry.material==='rope' && index===0 ? pack.rope :
+        map: entry.material==='rope' && index===0 ? pack.rope :
           entry.material==='thatch' && index===0 ? (this.thatchTexture ??= makeThatchTexture()) : pack.raftDeckWood,
       }));
       this.materials.set(key,materials);
@@ -235,6 +245,7 @@ export class RaftConstructionModels {
 
   public dispose(): void {
     this.thatchTexture?.dispose();
+    this.reinforcementMaterial.dispose();
     for (const geometry of this.geometries.values()) geometry.dispose();
     for (const pair of this.materials.values()) for(const material of pair) material.dispose();
   }

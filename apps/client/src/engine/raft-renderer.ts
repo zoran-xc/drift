@@ -202,13 +202,11 @@ export class RaftRenderer {
     const builds = new Map<string, { mesh: THREE.InstancedMesh; count: number }>();
     const capacities = new Map<string, number>();
     const catalogEntry = (typeId: string) => typeId !== OLD_WOOD_DECK && typeId !== 'foundation' && typeId !== 'wood_foundation' ? getRaftBuildEntry(typeId) : undefined;
-    const signatureFor = (entry: NonNullable<ReturnType<typeof getRaftBuildEntry>>, block: BlockData) =>
-      constructionGeometryKey(entry, block.meta) + (block.meta?.reinforced === true ? '/reinforced' : '');
     for (const [key, block] of Object.entries(construct.blocks)) {
       if (isRaftFoundation(block.typeId)) foundations.add(key);
       const entry = catalogEntry(block.typeId);
       if (entry) {
-        const signature = signatureFor(entry, block);
+        const signature = constructionGeometryKey(entry, block.meta);
         capacities.set(signature, (capacities.get(signature) ?? 0) + 1);
       }
     }
@@ -233,11 +231,11 @@ export class RaftRenderer {
       if (build) {
         const pose = getRaftConstructionPose(key, block, this.gridSize);
         if (!pose) continue;
-        const signature = signatureFor(build, block);
+        const signature = constructionGeometryKey(build, block.meta);
         let batch = builds.get(signature);
         if (!batch) {
           const geometry = this.constructionModels.geometry(build, block.meta);
-          const material = this.constructionModels.material(build, block.meta?.reinforced === true);
+          const material = this.constructionModels.material(build);
           const mesh = new THREE.InstancedMesh(geometry, material, capacities.get(signature)!);
           mesh.name = 'construction-' + build.id;
           mesh.castShadow = mesh.receiveShadow = true;
@@ -290,6 +288,7 @@ export class RaftRenderer {
       }
     }
 
+    this.appendReinforcements(entries);
     for (const { mesh, count } of builds.values()) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; }
     this.oldDeckMesh.count = oldDeckCount;
     this.oldDeckMesh.instanceMatrix.needsUpdate = true;
@@ -309,6 +308,34 @@ export class RaftRenderer {
     } else {
       this.boundsCenter.set(0, 0.25, 0);
       this.boundingRadius = this.gridSize;
+    }
+  }
+
+  private appendReinforcements(entries: [string, BlockData][]) {
+    const batches = new Map<THREE.BufferGeometry, ReturnType<typeof getRaftConstructionPose>[]>();
+    for (const [key, block] of entries) {
+      if (block.meta?.reinforced !== true || !isRaftFoundation(block.typeId)) continue;
+      const build = getRaftBuildEntry(block.typeId);
+      const pose = getRaftConstructionPose(key, block, this.gridSize);
+      if (!build || !pose) continue;
+      const geometry = this.constructionModels.reinforcement(build, block.meta);
+      const batch = batches.get(geometry);
+      if (batch) batch.push(pose);
+      else batches.set(geometry, [pose]);
+    }
+    for (const [geometry, poses] of batches) {
+      const mesh = new THREE.InstancedMesh(geometry, this.constructionModels.reinforcementMaterial, poses.length);
+      mesh.name = 'construction-reinforcement';
+      mesh.castShadow = mesh.receiveShadow = true;
+      for (let i = 0; i < poses.length; i++) {
+        const { x,y,z,rotation } = poses[i]!;
+        this.dummy.position.set(x,y,z);
+        this.dummy.rotation.set(0,rotation * Math.PI / 2,0);
+        this.dummy.scale.setScalar(this.gridSize);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i,this.dummy.matrix);
+      }
+      this.extrasGroup.add(mesh);
     }
   }
 

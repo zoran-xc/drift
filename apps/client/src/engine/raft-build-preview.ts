@@ -13,6 +13,7 @@ export type RaftBuildPreviewModel = {
   gy: number;
   blockKey?: string;
   blockMeta?: BlockData['meta'];
+  mirrored?: boolean;
   blockRotation: 0 | 1 | 2 | 3;
 };
 
@@ -91,19 +92,20 @@ export class RaftBuildPreview {
     this.group.rotation.y = upgrade ? 0 : blockRotation * Math.PI / 2;
     const color = reason === 'materials' ? RED : GREEN;
     this.color.color.setHex(color);
-    const entry = !upgrade && blockId !== OLD_WOOD_DECK && blockId !== 'foundation' && blockId !== 'wood_foundation' ? getRaftBuildEntry(blockId) : undefined;
+    const reinforce = target.kind === 'reinforce';
+    const entry = !upgrade && (reinforce || (blockId !== OLD_WOOD_DECK && blockId !== 'foundation' && blockId !== 'wood_foundation')) ? getRaftBuildEntry(blockId) : undefined;
     this.construction.visible = Boolean(entry);
     if (entry) {
-      const meta = next.blockMeta ?? existingMeta;
+      const meta = { ...existingMeta, ...next.blockMeta, mirrored: next.mirrored ?? target.mirrored ?? next.blockMeta?.mirrored ?? existingMeta?.mirrored };
       const key = next.blockKey ?? target.key ?? getRaftConstructionKey(entry,target.gx,next.gy,target.gz,blockRotation);
       const pose = getRaftConstructionPose(key, { typeId: blockId, rotation: blockRotation, hp: 0, meta }, size);
       if (!pose) { this.group.visible = false; return; }
       this.group.position.set(pose.x,pose.y,pose.z);
       this.group.rotation.y = pose.rotation * Math.PI / 2;
-      this.construction.geometry = this.models.geometry(entry, meta);
+      this.construction.geometry = reinforce ? this.models.reinforcement(entry, meta) : this.models.geometry(entry, meta);
       this.construction.scale.setScalar(size);
     }
-    this.oldDeck.visible = !upgrade && blockId === OLD_WOOD_DECK;
+    this.oldDeck.visible = !upgrade && !reinforce && blockId === OLD_WOOD_DECK;
     this.deck.visible = !upgrade && !entry && !this.oldDeck.visible && isRaftFoundation(blockId);
     this.block.visible = !upgrade && !entry && !this.deck.visible && !this.oldDeck.visible;
     if (this.oldDeck.visible) this.oldDeck.scale.set(size / MODEL_TILE, 1, size / MODEL_TILE);
