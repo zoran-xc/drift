@@ -3,6 +3,7 @@ import { localizeServerText } from './i18n/server-text.js';
 import { syncDocumentLanguage, t } from './i18n/language.js';
 import { reloadClientForUpdate, verifyClientVersion } from './net/version.js';
 import { showLoadingScreen } from './ui/loading-screen.js';
+import './styles/typography.css';
 import './boot.css';
 
 function waitForScene(): Promise<void> {

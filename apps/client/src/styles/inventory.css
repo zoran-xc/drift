@@ -94,7 +94,7 @@
   height: 100%;
 }
 .inventory-player h3 {
-  font: 700 clamp(15px, 1.35vw, 21px)/1.25 var(--hud-sans);
+  font: var(--ui-weight-strong) clamp(var(--ui-size-action), 1.35vw, var(--ui-size-section))/1.25 var(--hud-sans);
   text-align: center;
   margin: 0;
   white-space: nowrap;
@@ -123,7 +123,7 @@
 .inventory-vitals { display: grid; gap: 7px; width: min(100%, 210px); margin-inline: auto; }
 .inventory-vitals .vital { gap: 6px; }
 .inventory-vitals .vital-bar { height: 9px; }
-.vital-label { white-space: nowrap; font: 650 clamp(10px, 1vw, 14px)/1 var(--hud-sans); color: var(--hud-bone-dim); }
+.vital-label { white-space: nowrap; font: var(--ui-weight-label) clamp(var(--ui-size-count), 1vw, var(--ui-size-body))/1 var(--hud-sans); color: var(--hud-bone-dim); }
 .inventory-grid {
   --inventory-slot-gap: clamp(5px, .68vw, 12px);
   display: grid;
@@ -141,7 +141,7 @@
   grid-template-columns: repeat(9, minmax(0, 1fr));
 }
 .inventory-cargo { width: min(100%, 480px); margin-inline: auto; }
-.inventory-items h3 { margin: 0 0 12px; font-size: clamp(13px, 1.15vw, 17px); letter-spacing: .06em; }
+.inventory-items h3 { margin: 0 0 12px; font-size: clamp(var(--ui-size-label), 1.15vw, var(--ui-size-heading)); letter-spacing: .06em; }
 .inventory-items .inventory-hand-label { margin-top: clamp(17px, 2.4vh, 30px); }
 .inventory-slot {
   position: relative;
@@ -166,7 +166,7 @@
 .inventory-slot img { width: min(72%, 55px); height: auto; pointer-events: none; }
 .inventory-slot img[data-item-art='model'] { width: 90%; }
 .inventory-slot:has(.inventory-count) img[data-item-art='model'] { translate: -2.5% -2.5%; }
-.inventory-slot-key, .inventory-count { position: absolute; font: 700 clamp(10px, 1vw, 15px)/1 var(--hud-num); pointer-events: none; }
+.inventory-slot-key, .inventory-count { position: absolute; font: var(--ui-weight-strong) clamp(var(--ui-size-count), 1vw, var(--ui-size-action))/1 var(--hud-num); font-variant-numeric: tabular-nums; pointer-events: none; }
 .inventory-slot-key { top: 6px; left: 6px; color: var(--hud-bone-faint); }
 .inventory-count { z-index: 1; right: 6px; bottom: 6px; text-shadow: var(--hud-text-shadow); }
 .inventory-footer {
@@ -177,7 +177,7 @@
   padding-top: clamp(12px, 2.5vh, 24px);
   border-top: 1px solid rgb(248 245 236 / .17);
   color: var(--hud-bone-dim);
-  font: 600 clamp(12px, 1vw, 15px)/1.35 var(--hud-sans);
+  font: var(--ui-weight-label) clamp(var(--ui-size-detail), 1vw, var(--ui-size-action))/1.35 var(--hud-sans);
   pointer-events: auto;
 }
 .inventory-footer .dx-hints { gap: 18px; font-size: inherit; letter-spacing: 0; }
@@ -205,8 +205,8 @@
   gap: 4px;
   filter: drop-shadow(0 2px 4px #000);
 }
-.inventory-ghost > strong { position: absolute; right: -12px; bottom: -3px; font: 700 13px var(--hud-num); }
-.inventory-ghost > span { position: absolute; top: 100%; margin-top: 10px; white-space: nowrap; color: var(--hud-accent-hot); font-size: 14px; }
+.inventory-ghost > strong { position: absolute; right: -12px; bottom: -3px; font: var(--ui-weight-strong) var(--ui-size-label) var(--hud-num); }
+.inventory-ghost > span { position: absolute; top: 100%; margin-top: 10px; white-space: nowrap; color: var(--hud-accent-hot); font-size: var(--ui-size-body); }
 /* Keep the close control and notification independently reachable. */
 .game-shell:has(.inventory-layer) .toast-stack {
   top: calc(clamp(18px, 4vh, 52px) + 59px);
@@ -224,7 +224,7 @@
   .inventory-portrait { height: min(180px, 26vh); }
 }
 @media (max-width: 420px) {
-  .inventory-slot-key { top: 2px; left: 2px; font-size: 8px; }
-  .inventory-count { bottom: 2px; right: 2px; font-size: 9px; }
+  .inventory-slot-key { top: 2px; left: 2px; font-size: var(--ui-size-key); }
+  .inventory-count { bottom: 2px; right: 2px; font-size: var(--ui-size-key); }
   .inventory-footer { flex-wrap: wrap; }
 }

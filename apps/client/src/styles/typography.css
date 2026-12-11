@@ -1,0 +1,22 @@
+/* Typography shared from startup through menus and HUD. Keep metrics on one font stack. */
+:root {
+  --ui-family: system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+
+  --ui-size-key: 11px;
+  --ui-size-count: 12px;
+  --ui-size-caption: 13px;
+  --ui-size-detail: 14px;
+  --ui-size-label: 15px;
+  --ui-size-body: 16px;
+  --ui-size-action: 17px;
+  --ui-size-heading: 20px;
+  --ui-size-section: 23px;
+  --ui-size-title: 26px;
+
+  --ui-weight-body: 600;
+  --ui-weight-label: 700;
+  --ui-weight-strong: 800;
+
+  font: var(--ui-weight-body) var(--ui-size-body)/1.45 var(--ui-family);
+}
+button, input, select, textarea { font: inherit; }

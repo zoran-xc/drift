@@ -6,7 +6,7 @@ html, body, #root {
   overflow: hidden;
   background: #090b0d;
   color: #f4f0e5;
-  font-family: 'PingFang SC', 'Hiragino Sans GB', system-ui, sans-serif;
+  font-family: var(--ui-family);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -32,7 +32,7 @@ html, body, #root {
   margin: 0;
   width: fit-content;
   font-size: clamp(36px, 6vw, 72px);
-  font-weight: 750;
+  font-weight: var(--ui-weight-strong);
   letter-spacing: .17em;
   line-height: 1.08;
 }
@@ -40,10 +40,10 @@ html, body, #root {
 .boot-tip {
   margin: 0 0 10px;
   color: #d6e4e7;
-  font-size: clamp(13px, 1.55vw, 17px);
+  font-size: clamp(var(--ui-size-label), 1.55vw, var(--ui-size-heading));
   line-height: 1.5;
 }
-.boot-status { margin: 0; font-size: 14px; color: #e7c990; line-height: 1.5; }
+.boot-status { margin: 0; font-size: var(--ui-size-body); color: #e7c990; line-height: 1.5; }
 .boot-line {
   min-width: 0;
   display: flex;

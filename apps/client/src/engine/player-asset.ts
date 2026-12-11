@@ -472,12 +472,13 @@ export function createNameplateSprite(username: string, isHost: boolean): THREE.
     ctx.lineWidth = 2;
     ctx.strokeRect(19, 15, 218, 34);
 
-    ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const family = getComputedStyle(document.documentElement).getPropertyValue('--ui-family').trim() || 'system-ui, sans-serif';
+    ctx.font = `800 24px ${family}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isHost ? '#8a4a16' : '#2f1b0d';
     const label = isHost ? `★ ${username}` : username;
-    ctx.fillText(label.slice(0, 14), 128, 33);
+    ctx.fillText(label.slice(0, 14), 128, 33, 204);
   }
 
   const tex = new THREE.CanvasTexture(canvas);

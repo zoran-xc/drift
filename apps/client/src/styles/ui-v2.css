@@ -15,10 +15,10 @@
   --hud-accent-hot: #fae09e;
   --hud-danger: #e25c47;
 
-  /* 统一硬实黑体，清晰稳重 */
-  --hud-display: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
-  --hud-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
-  --hud-num: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  /* 旧组件别名与预启动界面共用同一字族。 */
+  --hud-display: var(--ui-family);
+  --hud-sans: var(--ui-family);
+  --hud-num: var(--ui-family);
 
   --hud-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --hud-text-shadow: 0 1px 2px rgb(0 0 0 / 0.82), 0 0 10px rgb(0 0 0 / 0.42);
@@ -35,7 +35,7 @@
   padding: 0 7px 2px;
   box-sizing: border-box;
   border-radius: 5px;
-  font: 700 12px/1 var(--hud-sans);
+  font: var(--ui-weight-strong) var(--ui-size-detail)/1 var(--hud-sans);
   letter-spacing: 0.02em;
   color: #181e22;
   text-shadow: 0 1px 0 rgb(255 255 255 / 0.55);
@@ -47,8 +47,8 @@
     0 3px 8px rgb(0 0 0 / 0.42);
   transform: translateY(-1px);
 }
-.keycap.is-wide { padding: 0 10px 2px; font-size: 11px; }
-.keycap--sm { --kc-h: 21px; font-size: 11px; border-radius: 4px; }
+.keycap.is-wide { padding: 0 10px 2px; font-size: var(--ui-size-caption); }
+.keycap--sm { --kc-h: 21px; font-size: var(--ui-size-caption); border-radius: 4px; }
 .keycap-mouse {
   display: inline-grid;
   place-items: center;
@@ -58,12 +58,12 @@
 
 /* ---------- 通用原语（面板、分隔、提示栏） ---------- */
 .dx-label {
-  font: 600 12px/1 var(--hud-sans);
+  font: var(--ui-weight-label) var(--ui-size-detail)/1 var(--hud-sans);
   letter-spacing: 0.22em;
   color: var(--hud-bone-dim);
 }
 .dx-title {
-  font: 700 clamp(22px, 2.2vw, 30px)/1.2 var(--hud-display);
+  font: var(--ui-weight-strong) clamp(var(--ui-size-title), 2.2vw, 30px)/1.2 var(--hud-display);
   letter-spacing: 0.06em;
   color: #ffffff;
   margin: 0;
@@ -85,14 +85,14 @@
 .dx-panel-title {
   margin: 0 0 10px;
   color: var(--hud-bone);
-  font: 700 17px/1.3 var(--hud-display);
+  font: var(--ui-weight-strong) var(--ui-size-heading)/1.3 var(--hud-display);
 }
 
 .dx-hints {
   display: flex;
   gap: 22px;
   align-items: center;
-  font: 600 13px/1 var(--hud-sans);
+  font: var(--ui-weight-label) var(--ui-size-label)/1 var(--hud-sans);
   color: var(--hud-bone-dim);
   letter-spacing: 0.08em;
 }
