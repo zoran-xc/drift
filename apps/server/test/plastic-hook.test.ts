@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createInitialPlayerSave, getFlotsamLoot, GAME_CONFIG, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2 } from '@drift/shared';
+import { createInitialPlayerSave, getFlotsamLoot, GAME_CONFIG, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2, type PickedUpItem } from '@drift/shared';
 import { FlotsamRoomState, PlayerRoomState, WorldDropState, WorldRoomState } from '../src/rooms/world-state.js';
 import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
 import { applyValidatedMovement, getValidatedMovementVelocity } from '../src/systems/movement-system.js';
@@ -27,14 +27,14 @@ function rig(remaining = 40) {
   save.inventory[3] = { itemId: PLASTIC_HOOK_ID, count: 1, durability: remaining };
   save.selectedHotbar = 3;
   const hooks = new PlasticHooks();
-  let changes = 0;
+  const pickups: { id: string; pickedUp: PickedUpItem[] }[] = [];
   const frames = (n: number) => {
     for (let i = 0; i < n; i++) hooks.step(.05, { state, saves: { a: save }, now: 0,
-      water: () => 0, available: () => true, changed: () => { changes++; } });
+      water: () => 0, available: () => true, changed: (id, pickedUp) => { pickups.push({ id, pickedUp }); } });
   };
   const cast = () => { hooks.input(player, save, { kind: 'cast', charge: .35 }); frames(16); };
   const reel = () => hooks.input(player, save, { kind: 'reel', active: true });
-  return { state, player, save, hooks, frames, cast, reel, changes: () => changes };
+  return { state, player, save, hooks, frames, cast, reel, pickups, changes: () => pickups.length };
 }
 
 test('a level cast starts at 16 degrees and inherits accepted player movement at release', () => {
@@ -151,6 +151,7 @@ test('right-click drops dragged debris and parcels at their current position wit
   r.frames(80);
   assert.equal(r.save.inventory[0]?.count, 11, 'the released cargo can be caught again');
   assert.equal(r.player.hookHasCatch, false);
+  assert.deepEqual(r.pickups, [{ id: 'a', pickedUp: [{ itemId: 'plank', count: 3 }] }]);
   assert.equal(r.save.inventory[3]?.durability, 38);
 });
 
@@ -210,14 +211,13 @@ test('a single cast delivers every cargo stack and applies durability just once'
   const body = Object.assign(new FlotsamRoomState(), { kind: 'long-crate', x: 1.05, z: r.player.hookZ });
   r.state.flotsam.push(body);
   const count = (itemId: string) => r.save.inventory.reduce((sum, slot) => slot?.itemId === itemId ? sum + slot.count : sum, 0);
-  const expected = getFlotsamLoot('long-crate', r.state.worldSeed, 'flotsam:0:' + body.generation).map(item => ({
-    itemId: item.itemId, count: count(item.itemId) + item.count,
-  }));
+  const loot = getFlotsamLoot('long-crate', r.state.worldSeed, 'flotsam:0:' + body.generation);
+  const expected = loot.map(item => ({ itemId: item.itemId, count: count(item.itemId) + item.count }));
   r.frames(1);
   r.reel();
   r.frames(80);
   assert.equal(body.active, false);
   assert.ok(expected.every(item => count(item.itemId) === item.count));
   assert.equal(r.save.inventory[3]?.durability, 39);
-  assert.equal(r.changes(), 1);
+  assert.deepEqual(r.pickups, [{ id: 'a', pickedUp: loot }]);
 });

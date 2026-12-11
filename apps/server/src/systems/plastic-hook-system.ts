@@ -1,5 +1,5 @@
 import { PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
-  getFlotsamPickupId, getFlotsamLoot, getFlotsamPhysicalShape, getFlotsamVisualIndex, isFloatingSalvage, type SalvageStack, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData, type Vec3 } from '@drift/shared';
+  getFlotsamPickupId, getFlotsamLoot, getFlotsamPhysicalShape, getFlotsamVisualIndex, isFloatingSalvage, type SalvageStack, type PickedUpItem, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData, type Vec3 } from '@drift/shared';
 import type { PlayerRoomState, WorldRoomState } from '../rooms/world-state.js';
 import { planPickupInventory } from './inventory-system.js';
 import { retireFlotsam } from './flotsam-system.js';
@@ -26,7 +26,7 @@ type Context = {
   now: number;
   water(x: number, z: number): number;
   available(id: string): boolean;
-  changed(id: string): void;
+  changed(id: string, pickedUp: PickedUpItem[]): void;
 };
 
 export class PlasticHooks {
@@ -172,20 +172,23 @@ export class PlasticHooks {
       }
       if (!cast.reeling || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > .85) continue;
 
-      let delivered = false;
+      const pickedUp = new Map<string, number>();
       for (const targetId of cast.caught) {
         const target = targets.get(targetId);
         if (!target) continue;
-        const inventory = planPickupInventory(save.inventory, target.loot());
+        const loot = target.loot();
+        const inventory = planPickupInventory(save.inventory, loot);
         if (!inventory) continue;
         // Pickup resources may merge into other slots; retain the exact tool object until this cast is complete.
         if (cast.slot) inventory[cast.slotIndex] = cast.slot;
         save.inventory = inventory;
         target.remove();
         targets.delete(targetId);
-        delivered = true;
+        for (const { itemId, count } of loot) {
+          pickedUp.set(itemId, (pickedUp.get(itemId) ?? 0) + count);
+        }
       }
-      if (delivered) ctx.changed(id);
+      if (pickedUp.size) ctx.changed(id, Array.from(pickedUp, ([itemId, count]) => ({ itemId, count })));
       this.clear(player);
     }
   }

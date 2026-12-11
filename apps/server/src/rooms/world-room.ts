@@ -44,6 +44,7 @@ import {
   type ChatBroadcastPayload,
   type CraftRecipeRejection,
   type InventorySyncPayload,
+  type PickedUpItem,
   type RoomMetaPayload,
   type RoomClockState,
   type SnapshotAckPayload,
@@ -330,9 +331,9 @@ export class WorldRoom extends Room<WorldRoomState> {
           state: this.state, saves: this.snapshot.players, raft: construct, now,
           water: (x, z) => getWaveHeight(x, z, oceanTime % WAVE_PERIOD_SEC, waves),
           available: id => this.userToClient.has(id) && this.canPlay(id),
-          changed: id => {
+          changed: (id, pickedUp) => {
             const client = this.userToClient.get(id);
-            if (client) this.sendInventoryToClient(client, id);
+            if (client) this.sendInventoryToClient(client, id, pickedUp);
             this.sendSnapshotToHost('player_change');
           },
         });
@@ -392,7 +393,7 @@ export class WorldRoom extends Room<WorldRoomState> {
       state: this.state,
       snapshot: this.snapshot,
       worldTimeMs: getRoomTimeMs(this.worldClock, Date.now()),
-      sendInventoryToClient: (client, userId) => this.sendInventoryToClient(client, userId),
+      sendInventoryToClient: (client, userId, pickedUp) => this.sendInventoryToClient(client, userId, pickedUp),
       sendSystemMessageToClient: (client, text) => this.sendSystemMessageToClient(client, text),
     };
   }
@@ -909,13 +910,14 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
   }
 
-  private sendInventoryToClient(client: Client, userId: string): void {
+  private sendInventoryToClient(client: Client, userId: string, pickedUp?: PickedUpItem[]): void {
     const playerSave = this.snapshot.players[userId];
     if (!playerSave) return;
     const payload: InventorySyncPayload = {
       slots: playerSave.inventory,
       selectedHotbar: playerSave.selectedHotbar,
       equipment: playerSave.equipment ?? {},
+      ...(pickedUp ? { pickedUp } : {}),
     };
     try {
       client.send(ServerMessage.INVENTORY_SYNC, payload);

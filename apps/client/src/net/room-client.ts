@@ -470,7 +470,9 @@ function bindRoomEvents(room: Room<WorldRoomStateLike>): void {
   });
 
   room.onMessage<InventorySyncPayload>(ServerMessage.INVENTORY_SYNC, (payload) => {
-    if (activeRoom === room) useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar, payload.equipment ?? {});
+    if (activeRoom === room) {
+      useAppStore.getState().setInventory(payload.slots, payload.selectedHotbar, payload.equipment ?? {}, payload.pickedUp);
+    }
   });
 
   room.onMessage<CraftRecipeRejection>(ServerMessage.CRAFT_REJECTED, (reason) => {

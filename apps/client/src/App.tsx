@@ -11,6 +11,7 @@ import { DEFAULT_OCEAN_DEBUG, type OceanDebugState } from './ui/OceanDebugPanel.
 import { useAccountCharacterStore } from './stores/account-character-store.js';
 import { CharacterEditor } from './ui/CharacterEditor.js';
 import { GameHud } from './ui/GameHud.js';
+import { PickupNotices } from './ui/hud/PickupNotices.js';
 import { AuthModal, JoinRoomModal, WorldsModal } from './ui/GameModals.js';
 import { GameViewport } from './ui/GameViewport.js';
 import { SettingsModal } from './ui/SettingsModal.js';
@@ -210,6 +211,7 @@ export function App() {
           </div>
         )}
       </div>
+      {inRoom && <PickupNotices />}
     </div>
   );
 }

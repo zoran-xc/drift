@@ -114,10 +114,13 @@ export interface PickupDropPayload {
   dropId: string;
 }
 
+export type PickedUpItem = Pick<InventorySlot, 'itemId' | 'count'>;
+
 export interface InventorySyncPayload {
   slots: (InventorySlot | null)[];
   selectedHotbar: number;
   equipment?: EquipmentSlots;
+  pickedUp?: PickedUpItem[];
 }
 
 export interface WorldDropData {

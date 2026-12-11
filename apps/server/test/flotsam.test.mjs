@@ -85,9 +85,10 @@ test('mixed cargo cannot partly empty, survives save/reopen, and awards determin
   const expected = getFlotsamLoot(reopen.flotsam[0].kind, reopen.worldSeed, pickupId);
   const playerSave = { inventory: [null] };
   let messages = 0;
-  let updates = 0;
+  const pickups = [];
   const ctx = { state, snapshot: { players: { p: playerSave } }, worldTimeMs: 1000,
-    sendInventoryToClient() { updates++; }, sendSystemMessageToClient() { messages++; } };
+    sendInventoryToClient(_client, userId, pickedUp) { pickups.push({ userId, pickedUp }); },
+    sendSystemMessageToClient() { messages++; } };
   const pickup = () => processPickupDrop(ctx, {}, 'p', { dropId: pickupId });
   pickup();
   assert.deepEqual(playerSave.inventory, [null]);
@@ -98,5 +99,5 @@ test('mixed cargo cannot partly empty, survives save/reopen, and awards determin
   pickup();
   assert.deepEqual(playerSave.inventory.filter(Boolean), expected);
   assert.equal(body.active, false);
-  assert.equal(updates, 1);
+  assert.deepEqual(pickups, [{ userId: 'p', pickedUp: expected }]);
 });

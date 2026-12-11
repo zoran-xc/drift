@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@colyseus/core';
-import { getFlotsamLoot, MAX_WORLD_DROPS, splitWorldDropCount, type WorldSnapshot } from '@drift/shared';
+import { getFlotsamLoot, MAX_WORLD_DROPS, splitWorldDropCount, type PickedUpItem, type WorldSnapshot } from '@drift/shared';
 import {
   addItemToInventory,
   planPickupInventory,
@@ -22,7 +22,7 @@ export interface RoomInventoryContext {
   state: WorldRoomState;
   snapshot: WorldSnapshot;
   worldTimeMs: number;
-  sendInventoryToClient: (client: Client, userId: string) => void;
+  sendInventoryToClient: (client: Client, userId: string, pickedUp?: PickedUpItem[]) => void;
   sendSystemMessageToClient: (client: Client, text: string) => void;
 }
 
@@ -150,7 +150,8 @@ export function processPickupDrop(
   if (payload.dropId.startsWith('flotsam:')) {
     const body = findFlotsamForPickup(ctx.state.flotsam, payload.dropId, playerState, PICKUP_MAX_DISTANCE);
     if (!body) return;
-    const nextInventory = planPickupInventory(playerSave.inventory, getFlotsamLoot(body.kind, ctx.state.worldSeed, payload.dropId));
+    const pickedUp = getFlotsamLoot(body.kind, ctx.state.worldSeed, payload.dropId);
+    const nextInventory = planPickupInventory(playerSave.inventory, pickedUp);
     if (!nextInventory) {
       ctx.sendSystemMessageToClient(client, '背包空间不足，无法拾取');
       return;
@@ -158,7 +159,7 @@ export function processPickupDrop(
     playerSave.inventory = nextInventory;
     retireFlotsam(body, ctx.worldTimeMs);
     ctx.snapshot.updatedAt = Date.now();
-    ctx.sendInventoryToClient(client, userId);
+    ctx.sendInventoryToClient(client, userId, pickedUp);
     return;
   }
 
@@ -191,7 +192,7 @@ export function processPickupDrop(
       setWorldDropCount(drop, remaining);
     }
     ctx.snapshot.updatedAt = Date.now();
-    ctx.sendInventoryToClient(client, userId);
+    ctx.sendInventoryToClient(client, userId, [{ itemId: drop.itemId, count: added }]);
     return;
   }
 

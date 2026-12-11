@@ -8,6 +8,7 @@ import {
   type EquipmentSlots,
   type FlotsamBody,
   type InventorySlot,
+  type PickedUpItem,
   type PlayerPosture,
   type PlayerLife,
   type RoomMetaPayload,
@@ -64,6 +65,9 @@ export interface LocalPlayerTelemetry {
 
 export type ActiveModal = 'none' | 'auth' | 'worlds' | 'join' | 'settings' | 'studio' | 'character';
 
+type PickupNotice = PickedUpItem & { id: number };
+let nextPickupNoticeId = 0;
+
 function createEmptyInventory(): (InventorySlot | null)[] {
   return Array.from({ length: GAME_CONFIG.INVENTORY_SIZE }, () => null);
 }
@@ -86,6 +90,7 @@ export interface AppState {
   chatOpen: boolean;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
+  pickupNotices: PickupNotice[];
   worldDrops: WorldDropData[];
   flotsam: FlotsamBody[];
   focusedDrop: (WorldDropData & { salvageName?: string }) | null;
@@ -116,7 +121,8 @@ export interface AppState {
   setPointerLocked: (locked: boolean) => void;
   setChatOpen: (open: boolean) => void;
   setSelectedHotbar: (slotIndex: number) => void;
-  setInventory: (slots: (InventorySlot | null)[], selectedHotbar?: number, equipment?: EquipmentSlots) => void;
+  setInventory: (slots: (InventorySlot | null)[], selectedHotbar?: number, equipment?: EquipmentSlots, pickedUp?: PickedUpItem[]) => void;
+  dismissPickupNotice: (id: number) => void;
   setFocusedDrop: (drop: WorldDropData | null) => void;
   setTelemetry: (telemetry: LocalPlayerTelemetry) => void;
 
@@ -168,6 +174,7 @@ export const useAppStore = create<AppState>()((set) => ({
   chatOpen: false,
   selectedHotbar: 0,
   inventory: createEmptyInventory(),
+  pickupNotices: [],
   worldDrops: [],
   flotsam: [],
   focusedDrop: null,
@@ -195,13 +202,17 @@ export const useAppStore = create<AppState>()((set) => ({
   setPointerLocked: (pointerLocked) => set({ pointerLocked }),
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setSelectedHotbar: (selectedHotbar) => set({ selectedHotbar }),
-  setInventory: (slots, selectedHotbar, equipment) =>
+  setInventory: (slots, selectedHotbar, equipment, pickedUp) =>
     set((state) => ({
       inventory: slots,
+      pickupNotices: pickedUp?.length
+        ? [...state.pickupNotices, ...pickedUp.map((item) => ({ ...item, id: ++nextPickupNoticeId }))]
+        : state.pickupNotices,
       equipment: equipment ?? state.equipment,
       selectedHotbar:
         typeof selectedHotbar === 'number' ? selectedHotbar : state.selectedHotbar,
     })),
+  dismissPickupNotice: (id) => set((state) => ({ pickupNotices: state.pickupNotices.filter((notice) => notice.id !== id) })),
   setFocusedDrop: (focusedDrop) => set({ focusedDrop }),
   setTelemetry: (telemetry) => set({ telemetry }),
 
@@ -219,6 +230,7 @@ export const useAppStore = create<AppState>()((set) => ({
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),
+      pickupNotices: [],
       worldDrops: [],
       flotsam: [],
       focusedDrop: null,
@@ -257,6 +269,7 @@ export const useAppStore = create<AppState>()((set) => ({
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),
+      pickupNotices: [],
       worldDrops: [],
       flotsam: [],
       focusedDrop: null,
@@ -290,6 +303,7 @@ export const useAppStore = create<AppState>()((set) => ({
       pointerLocked: false,
       chatOpen: false,
       inventory: createEmptyInventory(),
+      pickupNotices: [],
       worldDrops: [],
       flotsam: [],
       focusedDrop: null,

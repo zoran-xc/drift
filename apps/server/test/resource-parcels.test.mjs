@@ -73,6 +73,28 @@ test('drop and reclaim legacy inventory as capped crates, including the remainde
   assert.equal(state.drops.size, 0);
 });
 
+test('pickup reports only the amount accepted when a parcel does not fit', () => {
+  const state = new WorldRoomState();
+  state.players.set('p', { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 });
+  const parcel = drop('parcel', 'plank', 5);
+  state.drops.set(parcel.id, parcel);
+  const player = { inventory: [{ itemId: 'plank', count: RESOURCE_STACK_LIMIT - 2 }] };
+  const pickups = [];
+  const client = {};
+  const context = {
+    state, snapshot: { players: { p: player } }, worldTimeMs: 1000,
+    sendInventoryToClient(recipient, userId, pickedUp) { pickups.push([recipient, userId, pickedUp]); },
+    sendSystemMessageToClient() {},
+  };
+
+  processPickupDrop(context, client, 'p', { dropId: parcel.id });
+  processPickupDrop(context, client, 'p', { dropId: parcel.id });
+
+  assert.equal(player.inventory[0].count, RESOURCE_STACK_LIMIT);
+  assert.equal(state.drops.get(parcel.id).count, 3);
+  assert.deepEqual(pickups, [[client, 'p', [{ itemId: 'plank', count: 2 }]]]);
+});
+
 test('a full drop list preserves both existing parcels and the attempted inventory drop', () => {
   const state = new WorldRoomState();
   state.players.set('p', { x: 0, y: .3, z: 0, yaw: 0, posture: 'stand' });
