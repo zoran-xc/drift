@@ -33,6 +33,7 @@ export class PlayerRoomState extends Schema {
   hookX = 0;
   hookY = 0;
   hookZ = 0;
+  hookHasCatch = false;
 }
 
 defineTypes(PlayerRoomState, {
@@ -63,6 +64,7 @@ defineTypes(PlayerRoomState, {
   hookZ: 'number',
   downedSeconds: 'number',
   reviveProgress: 'number',
+  hookHasCatch: 'boolean',
 });
 
 export class FlotsamRoomState extends Schema {

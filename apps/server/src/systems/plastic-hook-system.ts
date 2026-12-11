@@ -38,6 +38,7 @@ export class PlasticHooks {
     if (cast) for (const id of cast.caught) this.owners.delete(id);
     this.casts.delete(player.userId);
     player.hookPhase = '';
+    player.hookHasCatch = false;
   }
 
   cancel(player: PlayerRoomState): void { this.clear(player); }
@@ -158,7 +159,14 @@ export class PlasticHooks {
           cast.caught.add(target.id);
           this.owners.set(target.id, id);
         }
-        for (const targetId of cast.caught) targets.get(targetId)?.move(player.hookX, player.hookZ);
+        let hasCatch = false;
+        for (const targetId of cast.caught) {
+          const target = targets.get(targetId);
+          if (!target) continue;
+          target.move(player.hookX, player.hookZ);
+          hasCatch = true;
+        }
+        player.hookHasCatch = hasCatch;
       } else if (ctx.raft) {
         player.hookY = ctx.raft.origin.y + RAFT_DECK_TOP_Y + .03;
       }

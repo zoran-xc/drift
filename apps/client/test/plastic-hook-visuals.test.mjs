@@ -15,7 +15,7 @@ function center(position, row) {
   return point.divideScalar(6);
 }
 
-test('hook tips down in flight and its thick sagging rope follows both exact anchors', async t => {
+test('hook rolls gently on release, rocks with waves, and tips its claw down only with a catch', async t => {
   const vite = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
     optimizeDeps: { noDiscovery: true },
@@ -51,7 +51,9 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
   t.after(() => visuals.dispose());
   const anchor = new Vector3(0, 1.6, 0);
   const player = { userId: 'player', hookPhase: 'air', hookX: 3, hookY: 2, hookZ: -4 };
-  const update = () => visuals.update([player], 'player', camera, .05, () => 0, (id, out) => {
+  let tide = 0, slopeX = 0, slopeZ = 0;
+  const surface = (x, z) => tide + slopeX * (x - player.hookX) + slopeZ * (z - player.hookZ);
+  const update = () => visuals.update([player], 'player', camera, .05, surface, (id, out) => {
     assert.equal(id, 'player');
     out.copy(anchor);
     return true;
@@ -67,7 +69,12 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
 
   const shaft = new Vector3(1, 0, 0).applyQuaternion(hook.quaternion);
   const clawCurve = new Vector3(0, 0, 1).applyQuaternion(hook.quaternion);
-  assert(shaft.y < -.5 && clawCurve.y < -.5);
+  assert(shaft.y < -.12 && shaft.y > -.45);
+  assert(clawCurve.y > -.4);
+  const release = hook.quaternion.clone();
+  for (let frame = 0; frame < 4; frame++) update();
+  const releaseRoll = release.angleTo(hook.quaternion);
+  assert(releaseRoll > .06 && releaseRoll < .2);
   const positions = rope.geometry.getAttribute('position');
   const normals = rope.geometry.getAttribute('normal'), indices = rope.geometry.getIndex();
   const a = new Vector3().fromBufferAttribute(positions, indices.getX(0));
@@ -90,6 +97,26 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
   player.hookPhase = 'water';
   for (let frame = 0; frame < 12; frame++) update();
   assert(Math.abs(hook.position.y - .055) < 1e-3);
-  visuals.update([], 'player', camera, .05, () => 0);
+  const calm = hook.quaternion.clone();
+  assert(Math.abs(shaft.set(1, 0, 0).applyQuaternion(calm).y) < .02);
+  assert(Math.abs(clawCurve.set(0, 0, 1).applyQuaternion(calm).y) < .02);
+
+  tide = .08;
+  slopeX = .18;
+  slopeZ = -.11;
+  for (let frame = 0; frame < 10; frame++) update();
+  assert(Math.abs(hook.position.y - .135) < 1e-3);
+  assert(shaft.set(1, 0, 0).applyQuaternion(hook.quaternion).y > .12);
+  assert(hook.quaternion.angleTo(calm) < .35);
+  assert(center(positions, 28).distanceTo(tail.getWorldPosition(new Vector3())) < 1e-5);
+
+  player.hookHasCatch = true;
+  update();
+  assert(clawCurve.set(0, 0, 1).applyQuaternion(hook.quaternion).y > -.95, 'the catch transition is eased');
+  for (let frame = 0; frame < 12; frame++) update();
+  assert(shaft.set(1, 0, 0).applyQuaternion(hook.quaternion).y < -.1);
+  assert(clawCurve.set(0, 0, 1).applyQuaternion(hook.quaternion).y < -.95);
+  assert(center(positions, 28).distanceTo(tail.getWorldPosition(new Vector3())) < 1e-5);
+  visuals.update([], 'player', camera, .05, surface);
   assert.equal(scene.children.length, 0);
 });

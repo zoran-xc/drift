@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dampFloatingY, type SampleSurfaceHeight } from './floating-pose.js';
 import type { RoomPlayerVisual } from './remote-players.js';
 import { HookRope } from './hook-rope.js';
 import { createPlasticHookModel } from './plastic-hook-model.js';
@@ -7,7 +8,7 @@ type CastVisual = {
   hook: THREE.Group;
   rope: HookRope;
   tail?: THREE.Object3D;
-  sampledY: number;
+  flightTime: number;
   fallSpeed: number;
 };
 
@@ -22,6 +23,7 @@ export class PlasticHookVisuals {
   private readonly exit = new THREE.Vector3();
   private readonly tail = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
+  private readonly motion = new THREE.Vector3();
   private readonly head = new THREE.Vector3();
   private readonly curve = new THREE.Vector3();
   private readonly sideways = new THREE.Vector3();
@@ -31,7 +33,7 @@ export class PlasticHookVisuals {
   constructor(private readonly scene: THREE.Scene) {}
 
   update(players: readonly RoomPlayerVisual[], self: string | null, camera: THREE.Camera, dt: number,
-    surface: (x: number, z: number) => number, getRopeOrigin?: HookRopeOrigin): void {
+    surface: SampleSurfaceHeight, getRopeOrigin?: HookRopeOrigin): void {
     this.active.clear();
     for (const player of players) {
       const phase = player.hookPhase;
@@ -46,7 +48,7 @@ export class PlasticHookVisuals {
         const hook = this.model.group.clone();
         hook.position.copy(this.dest);
         this.scene.add(hook, rope.mesh);
-        visual = { hook, rope, tail: hook.getObjectByName('hook-rope-tail'), sampledY: this.dest.y, fallSpeed: 0 };
+        visual = { hook, rope, tail: hook.getObjectByName('hook-rope-tail'), flightTime: 0, fallSpeed: 0 };
         this.casts.set(player.userId, visual);
       }
 
@@ -61,27 +63,51 @@ export class PlasticHookVisuals {
       }
       const { hook, rope, tail } = visual;
       const blend = -Math.expm1(-19 * dt);
-      const sampleFall = dt > 0 ? THREE.MathUtils.clamp((visual.sampledY - this.dest.y) / dt, -12, 16) : 0;
-      visual.fallSpeed = THREE.MathUtils.lerp(visual.fallSpeed, sampleFall, -Math.expm1(-8 * dt));
-      visual.sampledY = this.dest.y;
+      this.motion.copy(hook.position);
       hook.position.lerp(this.dest, blend);
-      this.forward.subVectors(hook.position, this.origin);
-      this.forward.y = 0;
-      if (this.forward.lengthSq() < .0001) this.forward.set(-Math.sin(player.yaw ?? 0), 0, -Math.cos(player.yaw ?? 0));
-      else this.forward.normalize();
+      if (phase === 'water') hook.position.y = dampFloatingY(this.motion.y, this.dest.y, .075, dt);
+      this.motion.subVectors(hook.position, this.motion);
+      this.forward.subVectors(hook.position, this.origin).setY(0);
+      const distance = this.forward.length();
+      if (distance < .01) this.forward.set(-Math.sin(player.yaw ?? 0), 0, -Math.cos(player.yaw ?? 0));
+      else this.forward.divideScalar(distance);
+      this.curve.set(-this.forward.z, 0, this.forward.x);
 
-      // +X is shaft-to-head; +Z is the claw bend. Keep the weighted end below
-      // the rope tail, and let the hook nod farther down as it falls.
-      const pitch = phase === 'air' ? THREE.MathUtils.clamp(.76 + .047 * visual.fallSpeed, .50, 1.28)
-        : phase === 'water' ? .13 : 0;
-      const cos = Math.cos(pitch), sin = Math.sin(pitch);
-      this.head.copy(this.forward).multiplyScalar(cos).setY(-sin);
-      if (phase === 'deck') this.curve.set(-this.forward.z, 0, this.forward.x);
-      else this.curve.copy(this.forward).multiplyScalar(-sin).setY(-cos);
+      // Local +X points to the weighted head and +Z is the claw bend.
+      let pitch = 0;
+      let roll = 0;
+      if (phase === 'air') {
+        const fall = dt > 0 ? THREE.MathUtils.clamp(-this.motion.y / dt, -12, 16) : 0;
+        visual.fallSpeed = THREE.MathUtils.damp(visual.fallSpeed, fall, 8, dt);
+        const ropeSlope = Math.atan2(hook.position.y - this.origin.y, distance);
+        pitch = THREE.MathUtils.clamp(.24 + .30 * ropeSlope + .034 * visual.fallSpeed, -.28, .72);
+        const lateralSpeed = dt > 0 ? this.motion.dot(this.curve) / dt : 0;
+        const age = visual.flightTime;
+        // A damped roll impulse from the wrist at release.
+        roll = THREE.MathUtils.clamp(.18 + 1.45 * age * Math.exp(-3.8 * age) + .028 * lateralSpeed, -.55, .55);
+        visual.flightTime += dt;
+      } else {
+        visual.flightTime = 0;
+        visual.fallSpeed = 0;
+        if (phase === 'water' && player.hookHasCatch) {
+          pitch = .13;
+          roll = Math.PI / 2;
+        } else if (phase === 'water') {
+          const { x, z } = hook.position;
+          const radius = .16;
+          const dx = this.forward.x * radius, dz = this.forward.z * radius;
+          pitch = THREE.MathUtils.clamp(Math.atan((surface(x - dx, z - dz) - surface(x + dx, z + dz)) / (2 * radius)), -.24, .24);
+          roll = THREE.MathUtils.clamp(Math.atan((surface(x + dz, z - dx) - surface(x - dz, z + dx)) / (2 * radius)), -.24, .24);
+        }
+      }
+
+      this.head.copy(this.forward).multiplyScalar(Math.cos(pitch)).setY(-Math.sin(pitch));
+      this.sideways.crossVectors(this.curve, this.head);
+      this.curve.multiplyScalar(Math.cos(roll)).addScaledVector(this.sideways, -Math.sin(roll));
       this.sideways.crossVectors(this.curve, this.head);
       this.orientation.setFromRotationMatrix(this.rotation.makeBasis(this.head, this.sideways, this.curve));
       if (initialized) hook.quaternion.copy(this.orientation);
-      else hook.quaternion.slerp(this.orientation, blend);
+      else hook.quaternion.slerp(this.orientation, -Math.expm1(-(phase === 'water' ? 10 : 14) * dt));
 
       if (tail) tail.getWorldPosition(this.tail);
       else hook.localToWorld(this.tail.set(-.194, 0, -.05));

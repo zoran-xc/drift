@@ -82,6 +82,7 @@ interface RemotePlayerLike {
   hookX?: unknown;
   hookY?: unknown;
   hookZ?: unknown;
+  hookHasCatch?: unknown;
   hp?: unknown;
   hunger?: unknown;
   thirst?: unknown;
@@ -283,6 +284,7 @@ function extractPlayersFromState(
       hookX: finiteOr(raw.hookX, 0),
       hookY: finiteOr(raw.hookY, 0),
       hookZ: finiteOr(raw.hookZ, 0),
+      hookHasCatch: raw.hookHasCatch === true,
     });
   };
 

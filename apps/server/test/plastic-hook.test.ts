@@ -121,6 +121,7 @@ test('each launch charges once, even when empty; duplicate and invalid actions d
 test('right-click drops dragged debris and parcels at their current position without collecting them', () => {
   const r = rig();
   r.cast();
+  assert.equal(r.player.hookHasCatch, false);
   const z = r.player.hookZ;
   const body = Object.assign(new FlotsamRoomState(), { kind: 'plank', x: -.2, z });
   const parcel = Object.assign(new WorldDropState(), { id: 'parcel', x: .2, z, itemId: 'plank', count: 2, phase: 'floating' });
@@ -133,10 +134,12 @@ test('right-click drops dragged debris and parcels at their current position wit
   r.frames(8);
   assert.equal(r.player.hookZ, stopped, 'releasing left mouse stops reeling');
   assert.ok(body.z > z && parcel.z > z);
+  assert.equal(r.player.hookHasCatch, true);
   const at = [body.x, body.z, parcel.x, parcel.z];
   assert.equal(r.hooks.input(r.player, r.save, { kind: 'cancel' }), true);
   r.frames(20);
   assert.equal(r.player.hookPhase, '');
+  assert.equal(r.player.hookHasCatch, false);
   assert.deepEqual([body.x, body.z, parcel.x, parcel.z], at);
   assert.equal(body.active, true);
   assert.equal(r.state.drops.has(parcel.id), true);
@@ -147,6 +150,7 @@ test('right-click drops dragged debris and parcels at their current position wit
   r.reel();
   r.frames(80);
   assert.equal(r.save.inventory[0]?.count, 11, 'the released cargo can be caught again');
+  assert.equal(r.player.hookHasCatch, false);
   assert.equal(r.save.inventory[3]?.durability, 38);
 });
 

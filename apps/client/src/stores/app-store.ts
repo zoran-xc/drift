@@ -47,6 +47,7 @@ export interface RoomPlayerItem {
   hookX?: number;
   hookY?: number;
   hookZ?: number;
+  hookHasCatch?: boolean;
 }
 
 export interface LocalPlayerTelemetry {

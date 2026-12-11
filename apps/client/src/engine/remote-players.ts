@@ -41,6 +41,7 @@ export interface RoomPlayerVisual {
   hookX?: number;
   hookY?: number;
   hookZ?: number;
+  hookHasCatch?: boolean;
   avatarDna?: AvatarDNA;
 }
 
