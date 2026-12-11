@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, getItemWaterBody,
+  WATER_IMPACT_PROFILES, WORLD_GRAVITY_MPS2, getWorldDropBody,
   getWaveHeight, type GraphicsQuality, type SeaState, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { appendBoxWaterline, type WaterlineProbe } from './waterline-probes.js';
@@ -229,12 +229,12 @@ export class OceanContactEffects {
       if (d.phase) {
         if (nearby && impactAt > 0 && impactAt !== previous?.waterImpactAt &&
             age >= -500 && age <= 500) {
-          this.impact(d.x, d.z, 0.68, getItemWaterBody(d.itemId).material, d.waterImpactSpeed ?? 0);
+          this.impact(d.x, d.z, 0.68, getWorldDropBody(d.itemId, d.count, d.boxed).waterBody.material, d.waterImpactSpeed ?? 0);
           accepted += 1;
         }
       } else if (nearby && !d.onRaft &&
           (previous?.raft || (!previous && now - d.createdAt >= -1000 && now - d.createdAt <= 2200))) {
-        this.triggerImpact(d.x, d.z, 0.68, getItemWaterBody(d.itemId).material);
+        this.triggerImpact(d.x, d.z, 0.68, getWorldDropBody(d.itemId, d.count, d.boxed).waterBody.material);
         accepted += 1;
       }
       if (previous) {

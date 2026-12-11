@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
-  getWorldDropBody, PLASTIC_HOOK_ID, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
+  GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getWaveHeight,
+  getWorldDropBody, PLASTIC_HOOK_ID, isParcelResource, isWorldDropBoxed,
   type ConstructData, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { createResourceDropModel } from './resource-drop-model.js';
@@ -87,9 +87,10 @@ export class DropsRenderer {
   }
 
   private modelKey(drop: WorldDropData): string | null {
+    if (isWorldDropBoxed(drop.itemId, drop.count, drop.boxed)) return `crate:${drop.itemId}:${drop.boxed === true ? "wood" : "legacy"}`;
     if (isParcelResource(drop.itemId)) {
-      const shape = isResourceParcel(drop.itemId, drop.count) ? RESOURCE_PARCEL_MIN : drop.count;
-      const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
+      const shape = Math.min(4, drop.count);
+      const look = Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
     return drop.itemId === PLASTIC_HOOK_ID || drop.itemId === 'rope' || isSalvageItem(drop.itemId) ? drop.itemId : null;
@@ -105,13 +106,13 @@ export class DropsRenderer {
 
       const existing = this.entries.get(drop.id);
       const modelKey = this.modelKey(drop);
-      const physics = getWorldDropBody(drop.itemId, drop.count);
+      const scale = isWorldDropBoxed(drop.itemId, drop.count, drop.boxed) || isParcelResource(drop.itemId) ? 1 : getStackScale(drop.count);
+      const physics = getWorldDropBody(drop.itemId, drop.count, drop.boxed);
       if (existing && existing.data.itemId === drop.itemId && existing.modelKey === modelKey) {
         const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
         if (existing.group.parent !== targetParent) {
           targetParent.add(existing.group);
         }
-        const scale = isParcelResource(drop.itemId) ? 1 : getStackScale(drop.count);
         existing.group.scale.setScalar(scale);
         existing.needsSnap ||= existing.data.phase !== drop.phase;
         if (existing.data.count !== drop.count) {
@@ -132,7 +133,7 @@ export class DropsRenderer {
       }
 
       const group = this.createDropGroup(drop, modelKey);
-      group.scale.setScalar(isParcelResource(drop.itemId) ? 1 : getStackScale(drop.count));
+      group.scale.setScalar(scale);
       group.position.set(drop.x, drop.y, drop.z);
       const targetParent = drop.onRaft ? this.raftMountGroup : this.scene;
       targetParent.add(group);
@@ -372,7 +373,7 @@ export class DropsRenderer {
     if (modelKey) {
       let model = this.solidModels.get(modelKey);
       if (!model) {
-        const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8);
+        const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8, drop.boxed);
         model ??= resource ?? (isSalvageItem(drop.itemId)
           ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
         if (model) this.solidModels.set(modelKey, model);

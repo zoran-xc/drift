@@ -118,6 +118,7 @@ interface PlayersMapLike {
 }
 
 interface RemoteDropLike {
+  boxed?: unknown;
   id?: unknown;
   itemId?: unknown;
   count?: unknown;
@@ -318,6 +319,7 @@ function extractDropsFromState(state: WorldRoomStateLike | undefined): WorldDrop
       id,
       itemId,
       count: finiteOr(raw.count, 1),
+      ...(typeof raw.boxed === 'boolean' ? { boxed: raw.boxed } : {}),
       x: finiteOr(raw.x, 0),
       y: finiteOr(raw.y, 0),
       z: finiteOr(raw.z, 0),
@@ -733,9 +735,9 @@ export function sendInventoryEquipmentMove(payload: InventoryEquipmentMovePayloa
   activeRoom?.send(ClientMessage.INVENTORY_EQUIPMENT_MOVE, payload);
 }
 
-export function sendInventoryDrop(slot: number, count = 1, chargeLevel: NonNullable<InventoryDropPayload['chargeLevel']> = 1): void {
+export function sendInventoryDrop(slot: number, count = 1, chargeLevel: NonNullable<InventoryDropPayload['chargeLevel']> = 1, raw = false): void {
   if (!activeRoom) return;
-  const payload: InventoryDropPayload = { slot, count, chargeLevel };
+  const payload: InventoryDropPayload = { slot, count, chargeLevel, raw };
   activeRoom.send(ClientMessage.INVENTORY_DROP, payload);
 }
 

@@ -4,9 +4,9 @@ import {
   createInitialWorldSnapshot, GAME_CONFIG, getWorldDropBody, isResourceParcel, migrateWorldSnapshot, MAX_WORLD_DROPS, RESOURCE_STACK_LIMIT,
 } from '@drift/shared';
 import { addItemToInventory, moveInventorySlot, normalizeInventory } from '../dist/systems/inventory-system.js';
-import { mergeTouchingParcels, releaseWorldDrop } from '../dist/systems/world-drop-system.js';
+import { mergeTouchingParcels, releaseWorldDrop, saveWorldDrop, stepWorldDrop } from '../dist/systems/world-drop-system.js';
 import { processInventoryDrop, processPickupDrop } from '../dist/rooms/world-room-inventory.js';
-import { WorldRoomState } from '../dist/rooms/world-state.js';
+import { WorldDropState, WorldRoomState } from '../dist/rooms/world-state.js';
 
 const drop = (id, itemId, count, x = 0, phase = 'floating') => ({
   id, itemId, count, x, y: GAME_CONFIG.SEA_LEVEL, z: 0, vx: 0, vy: 0, vz: 0,
@@ -51,7 +51,7 @@ test('upper limit, same surface and physical contact gate carton merging', () =>
   assert.deepEqual(removed, ['g']);
 });
 
-test('drop and reclaim legacy inventory as capped parcels, without losing the loose remainder', () => {
+test('drop and reclaim legacy inventory as capped crates, including the remainder', () => {
   const state = new WorldRoomState();
   state.players.set('p', { x: 0, y: .3, z: 0, yaw: 0, posture: 'stand' });
   const player = { inventory: [{ itemId: 'plank', count: 44 }, null, null] };
@@ -62,7 +62,7 @@ test('drop and reclaim legacy inventory as capped parcels, without losing the lo
   processInventoryDrop(context, {}, 'p', { slot: 0, count: 44 });
   assert.deepEqual(player.inventory, [null, null, null]);
   const parcels = [...state.drops.values()];
-  assert.deepEqual(parcels.map(x => x.count), [20, 20, 4]);
+  assert.deepEqual(parcels.map(x => [x.count, x.boxed]), [[20, true], [20, true], [4, true]]);
   assert.ok(Math.abs(parcels[0].x - parcels[2].x) > .1);
   context.worldTimeMs += 500;
   for (const parcel of parcels) {
@@ -152,4 +152,46 @@ test('three-row inventory retains occupied legacy cells as take-only', () => {
   assert.deepEqual(legacy[11], { itemId: 'plastic', count: 12 });
   assert.equal(moveInventorySlot(legacy, 11, 27), false);
   assert.deepEqual(normalizeInventory(legacy).slice(27), [{ itemId: 'tool_hammer', count: 1 }]);
+});
+
+test('default throws enclose one item; raw dense throws sink and keep their representation across saves', () => {
+  const state = new WorldRoomState();
+  state.players.set('p', { x: -12, y: .3, z: -12, yaw: 0, pitch: 0, posture: 'stand' });
+  const player = { inventory: [
+    { itemId: 'stone', count: 3 }, { itemId: 'scrap', count: 3 }, { itemId: 'plank', count: 8 },
+    { itemId: 'tool_plastic_hook', count: 1, durability: 17 },
+  ] };
+  const snapshot = createInitialWorldSnapshot({ name: 'Drop crates', worldSeed: 70431 });
+  const context = {
+    state, snapshot: { players: { p: player }, constructs: [] }, worldTimeMs: 10,
+    sendInventoryToClient() {}, sendSystemMessageToClient() {},
+  };
+  processInventoryDrop(context, {}, 'p', { slot: 0 });
+  processInventoryDrop(context, {}, 'p', { slot: 0, count: 2, raw: true });
+  processInventoryDrop(context, {}, 'p', { slot: 1, count: 3, raw: true });
+  processInventoryDrop(context, {}, 'p', { slot: 2, count: 8, raw: true });
+  processInventoryDrop(context, {}, 'p', { slot: 3 });
+  const drops = [...state.drops.values()];
+  assert.deepEqual(drops.map(({ boxed, count }) => [boxed, count]), [[true, 1], [false, 2], [false, 3], [false, 8], [true, 1]]);
+  assert.equal(getWorldDropBody('plank', 8, false).radius, getWorldDropBody('plank', 1, false).radius);
+  for (let i = 0; i < 40; i++) {
+    for (const body of drops) stepWorldDrop(body, undefined, snapshot.worldSeed, .025, 25 * i);
+  }
+  assert.deepEqual(drops.map(({ phase }) => phase), ['floating', 'sinking', 'sinking', 'floating', 'floating']);
+  const saved = drops.map(saveWorldDrop);
+  const restored = migrateWorldSnapshot({ ...snapshot, drops: saved }).drops;
+  assert.deepEqual(restored, saved);
+  const networkDrop = new WorldDropState();
+  for (const data of restored) {
+    const schemaDrop = Object.assign(new WorldDropState(), data);
+    networkDrop.decode(schemaDrop.encodeAll());
+    assert.equal(networkDrop.boxed, data.boxed, 'false is encoded explicitly, not a legacy missing value');
+  }
+
+  // Reclaim a worn tool using the same path as an ordinary pickup, after restoration.
+  const tool = Object.assign(new WorldDropState(), restored[4]);
+  state.drops.set(tool.id, tool);
+  context.worldTimeMs += 500;
+  processPickupDrop(context, {}, 'p', { dropId: tool.id });
+  assert.deepEqual(player.inventory[0], { itemId: 'tool_plastic_hook', count: 1, durability: 17 });
 });

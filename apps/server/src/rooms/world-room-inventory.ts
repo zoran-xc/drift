@@ -76,7 +76,7 @@ export function processInventoryEquipmentMove(
         yaw: actor.yaw + (index - (plan.overflow.length - 1) / 2) * .3,
       };
       drops.push(Object.assign(
-        new WorldDropState(), releaseWorldDrop(item.itemId, aim, ctx.snapshot.constructs[0], 1),
+        new WorldDropState(), releaseWorldDrop(item.itemId, aim, ctx.snapshot.constructs[0], 1, 1, true),
         { id: randomUUID(), count: 1, createdAt: ctx.worldTimeMs, throwerId: userId, durability: item.durability },
       ));
     }
@@ -121,7 +121,7 @@ export function processInventoryDrop(
       : playerState;
     const drop = Object.assign(
       new WorldDropState(),
-      releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count, payload.chargeLevel),
+      releaseWorldDrop(removed.itemId, aim, ctx.snapshot.constructs[0], count, payload.chargeLevel, !payload.raw),
       { id: randomUUID(), count, createdAt: ctx.worldTimeMs, throwerId: userId, durability: removed.durability },
     );
     ctx.state.drops.set(drop.id, drop);

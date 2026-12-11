@@ -105,6 +105,8 @@ export interface InventoryDropPayload {
   count?: number;
   /** The charge affects speed only. Omitted or dragged drops use the lowest tier. */
   chargeLevel?: DropChargeLevel;
+  /** Explicit raw throw: discard the item itself instead of enclosing it in a crate. */
+  raw?: boolean;
 }
 
 export interface PickupDropPayload {
@@ -121,6 +123,7 @@ export interface WorldDropData {
   id: string;
   itemId: string;
   count: number;
+  boxed?: boolean;
   x: number;
   y: number;
   z: number;

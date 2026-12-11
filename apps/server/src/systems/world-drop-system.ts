@@ -42,6 +42,7 @@ const THROW_UP_BIAS = [0.09, 0.11, 0.14, 0.18] as const;
 export interface DropPhysics extends Vec3 {
   itemId: string;
   count?: number;
+  boxed?: boolean;
   vx: number;
   vy: number;
   vz: number;
@@ -53,9 +54,9 @@ export interface DropPhysics extends Vec3 {
 
 export function releaseWorldDrop(
   itemId: string, player: Vec3 & { yaw: number; pitch?: number; posture: PlayerPosture },
-  construct: ConstructData | undefined, count = 1, chargeLevel: DropChargeLevel = 1,
+  construct: ConstructData | undefined, count = 1, chargeLevel: DropChargeLevel = 1, boxed?: boolean,
 ): DropPhysics {
-  const { halfHeight, radius } = getWorldDropBody(itemId, count);
+  const { halfHeight, radius } = getWorldDropBody(itemId, count, boxed);
   const shoulder = player.posture === 'swim' ? .63 : getPlayerEyeHeight(player.posture) - .25;
   const yaw = player.yaw;
   const pitch = Math.max(-1.14, Math.min(.94, player.pitch ?? 0));
@@ -76,7 +77,7 @@ export function releaseWorldDrop(
   const horizontal = speed * Math.cos(elevation);
   const body: DropPhysics = {
     x: release.x, y: release.y + halfHeight, z: release.z,
-    itemId, count, vx: forwardX * horizontal, vy: Math.sin(elevation) * speed, vz: forwardZ * horizontal,
+    itemId, count, ...(boxed === undefined ? {} : { boxed }), vx: forwardX * horizontal, vy: Math.sin(elevation) * speed, vz: forwardZ * horizontal,
     phase: 'air', onRaft: false, waterImpactAt: 0, waterImpactSpeed: 0,
   };
   if (body.y <= GAME_CONFIG.SEA_LEVEL + halfHeight) enterWater(body);
@@ -84,7 +85,7 @@ export function releaseWorldDrop(
 }
 
 function enterWater(body: DropPhysics): void {
-  const { waterBody: mass } = getWorldDropBody(body.itemId, body.count ?? 1);
+  const { waterBody: mass } = getWorldDropBody(body.itemId, body.count ?? 1, body.boxed);
   body.vx *= 0.35;
   body.vz *= 0.35;
   body.vy = Math.max(-8, Math.min(body.vy, 0));
@@ -209,7 +210,7 @@ export function stepWorldDrop(
   body: DropPhysics, construct: ConstructData | undefined, seed: number, dt: number, worldTimeMs: number,
   deckWave?: DeckWaveSample,
 ): void {
-  const { radius, halfHeight, waterBody: mass } = getWorldDropBody(body.itemId, body.count ?? 1);
+  const { radius, halfHeight, waterBody: mass } = getWorldDropBody(body.itemId, body.count ?? 1, body.boxed);
   if (body.phase === 'floating') {
     const afloatY = GAME_CONFIG.SEA_LEVEL + getFloatingCenterOffset(mass, halfHeight);
     const lift = getBuoyancyRatio(getBodyDensity(mass), 1) - 1;
@@ -306,21 +307,21 @@ function stepAirDrop(body: DropPhysics, construct: ConstructData | undefined, se
 }
 
 export function saveWorldDrop(body: DropPhysics & Pick<WorldDropSaveData, 'id' | 'count' | 'createdAt' | 'durability'>): WorldDropSaveData {
-  const { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, durability } = body;
-  return { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(Number.isFinite(durability) ? { durability } : {}) };
+  const { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, durability, boxed } = body;
+  return { id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed, ...(boxed === undefined ? {} : { boxed }), ...(Number.isFinite(durability) ? { durability } : {}) };
 }
 
 type ParcelDrop = DropPhysics & { id: string; count: number; createdAt: number };
 
 export function setWorldDropCount(body: ParcelDrop, count: number): void {
   if (body.phase === 'raft' || body.phase === 'settled') {
-    body.y += getWorldDropBody(body.itemId, count).halfHeight - getWorldDropBody(body.itemId, body.count).halfHeight;
+    body.y += getWorldDropBody(body.itemId, count, body.boxed).halfHeight - getWorldDropBody(body.itemId, body.count, body.boxed).halfHeight;
   }
   body.count = count;
 }
 
 export function mergeTouchingParcels(bodies: Iterable<ParcelDrop>, remove: (id: string) => void, worldTimeMs: number): void {
-  const candidates = [...bodies].filter(body => isResourceParcel(body.itemId, body.count)
+  const candidates = [...bodies].filter(body => body.boxed === undefined && isResourceParcel(body.itemId, body.count)
     && worldTimeMs - body.createdAt >= DROP_INTERACTION_GRACE_MS
     && (body.phase === 'floating' || body.phase === 'raft' || body.phase === 'settled'));
   for (const [i, destination] of candidates.entries()) {

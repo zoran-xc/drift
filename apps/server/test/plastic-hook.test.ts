@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInitialPlayerSave, PLASTIC_HOOK_ID } from '@drift/shared';
-import { FlotsamRoomState, PlayerRoomState, WorldRoomState } from '../src/rooms/world-state.js';
+import { FlotsamRoomState, PlayerRoomState, WorldDropState, WorldRoomState } from '../src/rooms/world-state.js';
 import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
 import { addItemToInventory } from '../src/systems/inventory-system.js';
 import { tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
@@ -77,4 +77,20 @@ test('one remaining use breaks the hook on delivery; a full bag keeps the salvag
     assert.equal(r.save.inventory[3]?.durability, full ? 1 : undefined);
     if (!full) assert.equal(r.save.inventory[3], null);
   }
+});
+
+test('hook retrieves placed crate contents and wear, but cannot grab the sinking raw counterpart', () => {
+  const r = rig();
+  r.cast();
+  const z = r.player.hookZ;
+  for (const [id, x, boxed, phase, itemId, durability] of [
+    ['crate', -.2, true, 'floating', PLASTIC_HOOK_ID, 11],
+    ['raw', .2, false, 'sinking', 'stone', undefined],
+  ] as const) {
+    r.state.drops.set(id, Object.assign(new WorldDropState(), { id, x, z, boxed, phase, itemId, durability }));
+  }
+  r.reel();
+  r.frames(80);
+  assert.deepEqual([...r.state.drops.keys()], ['raw']);
+  assert.deepEqual(r.save.inventory[4], { itemId: PLASTIC_HOOK_ID, count: 1, durability: 11 });
 });

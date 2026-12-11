@@ -101,6 +101,7 @@ export class WorldDropState extends Schema {
   createdAt = 0;
   waterImpactAt = 0;
   waterImpactSpeed = 0;
+  boxed?: boolean;
   // Runtime-only owner for the post-release pickup grace; it is never sent to clients or saved.
   throwerId?: string;
   // Private server metadata, delivered only with the next owner's inventory sync.
@@ -119,6 +120,7 @@ defineTypes(WorldDropState, {
   phase: 'string',
   waterImpactAt: 'number',
   waterImpactSpeed: 'number',
+  boxed: 'boolean',
 });
 
 export class WorldRoomState extends Schema {

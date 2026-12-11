@@ -92,6 +92,8 @@ export interface WorldDropSaveData extends Vec3 {
   waterImpactAt: number;
   waterImpactSpeed: number;
   durability?: number;
+  /** Absent in legacy saves, which derive packaging from item and count. */
+  boxed?: boolean;
 }
 
 export interface WorldSnapshot {

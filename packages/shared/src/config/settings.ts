@@ -124,7 +124,7 @@ export const KEY_ACTION_META: readonly KeyActionMeta[] = [
   { action: 'secondaryAction', label: '操作二（副操作）', hint: '蓄力、副手动作或取消', group: 'actions' },
   { action: 'interact', label: '互动 / 拾取', group: 'actions' },
   { action: 'toggleInventory', label: '打开 / 关闭背包', group: 'actions' },
-  { action: 'dropItem', label: '丢弃物品', group: 'actions' },
+  { action: 'dropItem', label: '丢弃物品', hint: '默认装箱；Shift 丢出原物', group: 'actions' },
 
   { action: 'rotate', label: '旋转建筑', group: 'building' },
   { action: 'mirror', label: '镜像翻转', group: 'building' },

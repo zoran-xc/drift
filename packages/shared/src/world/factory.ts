@@ -34,12 +34,13 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
     const waterImpactSpeed = waterImpactAt && Number.isFinite(d.waterImpactSpeed)
       ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
     drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed,
+      ...(typeof d.boxed === 'boolean' ? { boxed: d.boxed } : {}),
       ...(typeof d.durability === 'number' && Number.isFinite(d.durability) && (ITEM_REGISTRY[itemId]?.maxDurability !== undefined || isWearableItem(itemId)) ? { durability: d.durability } : {}) });
   }
   return drops.flatMap(drop => {
     const counts = splitWorldDropCount(drop.itemId, drop.count);
     if (counts.length === 1) return [drop];
-    const originalHalfHeight = getWorldDropBody(drop.itemId, 1).halfHeight;
+    const originalHalfHeight = getWorldDropBody(drop.itemId, 1, drop.boxed).halfHeight;
     return counts.map((count, index) => {
       let id = drop.id;
       if (index > 0) {
@@ -47,7 +48,7 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
         do { id = `${drop.id.slice(0, 68)}-parcel-${suffix++}`; } while (seen.has(id));
         seen.add(id);
       }
-      const body = getWorldDropBody(drop.itemId, count);
+      const body = getWorldDropBody(drop.itemId, count, drop.boxed);
       return { ...drop, id, count, y: drop.y + body.halfHeight - originalHalfHeight };
     });
   });

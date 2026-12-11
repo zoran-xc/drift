@@ -20,6 +20,7 @@ export function useHudHotkeys(): void {
     const store = useAppStore.getState;
     const mac = /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
 
+    let rawThrow = false;
     const charge = createThrowCharge((level) => useThrowMeter.setState({ level }));
     const selection = (s: AppState) => {
       if (!s.inRoom || s.activeModal !== 'none' || s.chatOpen || s.paused || s.inventoryOpen) return null;
@@ -83,7 +84,10 @@ export function useHudHotkeys(): void {
         const held = selection(s);
         if (held) {
           event.preventDefault();
-          if (!event.repeat) charge.start(held, performance.now());
+          if (!event.repeat && !charge.isActive()) {
+            rawThrow = event.shiftKey;
+            charge.start(held, performance.now());
+          }
         }
         return;
       }
@@ -94,7 +98,7 @@ export function useHudHotkeys(): void {
     const onKeyUp = (event: KeyboardEvent): void => {
       if (event.code !== keyBindings.dropItem) return;
       const thrown = charge.release(selection(store()), performance.now());
-      if (thrown) sendInventoryDrop(thrown.slot, 1, thrown.level);
+      if (thrown) sendInventoryDrop(thrown.slot, 1, thrown.level, rawThrow);
     };
 
     const onWheel = (event: WheelEvent): void => {

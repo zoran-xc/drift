@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getPixelTexturePack } from './pixel-textures.js';
 
 let cartonMap: THREE.CanvasTexture | null = null;
 
@@ -25,14 +26,14 @@ function recycledCardboard(): THREE.CanvasTexture | null {
   return cartonMap;
 }
 
-export function createDropParcelModel(icon: THREE.Texture): {
+export function createDropParcelModel(icon: THREE.Texture, wooden = false): {
   group: THREE.Group;
   halfHeight: number;
   dispose: () => void;
 } {
-  const width = .353, height = .240, depth = .292;
+  const [width, height, depth] = wooden ? [.46, .29, .39] : [.353, .240, .292];
   const group = new THREE.Group();
-  group.name = 'recycled-drop-parcel';
+  group.name = wooden ? 'wooden-drop-crate' : 'recycled-drop-parcel';
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const standard = (opts: THREE.MeshStandardMaterialParameters) => {
@@ -40,8 +41,7 @@ export function createDropParcelModel(icon: THREE.Texture): {
     materials.add(material);
     return material;
   };
-  const cardboard = standard({ map: recycledCardboard(), roughness: 1 });
-  const tape = standard({ color: 0xaf8852, roughness: .68 });
+  const exterior = standard({ color: wooden ? 0xa88961 : 0xffffff, map: wooden ? getPixelTexturePack().raftDeckWood : recycledCardboard(), roughness: 1 });
   const fold = standard({ color: 0x765033, roughness: 1 });
   const paper = standard({ color: 0xe0d9bb, roughness: .93 });
   const ink = standard({ color: 0x6d796c, roughness: .88 });
@@ -68,18 +68,33 @@ export function createDropParcelModel(icon: THREE.Texture): {
       .5 + position.getY(i) / height * .68 - z / depth * .26);
   }
   body.clearGroups();
-  const box = mesh(body, cardboard);
+  const box = mesh(body, exterior);
   box.castShadow = box.receiveShadow = true;
   box.userData['pickupOutline'] = true;
 
-  const topFold = mesh(new THREE.BoxGeometry(width - .022, .0018, .003), fold);
-  topFold.position.y = height / 2;
-  const topTape = mesh(new THREE.BoxGeometry(.048, .003, depth - .004), tape);
-  topTape.position.set(-.021, height / 2 + .0009, 0);
-  const flapTape = new THREE.BoxGeometry(.048, .049, .003);
-  for (const side of [-1, 1]) {
-    const endTape = mesh(flapTape, tape);
-    endTape.position.set(-.021, height / 2 - .022, side * (depth / 2 - .0006));
+  if (wooden) {
+    const strap = standard({ color: 0x745134, roughness: .96 });
+    const faceBrace = new THREE.BoxGeometry(.041, height - .016, .010);
+    const lidBrace = new THREE.BoxGeometry(.041, .010, depth + .02);
+    const seam = new THREE.BoxGeometry(.0019, .002, depth - .01);
+    for (const x of [-width / 3, width / 3]) {
+      mesh(lidBrace, strap).position.set(x, height / 2, 0);
+      for (const side of [-1, 1]) mesh(faceBrace, strap).position.set(x, 0, side * depth / 2);
+    }
+    for (const x of [-width / 6, width / 6]) {
+      mesh(seam, fold).position.set(x, height / 2, 0);
+    }
+  } else {
+    const tape = standard({ color: 0xaf8852, roughness: .68 });
+    const topFold = mesh(new THREE.BoxGeometry(width - .022, .0018, .003), fold);
+    topFold.position.y = height / 2;
+    const topTape = mesh(new THREE.BoxGeometry(.048, .003, depth - .004), tape);
+    topTape.position.set(-.021, height / 2 + .0009, 0);
+    const flapTape = new THREE.BoxGeometry(.048, .049, .003);
+    for (const side of [-1, 1]) {
+      const endTape = mesh(flapTape, tape);
+      endTape.position.set(-.021, height / 2 - .022, side * (depth / 2 - .0006));
+    }
   }
 
   // Four vertical faces carry the same removable paper label and cached item icon.

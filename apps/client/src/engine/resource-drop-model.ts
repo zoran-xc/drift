@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isParcelResource, isResourceParcel, PLASTIC_HOOK_ID } from '@drift/shared';
+import { isParcelResource, isWorldDropBoxed, PLASTIC_HOOK_ID } from '@drift/shared';
 import { requestItemThumbnail } from '../assets/item-thumbnail.js';
 import { createPlasticHookModel } from './plastic-hook-model.js';
 import { createRopeCoilModel } from './rope-coil-model.js';
@@ -8,12 +8,12 @@ import { createPlantFiberModel } from './flotsam-models.js';
 import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel } from './salvage-item-models.js';
 
-function createLabeledParcel(itemId: string) {
+function createLabeledParcel(itemId: string, wooden: boolean) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const icon = new THREE.CanvasTexture(canvas);
   icon.colorSpace = THREE.SRGBColorSpace;
-  const model = createDropParcelModel(icon);
+  const model = createDropParcelModel(icon, wooden);
   let disposed = false;
   const fallback = () => {
     if (disposed) return;
@@ -39,11 +39,11 @@ function createLabeledParcel(itemId: string) {
 }
 
 /** The persistent drop stores the resource and amount; its visible form is derived. */
-export function createResourceDropModel(itemId: string, count: number, variant = 0) {
+export function createResourceDropModel(itemId: string, count: number, variant = 0, boxed?: boolean) {
+  if (isWorldDropBoxed(itemId, count, boxed)) return createLabeledParcel(itemId, boxed === true);
   if (itemId === PLASTIC_HOOK_ID) return createPlasticHookModel();
   if (itemId === 'rope') return createRopeCoilModel();
   if (!isParcelResource(itemId)) return null;
-  if (isResourceParcel(itemId, count)) return createLabeledParcel(itemId);
   const quantity = Math.max(1, Math.min(4, Math.floor(count)));
   if (itemId === 'palm_leaf') return createPlantFiberModel(quantity);
   if (itemId !== 'plank' && itemId !== 'plastic') return null;

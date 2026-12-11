@@ -291,7 +291,7 @@ export class WorldRoom extends Room<WorldRoomState> {
           stepWorldDrop(body, dropConstruct, this.state.worldSeed, dt, now, deckWave);
         }
         if (body.phase === 'floating' && Math.abs(body.y - GAME_CONFIG.SEA_LEVEL) < 0.25) {
-          const { radius, waterBody: { massKg, volumeM3 } } = getWorldDropBody(body.itemId, body.count);
+          const { radius, waterBody: { massKg, volumeM3 } } = getWorldDropBody(body.itemId, body.count, body.boxed);
           stepFloatingBody(body, radius, living, dropConstruct, sampleDebrisDrift(seed, body.x, body.z, seasonSec), dt,
             floatingResponse(volumeM3, massKg), canFloatAt);
         }

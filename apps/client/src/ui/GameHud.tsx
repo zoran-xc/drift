@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { t } from '../i18n/language.js';
-import { getItemDef, isResourceParcel } from '@drift/shared';
+import { getItemDef, isWorldDropBoxed } from '@drift/shared';
 import { sendEatHeldItem, sendSelectHotbar } from '../net/room-client.js';
 import { useAppStore, type AppState } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -68,7 +68,7 @@ export function GameHud() {
   }
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
-  const parcelDef = focusedDrop && isResourceParcel(focusedDrop.itemId, focusedDrop.count) ? getItemDef(focusedDrop.itemId) : undefined;
+  const parcelDef = focusedDrop && isWorldDropBoxed(focusedDrop.itemId, focusedDrop.count, focusedDrop.boxed) ? getItemDef(focusedDrop.itemId) : undefined;
 
   function selectSlot(index: number): void {
     setSelectedHotbar(index);

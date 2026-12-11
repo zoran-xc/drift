@@ -264,17 +264,18 @@ export function parseInventoryDropPayload(raw: unknown): InventoryDropPayload | 
   if (!isRecord(raw)) {
     return null;
   }
-  const { slot, count, chargeLevel } = raw;
+  const { slot, count, chargeLevel, raw: rawThrow } = raw;
   if (typeof slot !== 'number' || !Number.isInteger(slot)) {
     return null;
   }
   if (count !== undefined && (typeof count !== 'number' || !Number.isInteger(count) || count <= 0)) {
     return null;
   }
+  if (rawThrow !== undefined && typeof rawThrow !== 'boolean') return null;
   if (chargeLevel !== undefined && (typeof chargeLevel !== 'number' || !Number.isInteger(chargeLevel))) return null;
   const level = chargeLevel === undefined ? undefined
     : Math.max(1, Math.min(4, chargeLevel)) as NonNullable<InventoryDropPayload['chargeLevel']>;
-  return { slot, ...(count === undefined ? {} : { count }), ...(level === undefined ? {} : { chargeLevel: level }) };
+  return { slot, ...(count === undefined ? {} : { count }), ...(level === undefined ? {} : { chargeLevel: level }), ...(rawThrow === undefined ? {} : { raw: rawThrow }) };
 }
 
 export function parsePickupDropPayload(raw: unknown): PickupDropPayload | null {

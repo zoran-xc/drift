@@ -93,7 +93,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
     if (!hit) return;
     const { location, safe } = inventoryLocationAt(hit);
     if (location) transfer(d.from, location);
-    else if (!safe && 'slot' in d.from) sendInventoryDrop(d.from.slot, d.item.count);
+    else if (!safe && 'slot' in d.from) sendInventoryDrop(d.from.slot, d.item.count, 1, e.shiftKey);
   }
 
   function activate(location: InventoryLocation) {
@@ -188,14 +188,14 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
         </div>
         <footer className="inventory-footer" data-inventory-safe>
             {split !== null ? <span>{t('选择空格放入一半')}</span> :
-              <span>{t('拖到物品栏外丢弃整组')}</span>}
+              <span>{t('拖到物品栏外装箱丢弃；按住 Shift 丢出原物')}</span>}
             <DxHints items={[[keys.toggleInventory, t('关闭背包')], ['Escape', t('关闭')]]} />
         </footer>
       </div>
       {ghost && <div className="inventory-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
         <ItemBadge itemId={ghost.item.itemId} size={43} />
         {ghost.item.count > 1 && <strong>×{ghost.item.count}</strong>}
-        {ghost.outside && <span>{t('松开丢弃')}</span>}
+        {ghost.outside && <span>{t('松开丢弃，Shift 丢出原物')}</span>}
       </div>}
     </div>
   );

@@ -9,6 +9,10 @@ export function isResourceParcel(itemId: string, count: number): boolean {
   return isParcelResource(itemId) && count >= RESOURCE_PARCEL_MIN;
 }
 
+export function isWorldDropBoxed(itemId: string, count: number, boxed?: boolean): boolean {
+  return boxed ?? isResourceParcel(itemId, count);
+}
+
 export function splitWorldDropCount(itemId: string, count: number): number[] {
   if (!Number.isSafeInteger(count) || count <= 0) return [];
   if (!isParcelResource(itemId) || count <= RESOURCE_STACK_LIMIT) return [count];
@@ -21,18 +25,19 @@ export function splitWorldDropCount(itemId: string, count: number): number[] {
   return chunks;
 }
 
-export function getWorldDropBody(itemId: string, count: number) {
+export function getWorldDropBody(itemId: string, count: number, boxed?: boolean) {
   const item = getItemWaterBody(itemId);
-  const parcel = isResourceParcel(itemId, count);
+  const parcel = isWorldDropBoxed(itemId, count, boxed);
   const quantity = Math.max(1, count);
+  const massKg = item.massKg * quantity + (parcel ? .25 : 0);
   return {
     radius: parcel ? RESOURCE_PARCEL_RADIUS : itemId === 'rope' ? .16 : .20,
     halfHeight: parcel ? RESOURCE_PARCEL_HALF_HEIGHT : itemId === 'rope' ? .036 : WORLD_DROP_HALF_HEIGHT,
     waterBody: {
-      material: item.material,
-      // The carton adds a little wrapping mass and traps air, but its cargo still defines the load.
-      massKg: item.massKg * quantity + (parcel ? .25 : 0),
-      volumeM3: item.volumeM3 * quantity + (parcel ? .010 : 0),
+      material: boxed === true ? 'wood' as const : item.material,
+      massKg,
+      // The sealed wooden crate remains buoyant even when carrying dense cargo.
+      volumeM3: boxed === true ? Math.max(.045, massKg / 700) : item.volumeM3 * quantity + (parcel ? .010 : 0),
     },
   };
 }
