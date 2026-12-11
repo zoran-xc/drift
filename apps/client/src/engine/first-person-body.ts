@@ -13,6 +13,7 @@ import {
   getPlayerHookRopeOrigin,
   type PlayerLocomotionParams,
 } from './player-asset.js';
+import type { PlayerAnimRig } from './player-animation.js';
 import { BodyHandMotion, type BodyHandAction } from './body-hand-motion.js';
 
 const NECK_PITCH_AXIS = new Vector3(1, 0, 0);
@@ -28,6 +29,9 @@ export class FirstPersonBody {
   public readonly group = createStylizedPlayerMesh({ firstPerson: true });
   private readonly head = getPlayerHeadPivot(this.group);
   private readonly hands = new BodyHandMotion(this.group);
+  private readonly rig = this.group.userData.playerRig as PlayerAnimRig;
+  private lookDown = 0;
+  private readonly settleHands = () => this.hands.lowerRaisedArms(this.lookDown, this.hookActive, this.hookCharge);
   private swimBlend = 0;
   private deckOffset = 0;
   private departingDeckOffset = 0;
@@ -95,8 +99,17 @@ export class FirstPersonBody {
     this.yawRotation.setFromEuler(this.platformEuler.set(0, yaw, 0));
     this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
-    this.hands.update(params.dtSec ?? 1 / 60, swimming, lookPitch, blocked);
-    updatePlayerHookHands(this.group, dt, blocked ? 0 : this.hookCharge, this.hookActive, swimming);
+    const followsLook = !swimming && !blocked;
+    const lookTarget = followsLook ? Math.max(0, -lookPitch) : 0;
+    this.lookDown = MathUtils.damp(this.lookDown, lookTarget, 18, dt);
+    // The hips/feet stay in the locomotion pose. Fold the lowest spine pivot,
+    // leaving the neck to provide the rest of the eye's look-down arc.
+    if (followsLook && params.posture !== 'crouch-low') {
+      this.rig.bodyPivot.rotation.x += Math.min(.34, this.lookDown * .28) * (isCrouching(params.posture) ? .5 : 1);
+    }
+    this.hands.update(dt, swimming, lookPitch, blocked);
+    updatePlayerHookHands(this.group, dt, blocked ? 0 : this.hookCharge, this.hookActive, swimming,
+      followsLook ? this.settleHands : undefined);
 
     // Eye aim can rotate farther than the neck; only the neck portion moves the eye socket.
     const bend = MathUtils.clamp(-lookPitch * 0.62, -0.34, 0.72) * (swimming ? 0.45 : 1);
