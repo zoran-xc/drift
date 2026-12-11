@@ -103,6 +103,7 @@ export interface PlayerAnimRig {
   hatMount: THREE.Group;
   backpackMount: THREE.Group;
   handSocket: THREE.Group;
+  syncVisualPose?(): void;
   basePoseY: number;
   upperLegLen: number;
   lowerLegLen: number;
@@ -866,6 +867,7 @@ export function updatePlayerLocomotionAnimation(
     applyGroundedFootPose(rig, grounded.leftFoot, grounded.rightFoot, weight);
   }
   if (!grounded) state.groundGrade = damp(state.groundGrade, 0, 1 - Math.exp(-7 * dt));
+  rig.syncVisualPose?.();
 }
 
 export function getPlayerAnimDebug(mesh: THREE.Object3D): AnimDebugSnapshot {

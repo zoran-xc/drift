@@ -1,5 +1,7 @@
 # Drift 角色替换交接 / HANDOFF
 
+当前正式版已使用完整 Casual 网格，以下保留首轮 [TEST] 交接记录；历史的仅头部试装不代表当前正式实现。
+
 **2026-12-11 · 交给另一台开发机 · 模型替换仍为 [TEST]。**
 选型为 C（Quaternius Ultimate Modular Men/Women）的偏卡通、低多边形方向。风格是克制的轻废土科技朋克，不做海员装、厚重肩甲或默认防具。基础形象仅贴身 T 恤、简单长裤、鞋。不要恢复已在 `7400fd5` 回退的旧试衣间。
 
@@ -22,7 +24,7 @@
 | `apps/client/src/engine/player-asset.ts` | 现有角色组装和 AvatarDNA 更新时接入本机试验，保留动作、原骨骼、抓握挂点和权重顺序。 |
 | `apps/client/src/engine/avatar-test-enabled.ts`、`wasteland-test-fixture.ts` | 测试门禁、真实 C 组头脸/头发挂到现有头关节；衣着在 Drift 原有蒙皮上按区域切分和着色；试装帽子只改显示。定视觉身高男 1.80 m、女 1.70 m，不改角色碰撞或权威身高。 |
 | `apps/client/src/engine/__fixtures__/character-test/` | 实际加载的精简男女 head GLB、授权说明。模型不放 Vite public，不进入正式包。 |
-| `docs/character-handoff/reference/` | 本轮实际使用的 CC0 上游 Casual 原始 GLB 可供下一步复用身体/衣服；在文档目录，不被游戏加载。 |
+| `apps/client/src/engine/casual-avatar-assets/` | 本轮实际使用的 CC0 上游 Casual 原始 GLB 可供下一步复用身体/衣服；在文档目录，不被游戏加载。 |
 | `apps/client/src/ui/CharacterEditor.tsx`、`character-editor.css`、`stores/account-character-store.ts` | 每个账号只有一份外观。编辑草稿和保存分开；本机假账号按账号键存在当前浏览器；正式账号走独立 API。TEST 之外未启用的试装模型不冒充正式选项。 |
 | `packages/shared/src/types/account-character.ts`、`apps/client/src/net/api.ts` | 复用 AvatarDNA，按外观字段白名单校验与限制微调范围，不接受装备、属性或客户端指定的账号身份。 |
 | `apps/server/src/auth/db.ts`、`auth/routes.ts`、`rooms/world-room.ts` | 账号表增加可空外观 JSONB；鉴权 GET/PUT `/api/auth/character` 只读写 JWT 主体对应的一行；进房读取账号外观，未设置时保留旧世界外观回退路径。 |
