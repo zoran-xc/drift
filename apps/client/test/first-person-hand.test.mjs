@@ -129,6 +129,23 @@ test('body-rig arms follow locomotion, item transitions, a single strike and a f
   body.setHeldItem(null, true);
   assert.equal(handSocket.children.length, 0, 'actual inventory removal ejects the model immediately');
 
+  const finger = right.getObjectByName('middle_02_r');
+  const neutralFinger = finger.quaternion.clone();
+  body.setHeldItem('stone', true);
+  const cupped = neutralFinger.angleTo(finger.quaternion);
+  body.setHeldItem('tool_plastic_hook', true);
+  const hollow = neutralFinger.angleTo(finger.quaternion);
+  body.setHeldItem(null, true);
+  assert.equal(body.playAction('interact'), true);
+  advance(4);
+  const fist = neutralFinger.angleTo(finger.quaternion);
+  assert.ok(fist > hollow && hollow > cupped && cupped > .1, JSON.stringify({ fist, hollow, cupped }));
+  advance(30);
+  assert.ok(neutralFinger.angleTo(finger.quaternion) < 1e-6);
+  const handMaterials = [];
+  right.traverse(part => { if (part.isSkinnedMesh) handMaterials.push(part.material); });
+  assert.ok(handMaterials.length > 0 && handMaterials.every(material => material.roughness >= .9 && material.metalness === 0));
+
   body.setHeldItem('tool_hammer', true);
   advance(45, { posture: 'swim', moving: true });
   const carryArm = rightArmPivot.rotation.x;

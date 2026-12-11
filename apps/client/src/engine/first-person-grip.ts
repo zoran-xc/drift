@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PLASTIC_HOOK_ID, type AvatarDNA } from '@drift/shared';
 import handUrl from '../assets/first-person-right-hand.glb?url';
+import { HAND_GRIP_SHAPES, SKIN_SURFACE, type HandGripShape } from './hand-grip-shapes.js';
 import { XR_HAND_POSES } from '../assets/hand-poses/godot-xr.js';
 import { createWristSleeve, readWristProfile, updateWristSleeve, type WristProfile } from './wrist-sleeve.js';
 import { FEMALE_ANATOMY, MALE_ANATOMY, HAND_LENGTH_M, type GenderAnatomySpec } from './humanoid-anatomy.js';
@@ -206,7 +207,7 @@ function loadHand(): Promise<HandAsset> {
 
 export class FirstPersonGrip {
   public readonly group = new THREE.Group();
-  private readonly material = new THREE.MeshStandardMaterial({ color: 0xeec6aa, roughness: .68 });
+  private readonly material = new THREE.MeshStandardMaterial({ color: 0xeec6aa, ...SKIN_SURFACE });
   private readonly forearmBone = new THREE.Bone();
   private readonly wristMount = new THREE.Bone();
   private skinSleeve?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -219,6 +220,7 @@ export class FirstPersonGrip {
   private pickupGrasp = 0;
   private pose: FirstPersonGripPose = 'relaxed';
   private itemId: string | null = null;
+  private shapeOverride: HandGripShape | null = null;
   private disposed = false;
 
   public constructor(private readonly mirrorLeft = false) {
@@ -267,6 +269,12 @@ export class FirstPersonGrip {
     this.applyPose();
   }
 
+  public setGripShape(shape: HandGripShape | null): void {
+    if (shape === this.shapeOverride) return;
+    this.shapeOverride = shape;
+    this.applyDigitPose();
+  }
+
   public setPickupGrasp(weight: number): void {
     if (weight === this.pickupGrasp || (weight > 0 && Math.abs(weight - this.pickupGrasp) < .002)) return;
     this.pickupGrasp = weight;
@@ -280,15 +288,19 @@ export class FirstPersonGrip {
 
   private applyDigitPose(): void {
     if (this.bind.size === 0) return;
-    // A full fist closes around several turns of the coil, not the loose tail.
-    const profile = gripProfile(this.mirrorLeft && this.itemId === 'rope' ? 'tool_hammer' : this.itemId);
+    const profile = gripProfile(this.itemId);
+    const shape = this.shapeOverride ? HAND_GRIP_SHAPES[this.shapeOverride]
+      : profile?.pose === 'power' && !profile.fingers ? HAND_GRIP_SHAPES.hollow
+      : profile?.pose === 'support' && !profile.fingers ? HAND_GRIP_SHAPES.cup : undefined;
+    const fingers = shape?.fingers ?? profile?.fingers;
+    const thumb = shape?.thumb ?? profile?.thumb;
     const authored = this.authoredPoses?.[this.pose];
     for (const [name, { bone, rotation }] of this.bind) {
       bone.quaternion.copy(rotation);
-      const override = name.startsWith('thumb') ? profile?.thumb : profile?.fingers;
+      const override = name.startsWith('thumb') ? thumb : fingers;
       const sourceRotation = !override && profile && authored?.get(name);
       if (sourceRotation) bone.quaternion.multiply(sourceRotation).normalize();
-      if (!profile && this.pickupGrasp > 0) {
+      if (!profile && !shape && this.pickupGrasp > 0) {
         const pinch = this.authoredPoses?.pinch.get(name);
         if (pinch) bone.quaternion.slerp(this.pickupRotation.copy(rotation).multiply(pinch), this.pickupGrasp);
       }
@@ -296,20 +308,20 @@ export class FirstPersonGrip {
 
     // Contact-specific fits have precedence over library presets. Applying the
     // generic curls here as well would close through shafts and flat objects.
-    if (profile?.fingers) {
+    if (fingers) {
       for (const [i, finger] of FINGERS.entries()) {
         for (const [segment, joint] of JOINTS.entries()) {
-          const flex = profile.fingers[i]?.[segment];
+          const flex = fingers[i]?.[segment];
           if (flex !== undefined) this.bind.get(`${finger}_0${joint}_r`)!.bone.rotateZ(deg(-flex));
         }
       }
     }
-    if (profile?.thumb) {
+    if (thumb) {
       const base = this.bind.get('thumb_01_r')!.bone;
-      base.rotateX(deg(profile.thumb[0]));
-      base.rotateZ(deg(profile.thumb[1]));
-      base.rotateY(deg(profile.thumb[2]));
-      this.bind.get('thumb_02_r')!.bone.rotateZ(deg(profile.thumb[3]));
+      base.rotateX(deg(thumb[0]));
+      base.rotateZ(deg(thumb[1]));
+      base.rotateY(deg(thumb[2]));
+      this.bind.get('thumb_02_r')!.bone.rotateZ(deg(thumb[3]));
     }
   }
 

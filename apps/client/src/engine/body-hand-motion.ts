@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import { PLASTIC_HOOK_ID } from '@drift/shared';
 import { hasItemGrip } from './first-person-grip.js';
-import { setPlayerHeldItem, setPlayerPickupGrasp } from './player-asset.js';
+import { setPlayerEmptyFist, setPlayerHeldItem, setPlayerPickupGrasp } from './player-asset.js';
 import type { PlayerAnimRig } from './player-animation.js';
 import type { Group } from 'three';
 
@@ -47,6 +47,7 @@ export class BodyHandMotion {
 
   public update(dt: number, swimming: boolean, lookPitch: number, blocked = false): void {
     let state = this.state;
+    setPlayerEmptyFist(this.body, !blocked && !swimming && !this.current && state.phase === 'interact');
     // Stay on the current stroke/locomotion while water or incapacitation blocks gestures.
     if (blocked || swimming) {
       this.attach(this.wanted);
@@ -139,9 +140,9 @@ export class BodyHandMotion {
     } else {
       const action = this.state.phase === 'pickup' || this.state.phase === 'interact' ? this.state : null;
       if (this.current || action) {
-        lower(false, action ? action.left ? 1 : .42 : this.state.phase === 'ready' ? 1 : .36);
+        lower(false, action ? action.left ? 1 : .24 : this.state.phase === 'ready' ? 1 : .36);
       }
-      if (action?.left) lower(true, .42);
+      if (action?.left) lower(true, .24);
     }
   }
 

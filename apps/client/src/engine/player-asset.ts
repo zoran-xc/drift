@@ -1,3 +1,4 @@
+import { SKIN_SURFACE } from './hand-grip-shapes.js';
 import { HookRope } from './hook-rope.js';
 import { installWastelandFixture, localWastelandFixture, paintWastelandLook } from './wasteland-test-fixture.js';
 import * as THREE from 'three';
@@ -168,8 +169,7 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   // 4 组写实低反光工作室素体材质（槽位 0=皮肤, 1=纯白内衣, 2=腰头/包边, 3=运动足袜）
   const skinMat = makeMat({
     color: isHost ? 0xeec6aa : 0xe5baa0,
-    roughness: 0.68,
-    metalness: 0.02,
+    ...SKIN_SURFACE,
   });
   const underwearMat = makeMat({
     color: 0xf7f8fa,
@@ -490,17 +490,17 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   refs.handSocket.visible = !active;
   if (!swimming) {
     const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
-    rig.leftArmPivot.rotation.x = -.96;
+    rig.leftArmPivot.rotation.x = -1.04;
     rig.leftArmPivot.rotation.z = .26;
-    rig.leftForearmPivot.rotation.x = -.98;
+    rig.leftForearmPivot.rotation.x = -1.14;
     if (hook.release > 0) {
       const follow = Math.sin(Math.PI * hook.release / .34);
       rig.rightArmPivot.rotation.x -= 1.17 * follow;
       rig.rightForearmPivot.rotation.x -= .21 * follow;
     } else if (!active) {
-      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-.95, .18, pose);
+      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.04, .18, pose);
       rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
-      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.88, -.78, pose);
+      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.09, -.78, pose);
     }
   }
   afterPose?.();
@@ -570,6 +570,10 @@ export function setLocalAvatarTrunkVisible(player: THREE.Group, visible: boolean
   if (!refs?.armMat) return;
   const [skin, underwear, trim, foot] = refs.maleMesh.material as THREE.Material[];
   skin!.visible = underwear!.visible = trim!.visible = foot!.visible = visible;
+}
+
+export function setPlayerEmptyFist(player: THREE.Group, closed: boolean): void {
+  PLAYER_REFS_MAP.get(player)?.rightHand.setGripShape(closed ? 'fist' : null);
 }
 
 export function setPlayerPickupGrasp(player: THREE.Group, left: boolean, weight: number): void {
