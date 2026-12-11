@@ -508,6 +508,18 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   if (hook.mount.parent !== left) left.add(hook.mount);
   positionLeftCoil(hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   refs.fixture?.leftCoilContact(hook.mount.position);
+  if (!active && !swimming && refs.fixture?.gripFrame() && refs.handSocket.parent) {
+    // The imported wrist basis differs from Drift's. Fix the model's world
+    // orientation around the same grip point without changing the new rig.
+    player.getWorldQuaternion(hook.wristWorld);
+    hook.end.set(0, 0, 1).applyQuaternion(hook.wristWorld).setY(0).normalize();
+    hook.tangent.copy(hook.end).multiplyScalar(.98).setY(-.199);
+    hook.start.copy(hook.end).multiplyScalar(-.199).setY(-.98);
+    hook.across.crossVectors(hook.start, hook.tangent);
+    hook.coilBasis.makeBasis(hook.tangent, hook.across, hook.start);
+    refs.handSocket.parent.getWorldQuaternion(hook.wristWorld).invert();
+    refs.handSocket.quaternion.setFromRotationMatrix(hook.coilBasis).premultiply(hook.wristWorld);
+  }
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');

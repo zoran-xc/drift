@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { ACCOUNT_CHARACTER_HEIGHT_METERS, type AvatarDNA, type AvatarGender } from '@drift/shared';
+import { ACCOUNT_CHARACTER_HEIGHT_METERS, PLASTIC_HOOK_ID, type AvatarDNA, type AvatarGender } from '@drift/shared';
 import { gripPoseForItem } from './first-person-grip.js';
 import type { PlayerAnimRig } from './player-animation.js';
 
@@ -21,7 +21,7 @@ function source(gender: AvatarGender) {
 }
 
 type Rotation = { bone: THREE.Bone; driver: THREE.Group; bind: THREE.Quaternion };
-type Finger = { bone: THREE.Bone; rest: THREE.Quaternion; axis: THREE.Vector3; thumb: boolean };
+type Finger = { bone: THREE.Bone; rest: THREE.Quaternion; axis: THREE.Vector3; thumb: boolean; left: boolean };
 type Model = {
   visual: THREE.Group; rotations: Rotation[]; head: THREE.Bone; shoulders: THREE.Bone[];
   shoulderX: number[]; trunk: THREE.Object3D[];
@@ -105,7 +105,7 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
         const toward = next.getWorldPosition(new THREE.Vector3()).sub(node.getWorldPosition(new THREE.Vector3())).normalize();
         const axis = toward.cross(palmNormals[finger[2] as 'L' | 'R']).normalize()
           .applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
-        fingers.push({ bone: node, rest: node.quaternion.clone(), axis, thumb: finger[1] === 'Thumb' });
+        fingers.push({ bone: node, rest: node.quaternion.clone(), axis, thumb: finger[1] === 'Thumb', left: finger[2] === 'L' });
       }
       return;
     }
@@ -183,10 +183,12 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
       bone.parent!.getWorldQuaternion(inverse).invert();
       bone.quaternion.copy(inverse.multiply(target));
     }
-    const pose = gripPoseForItem(held());
-    for (const { bone, rest, axis, thumb } of active.fingers) {
-      const curl = pose === 'power' ? .71 : pose === 'pinch' ? .39 : pose === 'support' ? .24 : .09;
-      bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * .44 : curl));
+    const item = held();
+    const pose = gripPoseForItem(item);
+    for (const { bone, rest, axis, thumb, left } of active.fingers) {
+      const coil = left && item === PLASTIC_HOOK_ID;
+      const curl = coil ? 1.08 : pose === 'power' ? .71 : pose === 'pinch' ? .39 : pose === 'support' ? .24 : .09;
+      bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * (coil ? .62 : .44) : curl));
     }
     root.worldToLocal(active.hand.getWorldPosition(point));
     grip.position.copy(point);
