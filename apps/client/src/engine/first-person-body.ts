@@ -22,10 +22,14 @@ export class FirstPersonBody {
   private readonly yawRotation = new Quaternion();
   private readonly platformEuler = new Euler(0, 0, 0, 'YXZ');
   public readonly platformTilt = new Quaternion();
+  private readonly targetTilt = new Quaternion();
   public readonly group = createStylizedPlayerMesh({ firstPerson: true });
   private readonly head = getPlayerHeadPivot(this.group);
   private readonly hands = new BodyHandMotion(this.group);
   private swimBlend = 0;
+  private deckOffset = 0;
+  private departingDeckOffset = 0;
+  private deckAttached = false;
   private crouchEye: number | undefined;
 
   public constructor(private readonly camera: PerspectiveCamera) {
@@ -57,21 +61,31 @@ export class FirstPersonBody {
     const yaw = params.facingYaw ?? Math.PI;
     const swimming = params.posture === 'swim';
     this.group.position.set(feet.x, feet.y, feet.z);
-    this.platformTilt.identity();
-    if (construct && !swimming && isPositionOverRaft(
+    const wasAttached = this.deckAttached;
+    this.deckAttached = false;
+    const dt = params.dtSec ?? 1 / 60;
+    this.targetTilt.identity();
+    if (construct && params.onRaft && !swimming && isPositionOverRaft(
       construct, feet.x, feet.z, GAME_CONFIG.PLAYER_RADIUS + 0.15,
     )) {
-      this.group.position.y += getRaftDeckOffset(
+      const deckY = getRaftDeckOffset(
         feet.x, feet.z, construct.origin.x, construct.origin.z, construct.yaw,
         feet.y - construct.origin.y, wave,
       );
-      if (params.onRaft) {
-        this.platformEuler.set(wave.pitch, construct.yaw, wave.roll);
-        this.platformTilt.setFromEuler(this.platformEuler);
-        this.yawRotation.setFromEuler(this.platformEuler.set(0, -construct.yaw, 0));
-        this.platformTilt.multiply(this.yawRotation);
-      }
+      this.deckAttached = true;
+      this.deckOffset = wasAttached ? deckY : MathUtils.damp(this.deckOffset, deckY, 24, dt);
+      this.departingDeckOffset = this.deckOffset;
+      this.platformEuler.set(wave.pitch, construct.yaw, wave.roll);
+      this.targetTilt.setFromEuler(this.platformEuler);
+      this.yawRotation.setFromEuler(this.platformEuler.set(0, -construct.yaw, 0));
+      this.targetTilt.multiply(this.yawRotation);
+    } else {
+      // Carry the rendered takeoff height, not the moving deck below the airborne player.
+      this.departingDeckOffset = MathUtils.damp(this.departingDeckOffset, 0, swimming ? 14 : 2, dt);
+      this.deckOffset = this.departingDeckOffset;
     }
+    this.group.position.y += this.deckOffset;
+    this.platformTilt.slerp(this.targetTilt, -Math.expm1(-24 * dt));
     this.yawRotation.setFromEuler(this.platformEuler.set(0, yaw, 0));
     this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
@@ -82,7 +96,6 @@ export class FirstPersonBody {
     this.head.updateWorldMatrix(true, false);
     this.eye.set(0, 0.132, 0.098).applyAxisAngle(NECK_PITCH_AXIS, bend)
       .applyMatrix4(this.head.matrixWorld);
-    const dt = params.dtSec ?? 1 / 60;
     this.swimBlend = MathUtils.damp(this.swimBlend, Number(swimming), 14, dt);
     if (this.swimBlend > 0.001) {
       // Align the neutral swim pose to the waterline without cancelling the neck's movement.

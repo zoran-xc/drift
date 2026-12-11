@@ -210,3 +210,25 @@ test('diagonal descent slides beside a corner while the hull overlaps the body',
   assert.equal(slide.x, side);
   assert.equal(slide.z, 0.2);
 });
+
+test('jump inherits both axes of ship drift, keeps it while steering, and uses weak air drag', () => {
+  const rider = player();
+  const fixed = player();
+  const velocity = { x: 1.2, z: -.7 };
+  const jump = { ...neutral, jumpHeld: true };
+  stepPlayerPhysics(rider, jump, dt, raft, velocity);
+  stepPlayerPhysics(fixed, jump, dt, raft);
+  assert.ok(Math.abs((rider.x - fixed.x) / dt - velocity.x) < 1e-8);
+  assert.ok(Math.abs((rider.z - fixed.z) / dt - velocity.z) < 1e-8);
+
+  // A later packet (or input) must not replace the velocity we took off with.
+  for (let i = 0; i < 12; i++) {
+    const steer = { ...neutral, forward: 1 };
+    stepPlayerPhysics(rider, steer, dt, raft, { x: -10, z: 0 });
+    stepPlayerPhysics(fixed, steer, dt, raft);
+  }
+  assert.ok(Math.abs(rider.vx - fixed.vx) < 1e-8);
+  assert.ok(Math.abs(rider.vz - fixed.vz) < 1e-8);
+  assert.ok(rider.airRaftVx < velocity.x && rider.airRaftVx > velocity.x * .97);
+  assert.ok(Math.abs(rider.y - fixed.y) < 1e-8);
+});

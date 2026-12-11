@@ -33,6 +33,8 @@ export interface PlayerPhysicsState {
   vz: number;
   yaw: number;
   onRaft: boolean;
+  airRaftVx?: number;
+  airRaftVz?: number;
   swimming: boolean;
   leapingOutOfWater: boolean;
   surfaceTreading?: boolean;
@@ -231,6 +233,7 @@ export function stepPlayerPhysics(
   input: PlayerMoveInput,
   dt: number,
   construct: ConstructData | null,
+  raftVelocity?: { x: number; z: number },
 ): void {
   if (construct && !state.swimming && stepRaftLadder(state, input, dt, construct)) return;
   state.ladderKey = undefined;
@@ -286,6 +289,10 @@ export function stepPlayerPhysics(
     }
   } else if (grounded && !crouched && input.jumpHeld && !state.climbNeedsRelease) {
     state.vy = GAME_CONFIG.JUMP_VELOCITY;
+    if (construct?.kind === 'ship' && raftVelocity) {
+      state.airRaftVx = raftVelocity.x;
+      state.airRaftVz = raftVelocity.z;
+    }
   } else {
     state.vy -= GAME_CONFIG.PLAYER_CONTROL_GRAVITY_MPS2 * dt;
   }
@@ -299,7 +306,9 @@ export function stepPlayerPhysics(
     if (boundedY !== targetY) state.vy = 0;
     targetY = boundedY;
   }
-  const target = { x: state.x + state.vx * dt, y: targetY, z: state.z + state.vz * dt };
+  // Steer relative to the inherited ship momentum so air input does not brake the ship's drift.
+  const carryX = state.airRaftVx ?? 0, carryZ = state.airRaftVz ?? 0;
+  const target = { x: state.x + (state.vx + carryX) * dt, y: targetY, z: state.z + (state.vz + carryZ) * dt };
   const stance = grounded ? getRaftGroundPosture(construct, state, { ...target, y: state.y }, wantsCrouch, wasLow) : 'stand';
   const height = getPlayerCollisionHeight(stance);
   const ordinary = resolveRaftMovement(construct, state, target, GAME_CONFIG.PLAYER_RADIUS, height);
@@ -310,8 +319,14 @@ export function stepPlayerPhysics(
   const cx = (target.x - next.x) / dt, cy = Math.max(0, (target.y - next.y) / dt), cz = (target.z - next.z) / dt;
   state.raftContact = state.swimming && Math.hypot(cx, cy, cz) > .20 ? { x: cx, y: cy, z: cz } : undefined;
   state.onRaft = (stepped || next.y > targetY) && !state.swimming;
-  state.vx = (next.x - state.x) / dt;
-  state.vz = (next.z - state.z) / dt;
+  const hitX = Math.abs(next.x - target.x) > 1e-7, hitZ = Math.abs(next.z - target.z) > 1e-7;
+  state.vx = (next.x - state.x) / dt - (hitX ? 0 : carryX);
+  state.vz = (next.z - state.z) / dt - (hitZ ? 0 : carryZ);
+  if (carryX || carryZ) {
+    const drag = Math.exp(-.08 * dt);
+    state.airRaftVx = state.onRaft || hitX ? 0 : carryX * drag;
+    state.airRaftVz = state.onRaft || hitZ ? 0 : carryZ * drag;
+  }
   state.x = next.x;
   state.y = next.y;
   state.z = next.z;
@@ -325,7 +340,10 @@ export function stepPlayerPhysics(
     state.surfaceTreading = false;
     state.y = Math.max(WATER_MIN_Y, state.y);
   }
-  if (state.swimming || state.onRaft) state.leapingOutOfWater = false;
+  if (state.swimming || state.onRaft) {
+    state.leapingOutOfWater = false;
+    state.airRaftVx = state.airRaftVz = undefined;
+  }
   if (!state.swimming) {
     state.surfaceTreading = false;
     state.swimSpaceHeld = false;
