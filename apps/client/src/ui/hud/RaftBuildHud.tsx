@@ -8,6 +8,7 @@ import { useRaftBuildStore } from '../../stores/raft-build-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
 import { ItemBadge } from '../ItemBadge.js';
 import { KeyCap } from './KeyCap.js';
+import { RaftBuildIcon, RAFT_BUILD_GROUP_ICONS } from './RaftBuildIcons.js';
 import { getRescuePrompt } from './PlayerLifeHud.js';
 import {
   countBuildMaterial, getAimedDurability, getAimedRaftSample, getAimedRaftToggle, getHudRaftBuildTarget, heldBuildingItem,
@@ -16,24 +17,18 @@ import {
 import '../../styles/raft-build.css';
 
 const groups = {
-  foundation: ['地基', 'M2 13l10-5 10 5-10 5z M2 13v3l10 5 10-5v-3 M12 18v3'],
-  roof: ['屋顶', 'M2 18l10-12 10 12 M5 15v4h14v-4 M12 6v13'],
-  supports: ['支撑', 'M4 20h16 M8 20V4h8v16 M8 9h8 M8 15h8'],
-  enclosure: ['围护', 'M3 5h18v15H3z M3 10h18 M3 15h18 M8 5v5 M16 10v5 M12 15v5'],
-  'sloped-wall': ['斜墙', 'M4 20V4l16 16z M4 10h6 M4 15h11'],
-  fence: ['围栏', 'M5 20V5 M12 20V5 M19 20V5 M3 10h18 M3 16h18'],
-  access: ['通行', 'M3 20h6v-5h5v-5h6V5 M5 20l15-15'],
-  maintenance: ['维护', 'M4 20l10-10-2-3 3-3 5 5-3 3-3-2 M4 20l-1-1 2-2'],
+  foundation:'地基',roof:'屋顶',supports:'支撑',enclosure:'围护',
+  'sloped-wall':'斜墙',fence:'围栏',access:'通行',maintenance:'维护',
 } as const;
 type Group = keyof typeof groups;
 const groupIds = Object.keys(groups) as Group[];
 
 type Cost = { item: string; count: number };
-const operations: { id: string; name: string; detail?: string; costs?: readonly Cost[] }[] = [
-  { id: 'repair', name: '修复', detail: '恢复耐久', costs: [{ item: RAFT_BUILD_RECIPES.repair.item, count: RAFT_BUILD_RECIPES.repair.cost }] },
-  { id: 'upgrade', name: '双浮筒甲板', detail: '每缺一只浮筒：2 塑料' },
-  { id: 'reinforce', name: '装甲加固', costs: RAFT_REINFORCEMENT_COSTS },
-  ...REFIT_MATERIALS.map(material => ({ id: `refit:${material}`, name: `换材`, detail: RAFT_BUILD_MATERIAL_NAMES[material] })),
+const operations: { id: string; name: string; icon: string; detail?: string; overlay?: string; costs?: readonly Cost[] }[] = [
+  { id: 'repair', name: '修复', icon:'repair', detail: '恢复耐久', costs: [{ item: RAFT_BUILD_RECIPES.repair.item, count: RAFT_BUILD_RECIPES.repair.cost }] },
+  { id: 'upgrade', name: '双浮筒甲板', icon:'upgrade', detail: '每缺一只浮筒：2 塑料' },
+  { id: 'reinforce', name: '装甲加固', icon:'reinforce', costs: RAFT_REINFORCEMENT_COSTS },
+  ...REFIT_MATERIALS.map(material => ({ id: `refit:${material}`, name: '换材', icon:'refit', overlay:material, detail: RAFT_BUILD_MATERIAL_NAMES[material] })),
 ];
 function modeName(mode: string) {
   const operation = operations.find(choice => choice.id === mode);
@@ -47,11 +42,6 @@ const itemName = (id: string) => t(getItemDef(id)?.name ?? id);
 const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !s.inventoryOpen && !s.chatOpen
   && !s.roomRecovery && s.activeModal === 'none';
 const cancel = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
-
-function BuildGlyph({ group, size = 24 }: { group: Group; size?: number }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
-    strokeLinecap="round" strokeLinejoin="round"><path d={groups[group][1]} /></svg>;
-}
 
 export function RaftBuildHud() {
   const { open, mode, rotation, mirrored } = useRaftBuildStore(useShallow(s => ({
@@ -192,7 +182,7 @@ export function RaftBuildHud() {
   const entries = RAFT_BUILD_CATALOG.filter(entry => entry.category === group);
   const shapes = new Map(entries.map(entry => [entry.shape, entry.shapeName]));
   const variants = group === 'maintenance' ? operations : entries.filter(entry => entry.shape === shape)
-    .map(entry => ({ id: entry.id, name: RAFT_BUILD_MATERIAL_NAMES[entry.material], detail: undefined, costs: entry.costs }));
+    .map(entry => ({ id:entry.id,name:modeName(entry.id),icon:entry.shape,overlay:entry.material,detail:undefined,costs:entry.costs }));
   const materialCounts = hud.materialCounts?.split(',').filter(Boolean).map(row => row.split(':')) ?? [];
   const hammer = hud.item === 'tool_hammer';
   return <>
@@ -219,42 +209,55 @@ export function RaftBuildHud() {
     </div>}
     {open && <>
       <div ref={menu} className="raft-build-menu" aria-label={t('木工锤建造')}>
-        <header><h2>{t('木工锤建造')}</h2><span>{modeName(mode)}</span></header>
         <nav className="raft-build-categories" aria-label={t('建造分类')}>
-          {groupIds.map(id => <button key={id} type="button" data-build-hit="group" aria-expanded={id === group}
-            aria-controls="raft-build-variants" onClick={() => {
+          {groupIds.map(id => <button key={id} type="button" data-build-hit="group" data-build-group={id}
+            aria-label={t(groups[id])} aria-expanded={id === group} aria-controls="raft-build-variants" onClick={() => {
               setGroup(group === id ? null : id);
               setShape(getRaftBuildEntry(mode)?.category === id ? getRaftBuildEntry(mode)!.shape : RAFT_BUILD_CATALOG.find(entry => entry.category === id)?.shape ?? null);
             }}>
-            <BuildGlyph group={id} size={17} /><span>{t(groups[id][0])}</span><span className="raft-build-chevron" aria-hidden="true">›</span>
+            <RaftBuildIcon icon={RAFT_BUILD_GROUP_ICONS[id]} />
           </button>)}
         </nav>
         <div key={group} id="raft-build-variants" className="raft-build-variants">
-          {group && group !== 'maintenance' && <div className="raft-build-shapes">
-            {[...shapes].map(([id, label]) => <button key={id} type="button" data-build-hit="shape"
-              aria-expanded={shape === id} onClick={() => setShape(current => current === id ? null : id)}>{t(label)}</button>)}
+          {group && group !== 'maintenance' && <div className="raft-build-shapes" role="group" aria-label={t(groups[group])}>
+            {[...shapes].map(([id, label]) => <button key={id} type="button" data-build-hit="shape" data-build-shape={id}
+              aria-label={t(label)} aria-expanded={shape === id} onClick={() => setShape(current => current === id ? null : id)}>
+              <RaftBuildIcon icon={id} />
+            </button>)}
           </div>}
-          {group && variants.map(choice => {
-            const aimed = group === 'maintenance' ? getHudRaftBuildTarget(useAppStore.getState(), choice.id, rotation, mirrored) : null;
-            const materials = aimed?.ready || aimed?.reason === 'materials'
-              ? aimed.materials.map(cost => ({ item: cost.itemId, count: cost.required })) : choice.costs;
-            return <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
-              aria-pressed={choice.id === mode} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
-              <span className="raft-build-glyph"><BuildGlyph group={group} /></span>
-              <span className="raft-build-variant-text">
-                <strong>{t(choice.name)}</strong>
-                {choice.detail && <small>{t(choice.detail)}</small>}
-                {!!materials?.length && <span className="raft-build-menu-costs">{materials.map(({ item, count }) => {
-                  const have = hud.inventory ? countBuildMaterial(hud.inventory, item) : 0;
-                  return <span key={item} data-short={have < count}>{itemName(item)} {have}/{count}</span>;
-                })}</span>}
-                {!materials && choice.id.startsWith('refit:') && <small>{t('对准现有部件查看用料')}</small>}
-              </span>
-            </button>;
-          })}
-          {!group && <p className="raft-build-empty">{t('展开一个建造分类')}</p>}
+          {group && <div className="raft-build-options">
+            {variants.map(choice => {
+              const aimed = group === 'maintenance' ? getHudRaftBuildTarget(useAppStore.getState(), choice.id, rotation, mirrored) : null;
+              const materials = aimed?.ready || aimed?.reason === 'materials'
+                ? aimed.materials.map(cost => ({ item:cost.itemId,count:cost.required }))
+                : choice.id === 'upgrade' ? [{item:RAFT_BUILD_RECIPES.upgrade.item,count:RAFT_BUILD_RECIPES.upgrade.cost}] : choice.costs;
+              const label = modeName(choice.id);
+              const costs = (materials ?? []).map(({item,count})=>({item,count,have:hud.inventory ? countBuildMaterial(hud.inventory,item) : 0}));
+              return <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
+                aria-label={[label, ...costs.map(({item,count,have})=>`${itemName(item)} ${have}/${count}`)].join(' · ')}
+                aria-pressed={choice.id === mode} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
+                <span className="raft-build-glyph">
+                  <RaftBuildIcon icon={choice.icon} size={25} />
+                  {choice.overlay && <span className="raft-build-material-glyph"><RaftBuildIcon icon={choice.overlay} size={13} /></span>}
+                </span>
+                {costs.length > 0 && <span className="raft-build-menu-costs">
+                  {costs.map(({item,count,have})=><span key={item} className="raft-build-menu-cost" data-short={have < count}
+                    data-material={item}>
+                    <ItemBadge itemId={item} size={23} />
+                    <span>{have}/{count}</span>
+                  </span>)}
+                </span>}
+              </button>;
+            })}
+          </div>}
+          {(!group || (group !== 'maintenance' && !shape)) && <div className="raft-build-idle" aria-hidden="true">
+            <RaftBuildIcon icon={group ? RAFT_BUILD_GROUP_ICONS[group] : 'maintenance'} size={34} />
+          </div>}
         </div>
-        <p className="raft-build-controls"><KeyCap code="Mouse0" size="sm" />{t('选择')}<KeyCap code="Mouse2" size="sm" />{t('松开返回建造')}</p>
+        <div className="raft-build-controls">
+          <span aria-label={t('选择')}><KeyCap code="Mouse0" size="sm" /><RaftBuildIcon icon="pointer" size={13} /></span>
+          <span aria-label={t('松开返回建造')}><KeyCap code="Mouse2" size="sm" /><RaftBuildIcon icon="maintenance" size={13} /></span>
+        </div>
       </div>
       <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: `translate(${point.current.x}px,${point.current.y}px)` }} />
     </>}
