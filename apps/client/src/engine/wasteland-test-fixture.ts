@@ -37,6 +37,7 @@ export interface FullAvatarFixture {
   leftGripFrame(): THREE.Group | undefined;
   leftCoilContact(out: THREE.Vector3): boolean;
   setEmptyFist(closed: boolean): void;
+  setHookSwimming(swimming: boolean): void;
 }
 
 // The asset is authored in a T-pose. Lower its arms in the same coordinate
@@ -173,6 +174,7 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
   let disposed = false;
   let trunkVisible = true;
   let emptyFist = false;
+  let hookSwimming = false;
   root.add(offset, grip, leftGrip);
   const showTrunk = (visible: boolean) => {
     trunkVisible = visible;
@@ -190,8 +192,9 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     const item = held();
     const pose = gripPoseForItem(item);
     for (const { bone, rest, axis, thumb, left } of active.fingers) {
-      const coil = left && item === PLASTIC_HOOK_ID;
-      const curl = emptyFist && !left && !item ? 1.28 : coil ? 1.02
+      const coil = left && item === PLASTIC_HOOK_ID && !hookSwimming;
+      const curl = left && item === PLASTIC_HOOK_ID && hookSwimming ? .09
+        : emptyFist && !left && !item ? 1.28 : coil ? 1.02
         : pose === 'power' ? .90 : pose === 'pinch' ? .39 : pose === 'support' ? .30 : .09;
       bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * (coil ? .62 : .44) : curl));
     }
@@ -226,7 +229,8 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     offset.add(model.visual);
     apply(dna);
   }).catch(error => console.warn('[TEST] Casual avatar did not load', error));
-  return { apply, sync, showTrunk, setEmptyFist: closed => { emptyFist = closed; }, gripFrame: () => active ? grip : undefined, leftGripFrame: () => active ? leftGrip : undefined,
+  return { apply, sync, showTrunk, setEmptyFist: closed => { emptyFist = closed; },
+    setHookSwimming: swimming => { hookSwimming = swimming; }, gripFrame: () => active ? grip : undefined, leftGripFrame: () => active ? leftGrip : undefined,
     leftCoilContact: out => {
       if (!active) return false;
       active.leftMiddle.getWorldPosition(out).lerp(active.leftThumb.getWorldPosition(thumbPoint), .35);

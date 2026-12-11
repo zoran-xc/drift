@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isCrouching, type AvatarGender, type PlayerPosture } from '@drift/shared';
+import { isCrouching, PLASTIC_HOOK_ID, type AvatarGender, type PlayerPosture } from '@drift/shared';
 import { applyGroundedFootPose } from './grounded-foot-pose.js';
 import { solveTerrainFootIK, solveTwoBoneLegIK, type GroundFootSample } from './foot-ik.js';
 import {
@@ -706,6 +706,13 @@ export function updatePlayerLocomotionAnimation(
       out.rightArmRotY = -0.08;
       out.rightArmRotZ = -0.27;
       out.rightForearmRotX = -0.78;
+      if (mesh.userData.heldItemState?.itemId === PLASTIC_HOOK_ID) {
+        // Keep the bulky teeth outside the ribs instead of under the chest.
+        out.rightArmRotX = isMoving ? -1.65 : -.9;
+        out.rightArmRotY = .05;
+        out.rightArmRotZ = -.48;
+        out.rightForearmRotX = -.87;
+      }
     }
   } else {
     // IDLE：绝区零式地形自适应 2-Bone Foot IK（支持平地海浪 / 阶梯跨步 / 18° 斜坡贴面）

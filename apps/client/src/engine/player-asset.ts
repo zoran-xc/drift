@@ -477,13 +477,14 @@ function clearHookHands(refs: AvatarRigRefs): void {
   hook.rope.mesh.removeFromParent();
   hook.rope.dispose();
   refs.leftHand.setHeldItem(null);
+  refs.fixture?.setHookSwimming(false);
   refs.handSocket.visible = true;
   refs.hook = undefined;
 }
 
 export function getPlayerHookRopeOrigin(player: THREE.Group, out: THREE.Vector3, direction?: THREE.Vector3): boolean {
   const hook = PLAYER_REFS_MAP.get(player)?.hook;
-  const tail = hook?.coil.group.getObjectByName('rope-coil-tail');
+  const tail = hook?.mount.visible ? hook.coil.group.getObjectByName('rope-coil-tail') : null;
   if (!tail) return false;
   tail.getWorldPosition(out);
   if (direction) {
@@ -499,24 +500,38 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   const hook = refs?.hook;
   const rig = player.userData.playerRig as PlayerAnimRig | undefined;
   if (!refs || !hook || !rig) { afterPose?.(); return; }
+  if (hook.mount.visible === swimming) {
+    hook.mount.visible = !swimming;
+    refs.leftHand.setHeldItem(swimming ? null : 'rope');
+    refs.fixture?.setHookSwimming(swimming);
+    if (swimming) alignGripSocket(refs.handSocket, PLASTIC_HOOK_ID, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
+  }
+  if (swimming) {
+    // One free arm strokes; the selected hook rests in the opposite hand.
+    // Any outstanding cast is cancelled by the server on entering water.
+    hook.release = 0;
+    hook.active = active;
+    hook.rope.mesh.visible = false;
+    refs.handSocket.visible = !active;
+    afterPose?.();
+    return;
+  }
   if (active && !hook.active) hook.release = .34;
   hook.active = active;
   hook.release = Math.max(0, hook.release - dt);
   refs.handSocket.visible = !active;
-  if (!swimming) {
-    const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
-    rig.leftArmPivot.rotation.x = -1.04;
-    rig.leftArmPivot.rotation.z = .26;
-    rig.leftForearmPivot.rotation.x = -1.14;
-    if (hook.release > 0) {
-      const follow = Math.sin(Math.PI * hook.release / .34);
-      rig.rightArmPivot.rotation.x -= 1.17 * follow;
-      rig.rightForearmPivot.rotation.x -= .21 * follow;
-    } else if (!active) {
-      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.27, .18, pose);
-      rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
-      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.18, -.78, pose);
-    }
+  const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
+  rig.leftArmPivot.rotation.x = -1.04;
+  rig.leftArmPivot.rotation.z = .26;
+  rig.leftForearmPivot.rotation.x = -1.14;
+  if (hook.release > 0) {
+    const follow = Math.sin(Math.PI * hook.release / .34);
+    rig.rightArmPivot.rotation.x -= 1.17 * follow;
+    rig.rightForearmPivot.rotation.x -= .21 * follow;
+  } else if (!active) {
+    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.27, .18, pose);
+    rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
+    rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.18, -.78, pose);
   }
   afterPose?.();
   refs.fixture?.sync();
@@ -524,7 +539,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   if (hook.mount.parent !== left) left.add(hook.mount);
   positionLeftCoil(player, hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   refs.fixture?.leftCoilContact(hook.mount.position);
-  if (!swimming && !active) pointHeldHookDown(player, hook, refs.handSocket);
+  if (!active) pointHeldHookDown(player, hook, refs.handSocket);
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');
