@@ -26,7 +26,8 @@ export function advanceStations(raft: ConstructData, seconds: number): boolean {
 export function interactSurvival(raft: ConstructData, save: PlayerSaveData, player: SurvivalAim, raw: unknown): boolean {
   const slot = save.selectedHotbar;
   const held = save.inventory[slot]?.itemId;
-  const target = getSurvivalTarget(raft, player, held);
+  const fuelSlot = save.inventory.findIndex(stack => stack?.itemId === 'plank' && stack.count > 0);
+  const target = getSurvivalTarget(raft, player, held, fuelSlot >= 0);
   if (!target || !raw || typeof raw !== 'object' ||
     !('action' in raw) || raw.action !== target.action || ('key' in raw ? raw.key ?? undefined : undefined) !== target.key) return false;
   const cup = (itemId: string) => { save.inventory[slot] = { itemId, count: 1 }; };
@@ -39,7 +40,7 @@ export function interactSurvival(raft: ConstructData, save: PlayerSaveData, play
     case 'pour': cup(CUP.empty); patch = { water: 'salt', progress: 0 }; break;
     case 'fill': cup(CUP.fresh); patch = { water: 'empty', progress: 0 }; break;
     case 'fuel':
-      if (!removeItemFromSlot(save.inventory, slot, 1)) return false;
+      if (!removeItemFromSlot(save.inventory, fuelSlot, 1)) return false;
       patch = { fuel: block.typeId === PURIFIER ? FUEL_SECONDS : s.fuel + FUEL_SECONDS }; break;
     case 'load':
       if (!isRawFood(held) || !removeItemFromSlot(save.inventory, slot, 1)) return false;

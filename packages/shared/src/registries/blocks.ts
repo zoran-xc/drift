@@ -8,6 +8,7 @@ export interface BlockDef {
   colorHex: number;
   heightScale: number;
   widthScale?: number;
+  depthScale?: number;
   installedMassKg?: number;
   /** 是否为核心方块（不可随意拆除） */
   isCore?: boolean;
@@ -63,11 +64,11 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
   },
   simple_purifier: {
     id: 'simple_purifier', name: '简易净水器', maxHp: 80, solid: true, colorHex: 0x998571,
-    heightScale: .48, widthScale: .68, installedMassKg: 18,
+    heightScale: .40, widthScale: .64, depthScale: .55, installedMassKg: 18,
   },
   simple_grill: {
     id: 'simple_grill', name: '简易烤架', maxHp: 80, solid: true, colorHex: 0x6b6860,
-    heightScale: .45, widthScale: .68, installedMassKg: 20,
+    heightScale: .44, widthScale: .63, depthScale: .54, installedMassKg: 20,
   },
   crate: {
     id: 'crate',

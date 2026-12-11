@@ -2,6 +2,7 @@ import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY, OLD_WOOD_DECK } from '../registries/blocks.js';
 import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
 import { getRaftStructureVolumes, isDeckShape, parseRaftConstructionKey, RAFT_DECK_TOP_Y } from './raft-construction-geometry.js';
+import { furnitureDistance, furnitureLocal, furnitureWorld, mountedFurniture, type FurnitureBox } from './raft-furniture.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
@@ -118,7 +119,7 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
   for (let gx = minX; gx <= maxX; gx++) for (let gz = minZ; gz <= maxZ; gz++) {
     for (let gy = Math.floor(y / size) - 1; gy <= Math.ceil((y + GAME_CONFIG.PLAYER_HEIGHT) / size); gy++) {
       const block = construct.blocks[`${gx},${gy},${gz}`];
-      if (!block || block.typeId.startsWith('build_') || BLOCK_REGISTRY[block.typeId]?.solid === false) continue;
+      if (!block || mountedFurniture(`${gx},${gy},${gz}`,block,size) || block.typeId.startsWith('build_') || BLOCK_REGISTRY[block.typeId]?.solid === false) continue;
       const { width, bottom } = getRaftBlockDimensions(block.typeId, size);
       const gap = getRaftBlockGridOffsetY(gy, size, block) + bottom - y;
       if (gap <= .05 || gap >= headroom) continue; // A wall or the floor isn't a ceiling.
@@ -129,6 +130,12 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
     }
   }
   for (const [key,block] of Object.entries(construct.blocks)) {
+    const box=mountedFurniture(key,block,size);
+    if (box) {
+      const gap=box.y-y;
+      if (gap>.05 && gap<headroom && furnitureDistance(box,x,z)<radius) headroom=gap;
+      continue;
+    }
     if(!block.typeId.startsWith('build_')) continue;
     const cell=parseRaftConstructionKey(key);
     if(!cell||Math.abs(cell.gx*size-x)>size*2+radius||Math.abs(cell.gz*size-z)>size*2+radius||
@@ -177,6 +184,7 @@ export function resolveRaftMovement(
   let nextX = (target.x - ox) * cos - (target.z - oz) * sin;
   let nextZ = (target.x - ox) * sin + (target.z - oz) * cos;
   let nextY = target.y - oy;
+  const furniture: FurnitureBox[] = [];
   const volumes = Object.entries(construct.blocks).flatMap(([key, block]) => {
     if (!block || typeof block.typeId !== 'string' || BLOCK_REGISTRY[block.typeId]?.solid === false) return [];
     const cell = parseRaftConstructionKey(key);
@@ -184,6 +192,8 @@ export function resolveRaftMovement(
     const {gx,gy,gz}=cell;
     const cx=gx*size,cz=gz*size,reach=2*size+radius;
     if(cx<Math.min(x,nextX)-reach||cx>Math.max(x,nextX)+reach||cz<Math.min(z,nextZ)-reach||cz>Math.max(z,nextZ)+reach) return [];
+    const box=mountedFurniture(key,block,size);
+    if (box) { furniture.push(box); return []; }
     const modeled=getRaftStructureVolumes(key,block,size);
     if (modeled) return modeled;
     const cy = getRaftBlockGridOffsetY(gy, size, block);
@@ -198,6 +208,10 @@ export function resolveRaftMovement(
 
   // Sweep upwards first so a climbing player can clear the deck lip before moving in.
   if (nextY > y) {
+    for (const b of furniture) {
+      const ceiling = b.y-height;
+      if (y<=ceiling+CONTACT_EPSILON && nextY>ceiling && furnitureDistance(b,x,z)<radius) nextY=ceiling;
+    }
     for (const volume of volumes) {
       const dx = distanceToInterval(x, volume.minX, volume.maxX);
       const dz = distanceToInterval(z, volume.minZ, volume.maxZ);
@@ -228,7 +242,24 @@ export function resolveRaftMovement(
     if (z <= near + CONTACT_EPSILON && nextZ > near) nextZ = Math.max(z, near);
     if (z >= far - CONTACT_EPSILON && nextZ < far) nextZ = Math.min(z, far);
   }
+  for (const box of furniture) {
+    if (sideY>=box.top-CONTACT_EPSILON || sideY+height<=box.y+CONTACT_EPSILON) continue;
+    const [a,b]=furnitureLocal(box,x,z);
+    let [u,v]=furnitureLocal(box,nextX,nextZ);
+    const stop=(start:number,end:number,across:number,half:number,depth:number) => {
+      const gap=Math.max(0,Math.abs(across)-depth);
+      if (gap>=radius) return end;
+      const edge=half+Math.sqrt(radius*radius-gap*gap);
+      return start<=-edge+CONTACT_EPSILON ? Math.min(end,-edge) : start>=edge-CONTACT_EPSILON ? Math.max(end,edge) : end;
+    };
+    u=stop(a,u,b,box.halfX,box.halfZ);
+    v=stop(b,v,u,box.halfZ,box.halfX);
+    [nextX,nextZ]=furnitureWorld(box,u,v);
+  }
   if (nextY < y) {
+    for (const b of furniture) {
+      if (y>=b.top-CONTACT_EPSILON && nextY<b.top && furnitureDistance(b,nextX,nextZ)<radius) nextY=b.top;
+    }
     for (const volume of volumes) {
       const dx = distanceToInterval(nextX, volume.minX, volume.maxX);
       const dz = distanceToInterval(nextZ, volume.minZ, volume.maxZ);

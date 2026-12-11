@@ -251,7 +251,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       const select = useRaftBuildStore.getState();
       const active = state.inRoom && state.pointerLocked && !state.paused && !state.chatOpen && !state.inventoryOpen &&
         state.activeModal === 'none' && !state.roomRecovery && !select.open;
-      managerRef.current?.setBuildPreview(active ? getHudRaftBuildTarget(state, select.mode, select.rotation, select.mirrored) : null);
+      managerRef.current?.setBuildPreview(active ? getHudRaftBuildTarget(state, select.mode, select.rotation, select.mirrored, select.furnitureAngle, select.furnitureMirrored) : null);
     };
     const app = useAppStore.subscribe((state, previous) => {
       if (state.telemetry === previous.telemetry && state.players === previous.players && state.inventory === previous.inventory &&

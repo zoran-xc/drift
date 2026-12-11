@@ -10,7 +10,7 @@ export function survivalHint(s: AppState) {
   if (!s.inRoom || !s.pointerLocked || s.paused || s.roomRecovery || s.inventoryOpen || s.chatOpen || s.activeModal !== 'none') return null;
   const view = sight(s);
   if (!view || view.player.life !== 'alive') return null;
-  const target = getSurvivalTarget(view.raft, view.player, s.inventory[s.selectedHotbar]?.itemId);
+  const target = getSurvivalTarget(view.raft, view.player, s.inventory[s.selectedHotbar]?.itemId, s.inventory.some(slot => slot?.itemId === 'plank' && slot.count > 0));
   if (target) return { action: target.action, key: target.key, status: undefined };
   const hit = getAimedRaftBlock(view.raft, view.player);
   if (!hit || hit.distance > 3.5 || !isStation(hit.block.typeId)) return null;

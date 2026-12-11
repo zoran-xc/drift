@@ -1,5 +1,6 @@
+import { createSurvivalModel } from './survival-models.js';
 import * as THREE from 'three';
-import { getRaftBlockDimensions, getRaftBuildEntry, getRaftConstructionKey, getRaftConstructionPose, type BlockData, isRaftFoundation, OLD_WOOD_DECK, type RaftBuildTarget } from '@drift/shared';
+import { getRaftBlockDimensions, getRaftBuildEntry, getRaftConstructionKey, getRaftConstructionPose, type BlockData, isStation, RAFT_DECK_TOP_Y, isRaftFoundation, OLD_WOOD_DECK, type RaftBuildTarget } from '@drift/shared';
 import { BEAM_Y, BEAM_Z_OFFSETS, makeDeckBeam, makeDeckPlank, makeDeckRope,
   MODEL_TILE, PLANK_X_OFFSETS, ROPE_CORNERS, ROPE_Y, setDeckPlankPose } from './raft-deck-geometry.js';
 import { makeOldWoodDeck } from './old-wood-deck.js';
@@ -83,14 +84,22 @@ export class RaftBuildPreview {
     parent.add(mesh);
   }
 
+  private stationGuide?: ReturnType<typeof createSurvivalModel>;
+  private stationId?: string;
   public sync(next: RaftBuildPreviewModel | null, size: number, offsetY = 0, missingPontoons = 0, existingMeta?: BlockData['meta']): void {
-    this.group.visible = !!next && next.reason !== 'position';
-    if (!next || next.reason === 'position') return;
+    const pose = next?.target.placement;
+    this.group.visible = !!next && (next.reason !== 'position' || !!pose);
+    if (!next || !this.group.visible) return;
     const { target, blockId, reason, blockRotation } = next;
     const upgrade = target.kind === 'upgrade';
     this.group.position.set(target.gx * size, offsetY, target.gz * size);
     this.group.rotation.y = upgrade ? 0 : blockRotation * Math.PI / 2;
-    const color = reason === 'materials' ? RED : GREEN;
+    if (pose) {
+      this.group.position.set(pose.x,pose.y-RAFT_DECK_TOP_Y,pose.z);
+      this.group.rotation.y = pose.angle;
+    }
+    this.group.scale.x = pose && target.mirrored ? -1 : 1;
+    const color = reason ? RED : GREEN;
     this.color.color.setHex(color);
     const reinforce = target.kind === 'reinforce';
     const entry = !upgrade && (reinforce || (blockId !== OLD_WOOD_DECK && blockId !== 'foundation' && blockId !== 'wood_foundation')) ? getRaftBuildEntry(blockId) : undefined;
@@ -122,6 +131,31 @@ export class RaftBuildPreview {
       this.floatMaterials[side]!.color.setHex(color);
       group.visible = !!(missingPontoons & (1 << side));
     }
+    const model = !!pose && isStation(blockId);
+    if (model && this.stationId !== blockId) {
+      if (this.stationGuide) {
+        this.group.remove(this.stationGuide.group);
+        this.stationGuide.group.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+      }
+      this.stationId = blockId;
+      this.stationGuide = createSurvivalModel(blockId);
+      const guide = this.stationGuide.group;
+      guide.traverse(node => {
+        if (node instanceof THREE.Mesh) {
+          node.material.dispose();
+          node.material = this.color;
+          node.renderOrder = 8;
+        }
+      });
+      this.group.add(guide);
+    }
+    if (this.stationGuide) {
+      const guide = this.stationGuide.group;
+      guide.visible = model;
+      guide.position.y = RAFT_DECK_TOP_Y;
+      guide.scale.setScalar(size);
+    }
+    if (model) this.block.visible = false;
     if (this.block.visible) {
       const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
       this.block.position.y = (top + bottom) * .5;
@@ -143,6 +177,7 @@ export class RaftBuildPreview {
 
   public dispose(): void {
     for (const geometry of [this.box, this.plank, this.beam, this.rope, this.oldDeck.geometry]) geometry.dispose();
+    this.stationGuide?.group.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
     this.color.dispose();
     if (this.ownsModels) this.models.dispose();
     for (const material of this.floatMaterials) material.dispose();

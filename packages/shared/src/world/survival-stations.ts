@@ -31,7 +31,7 @@ export type SurvivalAction = 'scoop' | 'pour' | 'fill' | 'fuel' | 'load' | 'take
 export interface SurvivalTarget { action: SurvivalAction; key?: string }
 export type SurvivalAim = Vec3 & { yaw: number; pitch: number; posture?: PlayerPosture };
 
-export function getSurvivalTarget(raft: ConstructData, player: SurvivalAim, held: string | undefined): SurvivalTarget | null {
+export function getSurvivalTarget(raft: ConstructData, player: SurvivalAim, held: string | undefined, hasFuel = held === 'plank'): SurvivalTarget | null {
   const hit = getAimedRaftBlock(raft, player);
   const eyeY = player.y + getPlayerEyeHeight(player.posture);
   if (hit && isStation(hit.block.typeId)) {
@@ -41,11 +41,11 @@ export function getSurvivalTarget(raft: ConstructData, player: SurvivalAim, held
     if (hit.block.typeId === PURIFIER) {
       if (held === CUP.salt && water === 'empty') return { key, action: 'pour' };
       if (held === CUP.empty && water === 'fresh') return { key, action: 'fill' };
-      if (held === 'plank' && water === 'salt' && fuel <= 5) return { key, action: 'fuel' };
+      if (hasFuel && water === 'salt' && fuel <= 5) return { key, action: 'fuel' };
     } else {
-      if (held === 'plank' && fuel <= FUEL_SECONDS) return { key, action: 'fuel' };
       if (!food && isRawFood(held)) return { key, action: 'load' };
-      if (food && !isRawFood(food) && held !== 'plank') return { key, action: 'take' };
+      if (food && !isRawFood(food)) return { key, action: 'take' };
+      if (hasFuel && fuel <= FUEL_SECONDS) return { key, action: 'fuel' };
     }
     return null;
   }

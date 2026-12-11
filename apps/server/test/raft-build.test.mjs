@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import jwt from 'jsonwebtoken';
 import { APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME, createInitialPlayerSave } from '@drift/shared';
-import { OLD_WOOD_DECK, createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockMaxHp, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely } from '@drift/shared';
+import { OLD_WOOD_DECK, createInitialWorldSnapshot, getConstructGridSize, getRaftSpawnPoint, isPositionOverRaft, getAimedRaftBlock, getAimedRaftBuildTarget, getRaftBuildPlan, getRaftBlockMaxHp, getRaftBlockGridOffsetY, migrateWorldSnapshot, getShipCoreAddress, getShipFlagLocal, isShipFlagReservedCell, setRaftBlockSafely, resolveRaftMovement } from '@drift/shared';
 import { applyRaftBuild } from '../dist/systems/raft-build-system.js';
 
 test('new and legacy worlds have distinct grid sizes without moving legacy state', () => {
@@ -331,4 +331,31 @@ test('an actual room broadcasts builds and empty-hand toggles and checkpoints th
     && checkpoint?.constructs[0].blocks[doorKey]?.meta?.open === true, 'empty-hand toggle was not broadcast and saved');
   assert.deepEqual(migrateWorldSnapshot(JSON.parse(JSON.stringify(checkpoint))).constructs[0].blocks[doorKey],
     guestShip.blocks[doorKey]);
+});
+
+test('furniture freely shares a cell, saves angle/mirror and rejects overlap and unsupported edges', () => {
+  const world=fresh(), ship=world.constructs[0];
+  for (let x=0;x<4;x++) for (let z=0;z<3;z++) ship.blocks[`${x},0,${z}`]={typeId:OLD_WOOD_DECK,hp:100,rotation:0};
+  const player={x:1,y:.11,z:2};
+  const bag=[stack('simple_grill',4)];
+  const target=(x,z,angle=0)=>({kind:'place',gx:Math.floor(x+.5),gy:1,gz:Math.floor(z+.5),rotation:0,
+    placement:{ x,y:.11,z,angle },mirrored:true});
+  assert(applyRaftBuild(ship,bag,0,player,target(.66,1)));
+  assert.equal(applyRaftBuild(ship,bag,0,player,target(.88,1)),false);
+  assert.equal(applyRaftBuild(ship,bag,0,player,build('place',1,1)),false);
+  assert(applyRaftBuild(ship,bag,0,player,target(1.35,1,.16)));
+  assert.equal(applyRaftBuild(ship,bag,0,player,target(1,2.38,.7)),false);
+  assert.equal(applyRaftBuild(ship,bag,0,player,target(1,1,Infinity)),false);
+  assert.equal(applyRaftBuild(ship,bag,0,player,target(1,1,-.3),[{...player,z:1}]),false);
+  assert.equal(bag[0].count,2);
+  const restored=migrateWorldSnapshot(JSON.parse(JSON.stringify(world))).constructs[0];
+  assert.equal(restored.blocks['1,1,1,object-0'].meta.placement.x,.66);
+  assert.equal(restored.blocks['1,1,1,object-1'].meta.placement.angle,.16);
+  assert.equal(restored.blocks['1,1,1,object-1'].meta.mirrored,true);
+  const hit=getAimedRaftBlock(restored, {x:1.42,y:.11,z:2,yaw:0,pitch:-1});
+  assert.equal(hit?.key,'1,1,1,object-1');
+  const obstructed = resolveRaftMovement(restored, {x:1.35,y:.11,z:1.85}, {x:1.35,y:.11,z:.8},.12);
+  assert(obstructed.z > 1.25);
+  const beside = resolveRaftMovement(restored, {x:1.95,y:.11,z:1.85}, {x:1.95,y:.11,z:.8},.12);
+  assert(Math.abs(beside.z-.8) < 1e-6);
 });

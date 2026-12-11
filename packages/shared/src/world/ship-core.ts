@@ -1,5 +1,6 @@
 import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
 import { parseRaftConstructionKey, RAFT_CONSTRUCTION_MAX_LAYER } from './raft-construction-geometry.js';
+import { furniturePose } from './raft-furniture.js';
 import { getBlockDef } from '../registries/blocks.js';
 import type { BlockData, ConstructData, ShipCoreData, Vec3 } from '../types/world.js';
 import { getConstructGridSize, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
@@ -92,7 +93,14 @@ export function setRaftConstructionBlockSafely(ship: ConstructData,key:string,ne
   if (!address) return false;
   const {gx,gy,gz,slot}=address;
   if (!slot) return setRaftBlockSafely(ship,gx,gy,gz,next);
-  if (gy < 0 || gy > RAFT_CONSTRUCTION_MAX_LAYER || isShipFlagReservedCell(ship,gx,Math.max(1,gy),gz)) return false;
+  if (gy < 0 || gy > RAFT_CONSTRUCTION_MAX_LAYER) return false;
+  if (slot.startsWith('object-')) {
+    if (next && (!getBlockDef(next.typeId) || !furniturePose(next.meta?.placement))) return false;
+    if (next) ship.blocks[key] = next;
+    else delete ship.blocks[key];
+    return true;
+  }
+  if (isShipFlagReservedCell(ship,gx,Math.max(1,gy),gz)) return false;
   if (next && !getRaftBuildEntry(next.typeId)) return false;
   if (next) ship.blocks[key] = next;
   else delete ship.blocks[key];

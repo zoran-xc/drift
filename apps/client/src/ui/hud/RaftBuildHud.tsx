@@ -68,14 +68,14 @@ const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !
 const cancel = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
 
 export function RaftBuildHud() {
-  const { open, mode, rotation, mirrored } = useRaftBuildStore(useShallow(s => ({
-    open: s.open, mode: s.mode, rotation: s.rotation, mirrored: s.mirrored,
+  const { open, mode, rotation, mirrored, furnitureAngle, furnitureMirrored } = useRaftBuildStore(useShallow(s => ({
+    open: s.open, mode: s.mode, rotation: s.rotation, mirrored: s.mirrored, furnitureAngle: s.furnitureAngle, furnitureMirrored: s.furnitureMirrored,
   })));
   const interact = useSettingsStore(s => s.settings.keyBindings.interact);
   const hud = useAppStore(useShallow(s => {
     if (!available(s)) return null;
     const item = heldBuildingItem(s);
-    const build = !open && item ? getHudRaftBuildTarget(s, mode, rotation, mirrored) : null;
+    const build = !open && item ? getHudRaftBuildTarget(s, mode, rotation, mirrored, furnitureAngle, furnitureMirrored) : null;
     const toggle = !open && !s.focusedDrop && !getRescuePrompt(s) ? getAimedRaftToggle(s) : null;
     // Telemetry updates every frame: do not hand fresh arrays back to the React selector.
     return { item, wear: getAimedDurability(s), reason: build?.reason, toggle: toggle ? toggle.open ? 'close' : 'open' : null,
@@ -145,11 +145,19 @@ export function RaftBuildHud() {
       }
       if (e.button !== 0 || !item) return;
       cancel(e);
-      const build = getHudRaftBuildTarget(s, selection.mode, selection.rotation, selection.mirrored);
+      const build = getHudRaftBuildTarget(s, selection.mode, selection.rotation, selection.mirrored, selection.furnitureAngle, selection.furnitureMirrored);
       if (build?.ready) sendRaftBuild(build.target);
     }
+    let rotating = false;
     function move(e: MouseEvent) {
-      if (!state().open) return;
+      if (!state().open) {
+        const s = app(), item = heldBuildingItem(s);
+        if (rotating && available(s) && item && item !== 'tool_hammer') {
+          cancel(e);
+          state().turnFurniture(e.movementX * .012);
+        }
+        return;
+      }
       e.stopImmediatePropagation(); // Keep pointer lock but freeze the view while choosing.
       const p = point.current;
       p.x = Math.max(0, Math.min(window.innerWidth - 1, p.x + e.movementX));
@@ -178,21 +186,35 @@ export function RaftBuildHud() {
       }
       const item = heldBuildingItem(s);
       if (!item || (item === 'tool_hammer' && !getRaftBuildEntry(selection.mode))) return;
+      if (item !== 'tool_hammer' && (e.code === 'KeyR' || e.code === 'KeyZ')) {
+        cancel(e);
+        if (!e.repeat) {
+          if (e.code === 'KeyR') rotating = true;
+          else selection.mirrorFurniture();
+        }
+        return;
+      }
       if (e.code === 'KeyR' || (e.code === 'KeyZ' && item === 'tool_hammer' && canMirrorRaftBuild(selection.mode))) {
         cancel(e);
         if (!e.repeat) (e.code === 'KeyR' ? selection.turn : selection.mirror)();
       }
     }
+    const release = (e: KeyboardEvent) => { if (e.code === 'KeyR') rotating = false; };
+    const blur = () => { rotating = false; close(); };
     const up = (e: MouseEvent) => { if (e.button === 2 && state().open) close(); };
     const context = (e: MouseEvent) => { if (available(app()) && heldBuildingItem(app()) === 'tool_hammer') e.preventDefault(); };
-    const unsubscribe = useAppStore.subscribe(s => { if (state().open && (!available(s) || heldBuildingItem(s) !== 'tool_hammer')) close(); });
+    const unsubscribe = useAppStore.subscribe(s => {
+      if (!available(s) || !heldBuildingItem(s) || heldBuildingItem(s) === 'tool_hammer') rotating = false;
+      if (state().open && (!available(s) || heldBuildingItem(s) !== 'tool_hammer')) close();
+    });
     window.addEventListener('mousedown', down, true);
     window.addEventListener('mouseup', up, true);
     window.addEventListener('mousemove', move, true);
     window.addEventListener('wheel', scroll, { capture: true, passive: false });
     window.addEventListener('keydown', keydown, true);
     window.addEventListener('contextmenu', context, true);
-    window.addEventListener('blur', close);
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', blur);
     return () => {
       unsubscribe(); close();
       window.removeEventListener('mousedown', down, true);
@@ -201,7 +223,8 @@ export function RaftBuildHud() {
       window.removeEventListener('wheel', scroll, true);
       window.removeEventListener('keydown', keydown, true);
       window.removeEventListener('contextmenu', context, true);
-      window.removeEventListener('blur', close);
+      window.removeEventListener('keyup', release, true);
+      window.removeEventListener('blur', blur);
     };
   }, []);
 
@@ -250,8 +273,8 @@ export function RaftBuildHud() {
       {hud.reason === 'position' && <span className="raft-build-warning">{t('此处无法执行')}</span>}
       {hud.toggle && <span><KeyCap code={interact} size="sm" />{t(hud.toggle === 'open' ? '打开' : '关闭')}</span>}
       {hud.item && <span><KeyCap code="Mouse0" size="sm" />{hammer ? modeName(mode) : t('放置')}</span>}
-      {hud.item && (!hammer || getRaftBuildEntry(mode)) && <span><KeyCap code="KeyR" size="sm" />{t('转向')}</span>}
-      {hammer && canMirrorRaftBuild(mode) && <span><KeyCap code="KeyZ" size="sm" />{t(mirrored ? '取消镜像' : '镜像')}</span>}
+      {hud.item && (!hammer || getRaftBuildEntry(mode)) && <span><KeyCap code="KeyR" size="sm" />{t(hammer ? '转向' : '按住并拖动旋转')}</span>}
+      {(!hammer && hud.item || hammer && canMirrorRaftBuild(mode)) && <span><KeyCap code="KeyZ" size="sm" />{t((hammer ? mirrored : furnitureMirrored) ? '取消镜像' : '左右翻转')}</span>}
       {hammer && <span><KeyCap code="Mouse1" size="sm" />{t('取样')}</span>}
       {hammer && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}
     </div>}

@@ -5,7 +5,7 @@ import {
   BLOCK_REGISTRY,
   OLD_WOOD_DECK,
   type GraphicsQuality,
-  getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
+  furnitureWorld, mountedFurniture, getRaftBlockDimensions, getConstructGridSize, getRaftBlockGridOffsetY,
   getConstructBuoyancy,
   getRaftWaveTransform,
   isRaftFoundation,
@@ -262,12 +262,21 @@ export class RaftRenderer {
         }
         continue;
       }
-      const localX = gx * this.gridSize;
-      const localY = getRaftBlockGridOffsetY(gy, this.gridSize, block);
-      const localZ = gz * this.gridSize;
+      const furniture = mountedFurniture(key,block,this.gridSize);
+      const localX = furniture?.x ?? gx * this.gridSize;
+      const localY = furniture ? furniture.y - RAFT_DECK_TOP_Y : getRaftBlockGridOffsetY(gy, this.gridSize, block);
+      const localZ = furniture?.z ?? gz * this.gridSize;
       const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
       const half = width * .5;
-      this.solidBounds.push(new THREE.Box3(
+      if (furniture) {
+        const bounds = new THREE.Box3();
+        for (const a of [-1,1]) for (const b of [-1,1]) {
+          const [x,z] = furnitureWorld(furniture,a*furniture.halfX,b*furniture.halfZ);
+          bounds.expandByPoint(new THREE.Vector3(x,furniture.y,z));
+          bounds.expandByPoint(new THREE.Vector3(x,furniture.top,z));
+        }
+        this.solidBounds.push(bounds);
+      } else this.solidBounds.push(new THREE.Box3(
         new THREE.Vector3(localX - half, localY + bottom, localZ - half),
         new THREE.Vector3(localX + half, localY + top, localZ + half),
       ));
@@ -287,7 +296,7 @@ export class RaftRenderer {
         }
         this.floorTiles.push({ x: localX, y: localY + RAFT_DECK_TOP_Y, z: localZ });
       } else {
-        this.appendExtraBlock(localX, localY, localZ, block);
+        this.appendExtraBlock(localX, localY, localZ, block, furniture?.angle);
       }
     }
 
@@ -420,7 +429,7 @@ export class RaftRenderer {
 
   }
 
-  private appendExtraBlock(localX: number, localY: number, localZ: number, block: BlockData): void {
+  private appendExtraBlock(localX: number, localY: number, localZ: number, block: BlockData, angle = block.rotation * Math.PI / 2): void {
     const def = BLOCK_REGISTRY[block.typeId];
     const pack = getPixelTexturePack();
     const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
@@ -429,7 +438,8 @@ export class RaftRenderer {
       const model = createSurvivalModel(block.typeId, block, pack.raftDeckWood);
       model.group.scale.setScalar(this.gridSize);
       model.group.position.set(localX, localY + bottom, localZ);
-      model.group.rotation.y = block.rotation * Math.PI / 2;
+      model.group.rotation.y = angle;
+      if (block.meta?.mirrored === true) model.group.scale.x *= -1;
       this.stationModels.push(model);
       this.extrasGroup.add(model.group);
       return;
@@ -447,7 +457,8 @@ export class RaftRenderer {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(localX, localY + bottom + height * 0.5, localZ);
-    mesh.rotation.y = block.rotation * (Math.PI * 0.5);
+    mesh.rotation.y = angle;
+    if (block.meta?.mirrored === true) mesh.scale.x = -1;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.extraGeometries.push(geometry);

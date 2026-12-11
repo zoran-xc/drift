@@ -27,7 +27,7 @@ export function sight(s: AimState) {
   return { player, raft };
 }
 
-export function getHudRaftBuildTarget(s: AimState, mode: HammerBuildMode, rotation: BuildRotation, mirrored = false) {
+export function getHudRaftBuildTarget(s: AimState, mode: HammerBuildMode, rotation: BuildRotation, mirrored = false, furnitureAngle = 0, furnitureMirrored = false) {
   const item = heldBuildingItem(s);
   const view = sight(s);
   if (!view || !item) return null;
@@ -36,8 +36,8 @@ export function getHudRaftBuildTarget(s: AimState, mode: HammerBuildMode, rotati
   const kind: RaftBuildKind = item !== 'tool_hammer' ? 'place' : refitMaterial ? 'refit'
     : mode === 'repair' || mode === 'upgrade' || mode === 'reinforce' ? mode : 'construct';
   const typeId = refitMaterial ?? entry?.id;
-  const mirrorPlacement = kind === 'construct' && mirrored && canMirrorRaftBuild(typeId);
-  const target = getAimedRaftBuildTarget(view.raft, view.player, kind, rotation, typeId, mirrorPlacement);
+  const mirrorPlacement = kind === 'place' ? furnitureMirrored : kind === 'construct' && mirrored && canMirrorRaftBuild(typeId);
+  const target = getAimedRaftBuildTarget(view.raft, view.player, kind, rotation, typeId, mirrorPlacement, furnitureAngle);
   if (!target) return null;
   const plan = getRaftBuildPlan(view.raft, target, view.player, item, s.players);
   const actualBlock = view.raft.blocks[target.key ?? `${target.gx},${target.gy ?? 0},${target.gz}`];

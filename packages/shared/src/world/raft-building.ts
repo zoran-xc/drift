@@ -7,7 +7,8 @@ import { getItemDef } from '../registries/items.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 import { getPlayerEyeHeight, getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
-import { isShipCoreCell, isShipFlagReservedCell } from './ship-core.js';
+import { furnitureBox, furnitureDistance, furnitureFromVolume, furnitureLocal, furnitureOverlaps, furniturePose, furnitureWorld, mountedFurniture, type FurniturePose } from './raft-furniture.js';
+import { getShipFlagLocal, isShipCoreCell, isShipFlagReservedCell } from './ship-core.js';
 
 export const RAFT_HAMMER_ITEM = 'tool_hammer';
 export const RAFT_BUILD_RECIPES = {
@@ -27,13 +28,14 @@ export interface RaftBuildTarget {
   gy?: number;
   blockId?: string;
   mirrored?: boolean;
+  placement?: FurniturePose;
   key?: string;
   /** Explicit downgrade (0) is supported by the authority; the current hammer UI only upgrades. */
   pontoonTarget?: 0 | 3;
 }
 export interface RaftBuildPlan {
   blockId: string; gy: number; key: string; item: string; cost: number; costs: readonly RaftBuildCost[];
-  rotation?: RaftBuildRotation; mirrored?: boolean;
+  rotation?: RaftBuildRotation; mirrored?: boolean; placement?: FurniturePose;
 }
 
 function legacyPlan(blockId:string,gx:number,gy:number,gz:number,item:string,cost:number): RaftBuildPlan {
@@ -108,6 +110,66 @@ function intersectsPlayer(raft:ConstructData,volume:RaftSolidVolume,player:Vec3)
   return Math.hypot(Math.max(0,volume.minX-x,x-volume.maxX),Math.max(0,volume.minZ-z,z-volume.maxZ)) < GAME_CONFIG.PLAYER_RADIUS;
 }
 
+
+function solidBounds(key: string, block: BlockData, size: number): RaftSolidVolume[] {
+  const cell = parseRaftConstructionKey(key);
+  if (!cell) return [];
+  const { gx, gy, gz } = cell;
+  const shapes = getRaftStructureVolumes(key, block, size);
+  if (shapes) return shapes;
+  const { width, bottom, top } = getRaftBlockDimensions(block.typeId, size);
+  const y = getRaftBlockGridOffsetY(gy,size,block);
+  return [{ minX:gx*size-width/2,maxX:gx*size+width/2,minZ:gz*size-width/2,maxZ:gz*size+width/2,minY:y+bottom,maxY:y+top }];
+}
+
+function isFurnitureSupport(id: string) {
+  const shape = getRaftBuildEntry(id)?.shape;
+  return isRaftFoundation(id) || shape === 'floor' || shape === 'tri-floor' || shape === 'platform' || shape === 'tri-platform';
+}
+
+function planFurniture(raft: ConstructData, target: RaftBuildTarget, blockId: string, item: string, player: Vec3, occupants: readonly Vec3[], size: number) {
+  const pose = furniturePose(target.placement);
+  if (!pose || Math.hypot(pose.x, pose.z) > raft.radius
+    || Math.floor(pose.x/size+.5) !== target.gx || Math.floor(pose.z/size+.5) !== target.gz
+    || target.gy !== Math.round((pose.y - RAFT_DECK_TOP_Y) / size) + 1
+    || Math.abs(player.y - raft.origin.y - pose.y) > 3.2) return null;
+  const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
+  const local = (p: Vec3) => {
+    const x = p.x-raft.origin.x, z = p.z-raft.origin.z;
+    return { x: x*c-z*s, y: p.y-raft.origin.y, z: x*s+z*c };
+  };
+  const here = local(player);
+  if (Math.hypot(pose.x-here.x,pose.z-here.z) > 4.2) return null;
+  const box = furnitureBox(blockId, pose, size);
+  const flag = getShipFlagLocal(raft);
+  if (flag && pose.y < flag.y + 2 && furnitureDistance(box, flag.x, flag.z) < .09) return null;
+  if (occupants.map(local).some(p => p.y < box.top && p.y + GAME_CONFIG.PLAYER_HEIGHT > box.y
+    && furnitureDistance(box,p.x,p.z) < GAME_CONFIG.PLAYER_RADIUS)) return null;
+
+  const support: RaftSolidVolume[] = [];
+  for (const [key, block] of Object.entries(raft.blocks)) {
+    const cell = parseRaftConstructionKey(key);
+    if (!cell || Math.abs(cell.gx-target.gx)>2 || Math.abs(cell.gz-target.gz)>2) continue;
+    const furniture = mountedFurniture(key,block,size);
+    if (furniture) {
+      if (furnitureOverlaps(box,furniture)) return null;
+      continue;
+    }
+    for (const bounds of solidBounds(key,block,size)) {
+      if (Math.abs(bounds.maxY - pose.y) < .005 && isFurnitureSupport(block.typeId)) support.push(bounds);
+      else if (furnitureOverlaps(box,furnitureFromVolume(bounds))) return null;
+    }
+  }
+  for (const a of [-1,0,1]) for (const b of [-1,0,1]) {
+    const [x,z] = furnitureWorld(box, a*box.halfX,b*box.halfZ);
+    if (!support.some(v => x >= v.minX-.002 && x <= v.maxX+.002 && z >= v.minZ-.002 && z <= v.maxZ+.002)) return null;
+  }
+  const prefix = `${target.gx},${target.gy},${target.gz},object-`;
+  let i=0;
+  while (raft.blocks[prefix+i]) i++;
+  return { ...legacyPlan(blockId,target.gx,target.gy,target.gz,item,1), key:prefix+i, placement:pose, mirrored:target.mirrored === true };
+}
+
 export function getRaftBuildPlan(
   raft: ConstructData, target: RaftBuildTarget, player: Vec3, heldItemId?: string | null,
   occupants: readonly Vec3[] = [player],
@@ -120,6 +182,11 @@ export function getRaftBuildPlan(
   if (Math.hypot(x,z)>raft.radius) return null;
   const gy=target.gy??0;
   if (!Number.isSafeInteger(gy)||gy<0||gy>RAFT_CONSTRUCTION_MAX_LAYER) return null;
+  if (kind === 'place' && target.placement !== undefined) {
+    const blockId = getPlaceableRaftBlock(heldItemId);
+    return heldItemId && blockId && Object.keys(raft.blocks).length < GAME_CONFIG.MAX_RAFT_TILES
+      ? planFurniture(raft,target,blockId,heldItemId,player,occupants,size) : null;
+  }
   if (Math.abs(player.y - (raft.origin.y + gy * size + RAFT_DECK_TOP_Y)) > (kind==='construct' || kind==='toggle' || kind==='refit' || kind==='repair' ? 3.2:2)) return null;
   const c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
   const worldX = raft.origin.x + c * x + s * z, worldZ = raft.origin.z - s * x + c * z;
@@ -150,6 +217,10 @@ export function getRaftBuildPlan(
     const block:BlockData = {typeId:entry.id,rotation,hp:1,meta:{mirrored:target.mirrored===true}};
     const volumes = getRaftStructureVolumes(key,block,size);
     if (volumes?.some(v=>occupants.some(p=>intersectsPlayer(raft,v,p)))) return null;
+    if (volumes?.length && Object.entries(raft.blocks).some(([key,block]) => {
+      const box = mountedFurniture(key,block,size);
+      return box && volumes.some(v=>furnitureOverlaps(box,furnitureFromVolume(v)));
+    })) return null;
     return configuredPlan(entry.id,key,gy,entry.costs,rotation,target.mirrored===true);
   }
   if (kind==='refit'||kind==='reinforce'||kind==='toggle'||(kind==='repair'&&target.key!==undefined)) {
@@ -179,14 +250,8 @@ export function getRaftBuildPlan(
   if (kind === 'place') {
     const blockId = getPlaceableRaftBlock(heldItemId);
     if (!heldItemId || !blockId || !supported || isShipFlagReservedCell(raft, gx, 1, gz) || raft.blocks[`${gx},1,${gz}`] || full()) return null;
-    const { width, bottom, top } = getRaftBlockDimensions(blockId, size);
-    if (occupants.some(p => {
-      if (p.y >= raft.origin.y + top || p.y + GAME_CONFIG.PLAYER_HEIGHT <= raft.origin.y + bottom) return false;
-      const dx = p.x - worldX, dz = p.z - worldZ;
-      const distanceX = Math.max(0, Math.abs(dx * c - dz * s) - width / 2);
-      const distanceZ = Math.max(0, Math.abs(dx * s + dz * c) - width / 2);
-      return Math.hypot(distanceX, distanceZ) < GAME_CONFIG.PLAYER_RADIUS;
-    })) return null;
+    const pose = { x,z,y:RAFT_DECK_TOP_Y,angle:Math.atan2(Math.sin(rotation*Math.PI/2),Math.cos(rotation*Math.PI/2)) };
+    if (!planFurniture(raft,{...target,gy:1,placement:pose},blockId,heldItemId,player,occupants,size)) return null;
     return legacyPlan(blockId,gx,1,gz,heldItemId,1);
   }
   if (heldItemId !== RAFT_HAMMER_ITEM) return null;
@@ -222,9 +287,9 @@ export function getAimedRaftBlock(
   if (![player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite)) return null;
   const size = getConstructGridSize(raft), c = Math.cos(raft.yaw), s = Math.sin(raft.yaw);
   const dx = player.x - raft.origin.x, dz = player.z - raft.origin.z;
-  const origin = [dx * c - dz * s, player.y + getPlayerEyeHeight(player.posture) - raft.origin.y, dx * s + dz * c];
+  const rayOrigin = [dx * c - dz * s, player.y + getPlayerEyeHeight(player.posture) - raft.origin.y, dx * s + dz * c];
   const h = Math.cos(player.pitch), fx = -Math.sin(player.yaw) * h, fz = -Math.cos(player.yaw) * h;
-  const direction = [fx * c - fz * s, Math.sin(player.pitch), fx * s + fz * c];
+  const rayDirection = [fx * c - fz * s, Math.sin(player.pitch), fx * s + fz * c];
   let distance = 5.5, result: AimedRaftBlock | null = null;
   for (const [key, block] of Object.entries(raft.blocks)) {
     const [gx, gy, gz] = key.split(',').map(Number);
@@ -232,7 +297,15 @@ export function getAimedRaftBlock(
     const {width, bottom, top} = getRaftBlockDimensions(block.typeId, size);
     const y = getRaftBlockGridOffsetY(gy, size, block);
     const half = width / 2;
-    const shapes = getRaftStructureVolumes(key,block,size,true) ??
+    const furniture = mountedFurniture(key,block,size);
+    const origin = furniture ? [0,rayOrigin[1]!,0] : rayOrigin;
+    const direction = furniture ? [0,rayDirection[1]!,0] : rayDirection;
+    if (furniture) {
+      [origin[0],origin[2]] = furnitureLocal(furniture,rayOrigin[0]!,rayOrigin[2]!);
+      [direction[0],direction[2]] = furnitureLocal({...furniture,x:0,z:0},rayDirection[0]!,rayDirection[2]!);
+    }
+    const shapes = furniture ? [{ minX:-furniture.halfX,maxX:furniture.halfX,minY:furniture.y,maxY:furniture.top,minZ:-furniture.halfZ,maxZ:furniture.halfZ }]
+      : getRaftStructureVolumes(key,block,size,true) ??
       [{minX:gx*size-half,maxX:gx*size+half,minY:y+bottom,maxY:y+top,minZ:gz*size-half,maxZ:gz*size+half}];
     for (const bounds of shapes) {
     const low = [bounds.minX,bounds.minY,bounds.minZ];
@@ -250,7 +323,7 @@ export function getAimedRaftBlock(
     }
     if (enter <= leave && enter < distance) {
       distance = enter;
-      result = {block,gx,gy,gz,key,distance:enter,x:origin[0]!+direction[0]!*enter,y:origin[1]!+direction[1]!*enter,z:origin[2]!+direction[2]!*enter};
+      result = {block,gx,gy,gz,key,distance:enter,x:rayOrigin[0]!+rayDirection[0]!*enter,y:rayOrigin[1]!+rayDirection[1]!*enter,z:rayOrigin[2]!+rayDirection[2]!*enter};
     }
   }
     }
@@ -260,7 +333,7 @@ export function getAimedRaftBlock(
 /** Geometric aim stays available when the action fails, for the invalid silhouette. */
 export function getAimedRaftBuildTarget(
   raft: ConstructData, player: Vec3 & { yaw: number; pitch: number; posture?: PlayerPosture }, kind: RaftBuildKind,
-  rotation: RaftBuildRotation = 0, blockId?:string, mirrored = false,
+  rotation: RaftBuildRotation = 0, blockId?:string, mirrored = false, angle = 0,
 ): RaftBuildTarget | null {
   if (kind==='repair'||kind==='upgrade'||kind==='refit'||kind==='reinforce'||kind==='toggle') {
     const hit=getAimedRaftBlock(raft,player);
@@ -296,6 +369,15 @@ export function getAimedRaftBuildTarget(
       }
     }
     return best??fallback??null;
+  }
+  if (kind === 'place') {
+    const hit = getAimedRaftBlock(raft,player);
+    if (!hit || !isFurnitureSupport(hit.block.typeId) || player.pitch >= 0) return null;
+    const size = getConstructGridSize(raft);
+    const top = solidBounds(hit.key,hit.block,size).find(v => Math.abs(v.maxY-hit.y)<.005);
+    if (!top) return null;
+    return { kind, rotation:0, mirrored, gx:Math.floor(hit.x/size+.5), gz:Math.floor(hit.z/size+.5),
+      gy:Math.round((top.maxY-RAFT_DECK_TOP_Y)/size)+1, placement:{x:hit.x,y:top.maxY,z:hit.z,angle} };
   }
   const down = -Math.sin(player.pitch);
   if (down < .16) return null;

@@ -1,5 +1,5 @@
 import {
-  GAME_CONFIG, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftConstructionBlockSafely,
+  GAME_CONFIG, furniturePose, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftConstructionBlockSafely,
   type BlockData, type ConstructData, type InventorySlot, type RaftBuildKind, type RaftBuildTarget, type Vec3,
 } from '@drift/shared';
 
@@ -12,11 +12,12 @@ export function applyRaftBuild(
   occupants: readonly Vec3[] = [player],
 ): boolean {
   if (!raw || typeof raw !== 'object' || !Number.isInteger(slot) || slot < 0 || slot >= GAME_CONFIG.HOTBAR_SIZE) return false;
-  const { kind, gx, gy, gz, rotation, pontoonTarget, blockId, key, mirrored } = raw as Partial<RaftBuildTarget>;
+  const { kind, gx, gy, gz, rotation, pontoonTarget, blockId, key, mirrored, placement } = raw as Partial<RaftBuildTarget>;
   if (!kind || !kinds.includes(kind) || typeof gx !== 'number' || typeof gz !== 'number'
     || !Number.isSafeInteger(gx) || !Number.isSafeInteger(gz) || (gy !== undefined && !Number.isSafeInteger(gy))
     || (pontoonTarget !== undefined && (kind !== 'upgrade' || (pontoonTarget !== 0 && pontoonTarget !== 3)))
     || (blockId !== undefined && (typeof blockId !== 'string' || kind !== 'construct' && kind !== 'refit'))
+    || (placement !== undefined && (kind !== 'place' || !furniturePose(placement)))
     || (mirrored !== undefined && typeof mirrored !== 'boolean')
     || (key !== undefined && (typeof key !== 'string' || key.length > 64))
     || (rotation !== 0 && rotation !== 1 && rotation !== 2 && rotation !== 3)) return false;
@@ -27,7 +28,7 @@ export function applyRaftBuild(
   }
   const held = inventory[slot];
   if ((!held || held.count < 1) && kind !== 'toggle') return false;
-  const plan = getRaftBuildPlan(raft, { kind, gx, gy, gz, rotation, pontoonTarget, blockId, key, mirrored },
+  const plan = getRaftBuildPlan(raft, { kind, gx, gy, gz, rotation, pontoonTarget, blockId, key, mirrored, placement },
     player, held && held.count > 0 ? held.itemId : null, occupants);
   if (!plan || (key !== undefined && key !== plan.key)) return false;
 
@@ -51,7 +52,7 @@ export function applyRaftBuild(
   let next: BlockData;
   if (kind === 'construct' || kind === 'deck' || kind === 'deck_standard' || kind === 'place') {
     next = { typeId: plan.blockId, rotation: plan.rotation ?? rotation, hp: 100 };
-    if (kind === 'place') next.meta = { deckMounted: true };
+    if (kind === 'place') next.meta = { deckMounted: true, ...(plan.placement && { placement: plan.placement }), ...(plan.mirrored && { mirrored:true }) };
     else if (plan.mirrored) next.meta = { mirrored: true };
     next.hp = getRaftBlockMaxHp(next);
   } else {

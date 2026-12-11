@@ -9,6 +9,10 @@ interface BuildSelection {
 
 interface BuildMenuState extends BuildSelection {
   open: boolean;
+  furnitureAngle: number;
+  furnitureMirrored: boolean;
+  turnFurniture: (delta: number) => void;
+  mirrorFurniture: () => void;
   show: (open: boolean) => void;
   choose: (mode: HammerBuildMode) => void;
   sample: (selection: BuildSelection) => void;
@@ -18,6 +22,13 @@ interface BuildMenuState extends BuildSelection {
 
 export const useRaftBuildStore = create<BuildMenuState>((set) => ({
   open: false,
+  furnitureAngle: 0,
+  furnitureMirrored: false,
+  turnFurniture: delta => set(s => {
+    const angle = s.furnitureAngle + delta;
+    return { furnitureAngle: Math.atan2(Math.sin(angle), Math.cos(angle)) };
+  }),
+  mirrorFurniture: () => set(s => ({ furnitureMirrored: !s.furnitureMirrored })),
   mode: DEFAULT_BUILD_MODE,
   rotation: 0,
   mirrored: false,

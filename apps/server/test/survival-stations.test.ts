@@ -35,9 +35,12 @@ test('authoritative purifier: add water and one plank, save progress, then only 
   assert.equal(interactSurvival(r.ship, r.save, { ...r.pose, yaw: Math.PI }, { action: 'pour', key:'1,1,0' }), false);
   assert.equal(r.use('pour'), true);
   assert.equal(r.save.inventory[0]?.itemId, CUP.empty);
-  r.select('plank', 3);
+  for (let i=0;i<r.save.inventory.length;i++) if (r.save.inventory[i]?.itemId === 'plank') r.save.inventory[i]=null;
+  assert.equal(r.use('fuel'), false);
+  r.save.inventory[12] = { itemId:'plank',count:3 };
   assert.equal(r.use('fuel'), true);
-  assert.equal(r.save.inventory[0]?.count, 2);
+  assert.equal(r.save.inventory[12]?.count, 2);
+  assert.equal(r.save.inventory[0]?.itemId, CUP.empty);
   assert.equal(r.use('fuel'), false);
   assert.equal(advanceStations(r.ship, 17), false);
   r.select(CUP.empty);

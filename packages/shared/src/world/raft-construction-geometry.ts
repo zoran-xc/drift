@@ -4,7 +4,7 @@ import type { BlockData } from '../types/world.js';
 export const RAFT_DECK_TOP_Y = .11;
 export const RAFT_CONSTRUCTION_MAX_LAYER = 16;
 export const CONSTRUCTION_SLOTS = ['surface','roof','post','beam-x','beam-z','edge-x','edge-z','access'] as const;
-export type ConstructionSlot = typeof CONSTRUCTION_SLOTS[number];
+export type ConstructionSlot = typeof CONSTRUCTION_SLOTS[number] | `object-${number}`;
 const slots = new Set<string>(CONSTRUCTION_SLOTS);
 export function parseRaftConstructionKey(key: string) {
   const parts = key.split(',');
@@ -12,7 +12,7 @@ export function parseRaftConstructionKey(key: string) {
   const [gx,gy,gz]=parts.map(Number);
   if (![gx,gy,gz].every(Number.isSafeInteger) || `${gx},${gy},${gz}` !== parts.slice(0,3).join(',')) return null;
   const slot = parts[3];
-  if (slot !== undefined && !slots.has(slot)) return null;
+  if (slot !== undefined && !slots.has(slot) && !/^object-(0|[1-9]\d{0,3})$/.test(slot)) return null;
   return {gx:gx!,gy:gy!,gz:gz!,slot:slot as ConstructionSlot | undefined};
 }
 export function isDeckShape(shape: string | undefined): boolean {
