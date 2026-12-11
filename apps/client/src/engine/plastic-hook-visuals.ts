@@ -35,7 +35,7 @@ export class PlasticHookVisuals {
     this.active.clear();
     for (const player of players) {
       const phase = player.hookPhase;
-      if (!phase) continue;
+      if (!phase || player.posture === 'swim') continue;
       this.active.add(player.userId);
       let visual = this.casts.get(player.userId);
       this.dest.set(player.hookX ?? 0, player.hookY ?? 0, player.hookZ ?? 0);

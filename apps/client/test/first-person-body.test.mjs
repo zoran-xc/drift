@@ -210,3 +210,45 @@ test('looking down bends at the waist and lowers the raised hook and rope hands 
   assert.ok(Math.abs(sample(0).arm - sample(-Math.PI / 4).arm) < 1e-5, 'empty arms hang naturally');
   assert.ok(Math.abs(sample(0, 'swim').waist - sample(-Math.PI / 4, 'swim').waist) < 1e-5, 'swim pose is unchanged');
 });
+
+test('swimming stows the rope and frees the left stroke without removing the selected hook', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  const document = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {} }) }) };
+  t.after(() => { globalThis.document = document; return vite.close(); });
+  const { createStylizedPlayerMesh, disposePlayerMesh, setPlayerHeldItem, getPlayerHookRopeOrigin,
+    updatePlayerLocomotionAnimation, updatePlayerHookHands } = await vite.ssrLoadModule('/src/engine/player-asset.ts');
+  for (const firstPerson of [true, false]) {
+    const body = createStylizedPlayerMesh({ firstPerson });
+    t.after(() => disposePlayerMesh(body));
+    setPlayerHeldItem(body, 'tool_plastic_hook');
+    const coil = body.getObjectByName('hook-rope-coil-mount');
+    const rope = body.getObjectByName('hook-rope');
+    const rig = body.userData.playerRig;
+    const out = new Vector3();
+    const update = (posture, moving = false, active = false) => {
+      updatePlayerLocomotionAnimation(body, { posture, moving, dtSec: 1 / 60, timeSec: 1, phaseOffset: 0 });
+      updatePlayerHookHands(body, 1 / 60, 0, active, posture === 'swim');
+    };
+    update('stand');
+    assert.ok(coil.visible && rope.visible && getPlayerHookRopeOrigin(body, out));
+    update('swim', true, true);
+    assert.ok(!coil.visible && !rope.visible && !rig.handSocket.visible && !getPlayerHookRopeOrigin(body, out));
+    update('swim');
+    assert.ok(rig.handSocket.visible && body.getObjectByName('plastic-hook'));
+    const angles = new Set();
+    for (let i = 0; i < 90; i++) {
+      update('swim', true);
+      angles.add(rig.leftArmPivot.rotation.x.toFixed(1));
+      assert.ok(!coil.visible && !rope.visible);
+    }
+    assert.ok(angles.size > 8, 'free left arm can complete the stroke');
+    update('stand');
+    assert.ok(coil.visible && rope.visible && getPlayerHookRopeOrigin(body, out));
+  }
+});
