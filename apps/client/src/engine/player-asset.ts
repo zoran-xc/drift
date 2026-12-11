@@ -1,6 +1,7 @@
+import { HookRope } from './hook-rope.js';
 import { installWastelandFixture, localWastelandFixture, paintWastelandLook } from './wasteland-test-fixture.js';
 import * as THREE from 'three';
-import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
+import { DEFAULT_AVATAR_DNA, PLASTIC_HOOK_ID, type AvatarDNA, type AvatarGender } from '@drift/shared';
 import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip } from './first-person-grip.js';
 import {
   FEMALE_ANATOMY,
@@ -58,6 +59,18 @@ interface HeldItemSlotState {
   dispose: (() => void) | null;
 }
 
+interface HookHands {
+  coil: HeldItemVisual;
+  rope: HookRope;
+  mount: THREE.Group;
+  start: THREE.Vector3;
+  end: THREE.Vector3;
+  active: boolean;
+  release: number;
+  gripRest: THREE.Quaternion;
+  tilt: THREE.Quaternion;
+}
+
 interface AvatarRigRefs {
   skinMat: THREE.MeshStandardMaterial;
   armMat?: THREE.MeshStandardMaterial;
@@ -76,6 +89,7 @@ interface AvatarRigRefs {
   rightHand: FirstPersonGrip;
   hatMount: THREE.Group;
   gender: AvatarGender;
+  hook?: HookHands;
 }
 
 const PLAYER_RES_MAP = new WeakMap<THREE.Object3D, GearResources>();
@@ -385,6 +399,7 @@ function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderSc
   syncPivotsToAnatomy(refs, spec, shoulderScale);
   const state = mesh.userData['heldItemState'] as HeldItemSlotState;
   alignGripSocket(refs.handSocket, state.itemId, spec);
+  if (refs.hook) { positionLeftCoil(refs.hook.mount, spec); refs.hook.gripRest.copy(refs.handSocket.quaternion); }
 }
 
 /**
@@ -409,6 +424,71 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
   }
 }
 
+const WRIST_CURL_AXIS = new THREE.Vector3(0, 0, 1);
+
+function positionLeftCoil(mount: THREE.Group, spec: GenderAnatomySpec): void {
+  alignGripSocket(mount, 'rope', spec);
+  mount.position.y *= -1; // Left hand is reflected across its wrist plane.
+  mount.rotateX(Math.PI / 2);
+}
+
+function clearHookHands(refs: AvatarRigRefs): void {
+  const hook = refs.hook;
+  if (!hook) return;
+  hook.mount.removeFromParent();
+  hook.coil.dispose();
+  hook.rope.mesh.removeFromParent();
+  hook.rope.dispose();
+  refs.leftHand.setHeldItem(null);
+  refs.handSocket.visible = true;
+  refs.hook = undefined;
+}
+
+export function getPlayerHookRopeOrigin(player: THREE.Group, out: THREE.Vector3): boolean {
+  const hook = PLAYER_REFS_MAP.get(player)?.hook;
+  const tail = hook?.coil.group.getObjectByName('rope-coil-tail');
+  if (!tail) return false;
+  tail.getWorldPosition(out);
+  return true;
+}
+
+export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: number, active: boolean, swimming: boolean): void {
+  const refs = PLAYER_REFS_MAP.get(player);
+  const hook = refs?.hook;
+  const rig = player.userData.playerRig as PlayerAnimRig | undefined;
+  if (!refs || !hook || !rig) return;
+  if (active && !hook.active) hook.release = .34;
+  hook.active = active;
+  hook.release = Math.max(0, hook.release - dt);
+  refs.handSocket.visible = !active;
+  if (!swimming) {
+    const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
+    rig.leftArmPivot.rotation.x = -.96;
+    rig.leftArmPivot.rotation.z = .26;
+    rig.leftForearmPivot.rotation.x = -.98;
+    if (hook.release > 0) {
+      const follow = Math.sin(Math.PI * hook.release / .34);
+      rig.rightArmPivot.rotation.x -= 1.17 * follow;
+      rig.rightForearmPivot.rotation.x -= .21 * follow;
+    } else if (!active) {
+      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-.95, .18, pose);
+      rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
+      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.88, -.78, pose);
+      // Raise a real forearm without letting elbow flexion flip the curved teeth upward.
+      const wristTrim = -.98 - rig.rightArmPivot.rotation.x - rig.rightForearmPivot.rotation.x;
+      refs.handSocket.quaternion.copy(hook.gripRest).premultiply(hook.tilt.setFromAxisAngle(WRIST_CURL_AXIS, wristTrim));
+    }
+  }
+  hook.rope.mesh.visible = !active;
+  if (active) return;
+  const tip = refs.handSocket.getObjectByName('hook-rope-tail');
+  if (tip && getPlayerHookRopeOrigin(player, hook.start)) {
+    player.worldToLocal(hook.start);
+    player.worldToLocal(tip.getWorldPosition(hook.end));
+    hook.rope.update(hook.start, hook.end, .15);
+  }
+}
+
 export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): void {
   const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
   const state = mesh.userData['heldItemState'] as HeldItemSlotState | undefined;
@@ -422,8 +502,24 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
   state.itemId = itemId;
   const refs = PLAYER_REFS_MAP.get(mesh);
   if (refs) {
+    clearHookHands(refs);
+    if (itemId === PLASTIC_HOOK_ID) {
+      const coil = createHeldItemVisual('rope', true);
+      const rope = new HookRope();
+      const mount = new THREE.Group();
+      const [x, y, z] = gripAnchorForItem('rope');
+      coil.group.position.set(-x, -y, -z);
+      mount.name = 'hook-rope-coil-mount';
+      positionLeftCoil(mount, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
+      mount.add(coil.group);
+      refs.leftHand.group.add(mount);
+      refs.leftHand.setHeldItem('rope');
+      mesh.add(rope.mesh);
+      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0, gripRest: new THREE.Quaternion(), tilt: new THREE.Quaternion() };
+    }
     refs.rightHand.setHeldItem(itemId);
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
+    refs.hook?.gripRest.copy(rig.handSocket.quaternion);
   }
 
   if (itemId && hasItemGrip(itemId)) {
@@ -516,6 +612,7 @@ export function disposePlayerMesh(mesh: THREE.Group): void {
     PLAYER_RES_MAP.delete(mesh);
   }
   const refs = PLAYER_REFS_MAP.get(mesh);
+  if (refs) clearHookHands(refs);
   refs?.leftHand.dispose();
   refs?.rightHand.dispose();
   PLAYER_REFS_MAP.delete(mesh);

@@ -9,6 +9,8 @@ import {
   setPlayerHatVisible,
   setLocalAvatarTrunkVisible,
   updatePlayerLocomotionAnimation,
+  updatePlayerHookHands,
+  getPlayerHookRopeOrigin,
   type PlayerLocomotionParams,
 } from './player-asset.js';
 import { BodyHandMotion, type BodyHandAction } from './body-hand-motion.js';
@@ -31,6 +33,10 @@ export class FirstPersonBody {
   private departingDeckOffset = 0;
   private deckAttached = false;
   private crouchEye: number | undefined;
+  public hookCharge = 0;
+  public hookActive = false;
+
+  public getHookRopeOrigin(out: Vector3): boolean { return getPlayerHookRopeOrigin(this.group, out); }
 
   public constructor(private readonly camera: PerspectiveCamera) {
     this.group.name = 'first-person-body';
@@ -90,6 +96,7 @@ export class FirstPersonBody {
     this.group.quaternion.copy(this.platformTilt).multiply(this.yawRotation);
     updatePlayerLocomotionAnimation(this.group, params);
     this.hands.update(params.dtSec ?? 1 / 60, swimming, lookPitch, blocked);
+    updatePlayerHookHands(this.group, dt, blocked ? 0 : this.hookCharge, this.hookActive, swimming);
 
     // Eye aim can rotate farther than the neck; only the neck portion moves the eye socket.
     const bend = MathUtils.clamp(-lookPitch * 0.62, -0.34, 0.72) * (swimming ? 0.45 : 1);
