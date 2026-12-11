@@ -152,7 +152,12 @@ export function RaftBuildHud() {
       updateHover();
     }
     function scroll(e: WheelEvent) {
-      if (state().open) cancel(e);
+      if (!state().open) return;
+      cancel(e);
+      const rail = menu.current?.querySelector<HTMLElement>('.raft-build-shapes');
+      if (!rail || !document.elementFromPoint(point.current.x, point.current.y)?.closest('.raft-build-shapes')) return;
+      rail.scrollLeft += (e.deltaX || e.deltaY) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rail.clientWidth : 1);
+      updateHover();
     }
     function keydown(e: KeyboardEvent) {
       const selection = state();
@@ -215,6 +220,14 @@ export function RaftBuildHud() {
     setShape(selected?.category === id ? selected.shape : RAFT_BUILD_CATALOG.find(entry => entry.category === id)?.shape ?? null);
     setPeek(null);
   }
+  const variantButtons = variants.map(choice => <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
+    aria-label={modeName(choice.id)} aria-pressed={choice.id === mode}
+    onFocus={() => setPeek(choice.id)} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
+    {getRaftBuildEntry(choice.id) ? <BuildThumbnail id={choice.id} /> : <>
+      <RaftBuildIcon icon={choice.icon} />
+      {choice.overlay && <span className="raft-build-material-glyph"><RaftBuildIcon icon={choice.overlay} size={13} /></span>}
+    </>}
+  </button>);
   return <>
     {!open && hud.wear !== null && <div className="raft-build-wear">
       <span>{t('耐久 {0}%', hud.wear)}</span>
@@ -263,26 +276,23 @@ export function RaftBuildHud() {
           })}
         </nav>
         <div key={group} id="raft-build-variants" className="raft-build-variants">
-          {group !== 'maintenance' && <div className="raft-build-shapes" role="group" aria-label={t(groups[group ?? 'foundation'])}>
-            {[...shapes].map(([id, label]) => {
-              const entry = group && representative(group, id);
-              return <button key={id} type="button" data-build-hit="shape" data-build-shape={id}
-                aria-label={t(label)} aria-expanded={shape === id}
-                onMouseOver={() => setShape(id)} onClick={() => setShape(id)}>
-                {entry && <BuildThumbnail id={entry.id} />}
-              </button>;
-            })}
-          </div>}
-          <div className="raft-build-options" role="group" aria-label={t('选择')}>
-            {variants.map(choice => <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
-              aria-label={modeName(choice.id)} aria-pressed={choice.id === mode}
-              onFocus={() => setPeek(choice.id)} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
-              {getRaftBuildEntry(choice.id) ? <BuildThumbnail id={choice.id} /> : <>
-                <RaftBuildIcon icon={choice.icon} />
-                {choice.overlay && <span className="raft-build-material-glyph"><RaftBuildIcon icon={choice.overlay} size={13} /></span>}
-              </>}
-            </button>)}
-          </div>
+          {group === 'maintenance'
+            ? <div className="raft-build-options" role="group" aria-label={t('选择')}>{variantButtons}</div>
+            : <div className="raft-build-shapes" role="group" aria-label={t(groups[group ?? 'foundation'])}>
+              {[...shapes].map(([id, label]) => {
+                const entry = group && representative(group, id);
+                return <div className="raft-build-shape-column" key={id}>
+                  <button type="button" data-build-hit="shape" data-build-shape={id}
+                    aria-label={t(label)} aria-expanded={shape === id}
+                    onMouseOver={() => setShape(id)} onClick={() => setShape(id)}>
+                    {entry && <BuildThumbnail id={entry.id} />}
+                  </button>
+                  {shape === id && <div className="raft-build-options raft-build-options--column" role="group" aria-label={t(label)}>
+                    {variantButtons}
+                  </div>}
+                </div>;
+              })}
+            </div>}
         </div>
       </div>
       <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: `translate(${point.current.x}px,${point.current.y}px)` }} />
