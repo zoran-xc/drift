@@ -196,6 +196,8 @@ test('looking down bends at the waist and lowers the raised hook and rope hands 
 
   body.setHeldItem('tool_plastic_hook', true);
   const forward = sample(0);
+  const shaft = new Vector3(1, 0, 0).applyQuaternion(rig.handSocket.getWorldQuaternion(camera.quaternion.clone()));
+  assert.ok(shaft.y > .9, 'hook sits upright in the first-person grip');
   for (const pitch of [-Math.PI / 6, -Math.PI / 4]) {
     const down = sample(pitch);
     assert.ok(down.waist > forward.waist + .12);

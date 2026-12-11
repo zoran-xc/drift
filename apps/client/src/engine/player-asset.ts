@@ -68,6 +68,7 @@ interface HookHands {
   end: THREE.Vector3;
   active: boolean;
   release: number;
+  catchTime: number;
   coilBasis: THREE.Matrix4;
   wristWorld: THREE.Quaternion;
   tangent: THREE.Vector3;
@@ -427,14 +428,16 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
 }
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
-const HOOK_DOWN_Y = Math.sqrt(3) / 2; // 30° from downwards vertical.
 
-function pointHeldHookDown(player: THREE.Group, hook: HookHands, socket: THREE.Group): void {
+function orientHeldHook(player: THREE.Group, hook: HookHands, socket: THREE.Group, windup: number): void {
   if (!socket.parent) return;
+  // Uphill carry, lip pointing into the play area. A charge leans it back with the wrist.
   hook.end.set(0, 0, 1).transformDirection(player.matrixWorld).setY(0).normalize();
-  // Rotate around the existing palm contact, not around the hook's center.
-  hook.tangent.copy(hook.end).multiplyScalar(.5).setY(-HOOK_DOWN_Y);
-  hook.start.copy(hook.end).multiplyScalar(-HOOK_DOWN_Y).setY(-.5);
+  hook.across.crossVectors(WORLD_UP, hook.end);
+  const tilt = THREE.MathUtils.lerp(.18, -.48, windup);
+  hook.tangent.copy(hook.across).multiplyScalar(-.12).addScaledVector(hook.end, tilt).setY(1).normalize();
+  hook.start.copy(hook.across).multiplyScalar(.83).addScaledVector(hook.end, .56);
+  hook.start.addScaledVector(hook.tangent, -hook.start.dot(hook.tangent)).normalize();
   hook.across.crossVectors(hook.start, hook.tangent);
   hook.coilBasis.makeBasis(hook.tangent, hook.across, hook.start);
   socket.parent.getWorldQuaternion(hook.wristWorld).invert();
@@ -501,6 +504,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
     // One free arm strokes; the selected hook rests in the opposite hand.
     // Any outstanding cast is cancelled by the server on entering water.
     hook.release = 0;
+    hook.catchTime = 0;
     hook.active = active;
     hook.rope.mesh.visible = false;
     refs.handSocket.visible = !active;
@@ -508,25 +512,31 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
     return;
   }
   if (active && !hook.active) hook.release = .34;
+  if (!active && hook.active) {
+    hook.release = 0;
+    hook.catchTime = .30;
+  }
   hook.active = active;
   hook.release = Math.max(0, hook.release - dt);
+  hook.catchTime = Math.max(0, hook.catchTime - dt);
   refs.handSocket.visible = !active;
   const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
-  rig.leftArmPivot.rotation.x = -1.04;
-  rig.leftArmPivot.rotation.z = .26;
-  rig.leftForearmPivot.rotation.x = -1.14;
+  const catchWeight = Math.sin(Math.PI * hook.catchTime / .30);
+  rig.leftArmPivot.rotation.x = active ? -.99 : -.74;
+  rig.leftArmPivot.rotation.z = .25;
+  rig.leftForearmPivot.rotation.x = active ? -1.06 : -.94;
   if (hook.release > 0) {
     const follow = Math.sin(Math.PI * hook.release / .34);
-    rig.rightArmPivot.rotation.x -= 1.17 * follow;
-    rig.rightForearmPivot.rotation.x -= .21 * follow;
+    rig.rightArmPivot.rotation.x -= 1.52 * follow;
+    rig.rightForearmPivot.rotation.x -= .18 * follow;
   } else if (!active) {
-    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.27, .18, pose);
-    rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
-    rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.18, -.78, pose);
+    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.43, .04, pose) - .42 * catchWeight;
+    rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.17, -.39, pose) + .17 * catchWeight;
+    rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.76, -1.85, pose) - .20 * catchWeight;
   }
   afterPose?.();
   positionLeftCoil(player, hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
-  if (!active) pointHeldHookDown(player, hook, refs.handSocket);
+  if (!active) orientHeldHook(player, hook, refs.handSocket, pose);
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');
@@ -564,7 +574,7 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
       refs.leftHand.group.add(mount);
       refs.leftHand.setHeldItem('rope');
       mesh.add(rope.mesh);
-      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0,
+      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0, catchTime: 0,
         coilBasis: new THREE.Matrix4(), wristWorld: new THREE.Quaternion(),
         tangent: new THREE.Vector3(), across: new THREE.Vector3(), exit: new THREE.Vector3() };
     }

@@ -1,77 +1,77 @@
 import * as THREE from 'three';
-import { getPixelTexturePack } from './pixel-textures.js';
 import { getSalvageSurface } from './salvage-surfaces.js';
 
-/** +X points toward the fork; +Z is the side the points curl toward. */
+type Point = readonly [number, number];
+
+// Draft the profile in length/offset coordinates, then put its thickness across the hand.
+function plate(points: readonly Point[], thickness: number, bevel: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  points.forEach(([x, z], i) => i === 0 ? shape.moveTo(x, z) : shape.lineTo(x, z));
+  shape.closePath();
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness, bevelEnabled: true, bevelSegments: 2, bevelSize: bevel, bevelThickness: bevel,
+  });
+  const uv = geometry.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.2, uv.getY(i) * 3.2);
+  return geometry.translate(0, 0, -thickness / 2).rotateX(Math.PI / 2);
+}
+
+/** +X runs from the grip to the head. +Z is the direction the lip folds around its target. */
 export function createPlasticHookModel(castShadow = true) {
   const group = new THREE.Group();
   group.name = 'plastic-hook';
-  const materials = new Set<THREE.Material>();
+  const material = (kind: Parameters<typeof getSalvageSurface>[0], color: number, roughness: number, bumpScale: number) => {
+    const map = getSalvageSurface(kind);
+    return new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale, roughness });
+  };
+  const wood = material('bark', 0xb79b6e, .91, .0018);
+  const strap = material('plastic', 0x303e46, .77, .0011);
+  const head = material('plastic', 0xe47832, .69, .0017);
+  const fabric = material('cloth', 0xc6d1cc, .94, .0014);
+  const fastener = material('metal', 0x959998, .67, .0008);
   const meshes: THREE.Mesh[] = [];
-  const timber = typeof document === 'undefined' ? null : getPixelTexturePack().raftDeckWood;
-  const plastic = getSalvageSurface('plastic');
-  const wood = new THREE.MeshStandardMaterial({ color: 0xca9b62, map: timber, roughness: .82, flatShading: true });
-  const orange = new THREE.MeshStandardMaterial({ color: 0xe37737, map: plastic,
-    bumpMap: plastic, bumpScale: .002, roughness: .7 });
-  function add(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, x = 0, y = 0, z = 0) {
-    const mesh = new THREE.Mesh(geometry, material);
+  function add(name: string, geometry: THREE.BufferGeometry, surface: THREE.Material, x = 0, y = 0, z = 0) {
+    const mesh = new THREE.Mesh(geometry, surface);
+    mesh.name = name;
     mesh.position.set(x, y, z);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
-    materials.add(material);
     meshes.push(mesh);
     group.add(mesh);
-    return mesh;
   }
-  add(new THREE.CylinderGeometry(.029, .026, .235, 7).rotateZ(-Math.PI / 2), wood, -.038);
-  for (const side of [-1, 1]) {
-    const shorter = side < 0 ? .018 : 0;
-    const spine = new THREE.CatmullRomCurve3([
-      [.045, 0, 0], [.099, side * .019, .008], [.173 - shorter, side * .030, .037],
-      [.181 - shorter, side * .037, .088], [.144 - shorter, side * .037, .128],
-      [.097 - shorter, side * .029, .106],
-    ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    const rings = 64, sides = 12;
-    const tooth = new THREE.TubeGeometry(spine, rings, .027, sides, false);
-    const pos = tooth.getAttribute('position'), uv = tooth.getAttribute('uv');
-    const point = new THREE.Vector3(), center = new THREE.Vector3();
-    const tipRadius = .011;
-    const capStart = 1 - tipRadius / spine.getLength();
-    for (let i = 0; i < pos.count; i++) {
-      const u = uv.getX(i);
-      spine.getPointAt(u, center);
-      const cap = THREE.MathUtils.clamp((u - capStart) / (1 - capStart), 0, 1);
-      const radius = u < capStart
-        ? THREE.MathUtils.lerp(.027, tipRadius, THREE.MathUtils.smoothstep(u, .27, capStart))
-        : tipRadius * Math.sqrt(1 - cap * cap);
-      point.fromBufferAttribute(pos, i).sub(center).multiplyScalar(radius / .027).add(center);
-      pos.setXYZ(i, point.x, point.y, point.z);
-    }
-    tooth.computeVertexNormals();
-    // Keep the UV seam, but give both copies of its vertices the same lighting.
-    const normals = tooth.getAttribute('normal');
-    for (let ring = 0; ring < rings; ring++) {
-      const index = ring * (sides + 1);
-      point.fromBufferAttribute(normals, index).add(center.fromBufferAttribute(normals, index + sides)).normalize();
-      normals.setXYZ(index, point.x, point.y, point.z);
-      normals.setXYZ(index + sides, point.x, point.y, point.z);
-    }
-    spine.getTangentAt(1, point);
-    for (let i = rings * (sides + 1); i < pos.count; i++) normals.setXYZ(i, point.x, point.y, point.z);
-    add(tooth, orange);
+  // The wood is the handle. The pale wrap is on the offset spine, not a float.
+  add('hook-wood-grip', new THREE.CylinderGeometry(.021, .018, .179, 9).rotateZ(-Math.PI / 2), wood, -.087, 0, -.034);
+  add('hook-offset-spine', plate([
+    [-.016, -.012], [.037, -.120], [.061, -.135], [.292, -.126],
+    [.323, -.100], [.361, -.032], [.323, -.012], [.288, -.056],
+    [.069, -.061], [.020, -.001], [-.014, .002],
+  ], .045, .006), strap);
+  add('hook-woven-wrap', plate([
+    [.091, -.140], [.291, -.131], [.297, -.058], [.086, -.066],
+  ], .053, .005), fabric);
+  add('hook-flat-beak', plate([
+    [.334, -.120], [.387, -.135], [.413, -.115], [.394, -.037],
+    [.367, .072], [.324, .133], [.270, .157], [.247, .145],
+    [.251, .129], [.294, .105], [.318, .048], [.324, -.047],
+  ], .032, .0045), head);
+  for (const sign of [-1, 1]) for (const [x, z] of [[.014, -.026], [.033, -.052], [.320, -.073], [.337, -.086]] as const) {
+    add('hook-spine-rivet', new THREE.CylinderGeometry(.0061, .0061, .003, 9), fastener, x, sign * .029, z);
   }
-  const eyeX = -.174;
-  add(new THREE.TorusGeometry(.019, .0065, 6, 14).rotateX(Math.PI / 2), wood, eyeX, 0, 0);
+  const eyeX = -.181;
+  add('hook-cord-eye', new THREE.TorusGeometry(.012, .004, 6, 14).rotateX(Math.PI / 2), fastener, eyeX, 0, -.034);
   const tail = new THREE.Object3D();
   tail.name = 'hook-rope-tail';
-  tail.position.set(eyeX - .019, 0, 0); // Cord exits the aft side of the hole.
-  // Keep the original pivot used by the hand grip and cast, independent of the tooth silhouette.
-  const center = new THREE.Vector3(.000135859, -.000695402, .033727914);
-  for (const mesh of meshes) mesh.position.sub(center);
-  tail.position.sub(center);
+  tail.position.set(eyeX - .012, 0, -.034);
+  // Keep the palm fit unchanged while tuning the hook-to-hand ratio.
+  const gripCenter = new THREE.Vector3(-.099, 0, -.034);
+  for (const mesh of meshes) {
+    mesh.geometry.scale(.78, .78, .78);
+    mesh.position.sub(gripCenter).multiplyScalar(.78).add(gripCenter);
+  }
+  tail.position.sub(gripCenter).multiplyScalar(.78).add(gripCenter);
   group.add(tail);
-  return { group, halfHeight: .089, dispose() {
+  return { group, halfHeight: .155, dispose() {
     for (const mesh of meshes) mesh.geometry.dispose();
-    for (const material of materials) material.dispose();
+    for (const surface of [wood, strap, head, fabric, fastener]) surface.dispose();
   } };
 }
