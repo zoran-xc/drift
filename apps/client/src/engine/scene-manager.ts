@@ -328,6 +328,7 @@ export class DriftSceneManager {
       sunDirection: this.skyDome.sunDirection,
       fogColor: this.skyFogColor,
       fogDensity: SKY_FOG_DENSITY,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
     });
     this.flotsamSpawnOverlay.bind(this.oceanRenderer.mesh.material);
     this.flagThroughWater.attach(this.oceanRenderer.mesh);

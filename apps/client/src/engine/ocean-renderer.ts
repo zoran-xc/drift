@@ -6,9 +6,9 @@ import { OCEAN_FRAGMENT_SHADER, OCEAN_VERTEX_SHADER } from './ocean-shaders.js';
 
 const OCEAN_SIZE = 440;
 const CENTER_STEP = 8;
-const QUALITY_SEGMENTS: Record<GraphicsQuality, number> = {
-  low: 48,
-  medium: 104,
+const QUALITY_SEGMENTS = {
+  low: 88,
+  medium: 112,
   high: 160,
 };
 
@@ -34,31 +34,50 @@ function createGeometry(quality: GraphicsQuality): THREE.PlaneGeometry {
   return geometry;
 }
 
-/** Four independently tiled noise scales. Two mipmapped texture reads replace per-pixel hash octaves. */
-function createSurfaceNoise(): THREE.DataTexture {
-  const size = 128;
-  const data = new Uint8Array(size * size * 4);
-  const grid = [6, 18, 13, 35];
-  const hash = (x: number, z: number, period: number, salt: number) => {
-    const value = Math.sin((x % period) * 91.29 + (z % period) * 57.37 + salt * 22.91) * 47421.53;
-    return value - Math.floor(value);
+function gradientNoise(period: number, salt: number) {
+  const directions = Array.from({ length: period * period }, (_, index) => {
+    const hash = Math.sin((index % period) * 91.29 + Math.floor(index / period) * 57.37 + salt * 22.91) * 47421.53;
+    const angle = (hash - Math.floor(hash)) * 2 * Math.PI;
+    return [Math.cos(angle), Math.sin(angle)] as const;
+  });
+  const at = (x: number, z: number) => directions[(z % period) * period + x % period]!;
+  const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+  const slope = (t: number) => 30 * t * t * (1 - t) * (1 - t);
+  const lerp = THREE.MathUtils.lerp;
+  return (u: number, v: number) => {
+    const x = Math.floor(u * period), z = Math.floor(v * period);
+    const dx = u * period - x, dz = v * period - z;
+    const a = at(x, z), b = at(x + 1, z), c = at(x, z + 1), d = at(x + 1, z + 1);
+    const av = a[0] * dx + a[1] * dz, bv = b[0] * (dx - 1) + b[1] * dz;
+    const cv = c[0] * dx + c[1] * (dz - 1), dv = d[0] * (dx - 1) + d[1] * (dz - 1);
+    const tx = ease(dx), tz = ease(dz), sx = slope(dx), sz = slope(dz);
+    const lo = lerp(av, bv, tx), hi = lerp(cv, dv, tx);
+    return [lerp(lo, hi, tz),
+      lerp(lerp(a[0], b[0], tx) + sx * (bv - av), lerp(c[0], d[0], tx) + sx * (dv - cv), tz),
+      lerp(lerp(a[1], b[1], tx), lerp(c[1], d[1], tx), tz) + sz * (hi - lo)] as const;
   };
-  const smooth = (t: number) => t * t * (3 - 2 * t);
+}
+
+/** Tileable Perlin slopes (RG), broad color patches (B) and fine foam breakup (A). */
+function createSurfaceNoise(maxAnisotropy: number): THREE.DataTexture {
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  const ripples = gradientNoise(13, 1), patches = gradientNoise(5, 2), foam = gradientNoise(37, 3);
+  const encode = (value: number) => Math.round(255 * THREE.MathUtils.clamp(.5 + value, 0, 1));
   for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
-    for (let c = 0; c < 4; c++) {
-      const period = grid[c]!;
-      const u = x * period / size, v = z * period / size;
-      const x0 = Math.floor(u), z0 = Math.floor(v);
-      const tx = smooth(u - x0), tz = smooth(v - z0);
-      const a = THREE.MathUtils.lerp(hash(x0, z0, period, c), hash(x0 + 1, z0, period, c), tx);
-      const b = THREE.MathUtils.lerp(hash(x0, z0 + 1, period, c), hash(x0 + 1, z0 + 1, period, c), tx);
-      data[(z * size + x) * 4 + c] = Math.round(255 * THREE.MathUtils.lerp(a, b, tz));
-    }
+    const u = (x + .5) / size, v = (z + .5) / size;
+    const [, dx, dz] = ripples(u, v);
+    const i = (z * size + x) * 4;
+    data[i] = encode(-.34 * dx);
+    data[i + 1] = encode(-.34 * dz);
+    data[i + 2] = encode(.78 * patches(u, v)[0]);
+    data[i + 3] = encode(.78 * foam(u, v)[0]);
   }
   const map = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.magFilter = THREE.LinearFilter;
+  map.anisotropy = Math.min(4, maxAnisotropy);
   map.generateMipmaps = true;
   map.needsUpdate = true;
   return map;
@@ -69,6 +88,7 @@ export interface OceanRendererOptions {
   sunDirection: THREE.Vector3;
   fogColor: THREE.Color;
   fogDensity: number;
+  maxAnisotropy: number;
 }
 
 export interface OceanVisualState {
@@ -92,10 +112,11 @@ export class OceanRenderer {
   private readonly uniforms;
   private readonly spray: OceanSpray;
   private foamEpoch: number | undefined;
-  private readonly surfaceNoise = createSurfaceNoise();
+  private readonly surfaceNoise: THREE.DataTexture;
 
   public constructor(options: OceanRendererOptions) {
     this.quality = options.quality;
+    this.surfaceNoise = createSurfaceNoise(options.maxAnisotropy);
     this.uniforms = {
       uTime: { value: 0 },
       uFoamClock: { value: 0 },
@@ -112,7 +133,6 @@ export class OceanRenderer {
       uNight: { value: 0 },
       uStorm: { value: 0 },
       uLightStrength: { value: 1 },
-      uRippleDetail: { value: options.quality === 'low' ? 0 : 1 },
       uSunDirection: { value: options.sunDirection.clone().normalize() },
       uSunColor: { value: new THREE.Color(0xffeed7) },
       uSkyReflectionColor: { value: new THREE.Color(0xa4d8e7) },
@@ -169,7 +189,6 @@ export class OceanRenderer {
   public setQuality(quality: GraphicsQuality): void {
     if (this.quality === quality) return;
     this.quality = quality;
-    this.uniforms.uRippleDetail.value = quality === 'low' ? 0 : 1;
     const oldGeometry = this.mesh.geometry;
     this.mesh.geometry = createGeometry(quality);
     oldGeometry.dispose();
