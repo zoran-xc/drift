@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getItemWaterBody, getWaveHeight,
-  getWorldDropBody, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
+  getWorldDropBody, PLASTIC_HOOK_ID, isParcelResource, isResourceParcel, RESOURCE_PARCEL_MIN,
   type ConstructData, type WaterImpactMaterial, type WorldDropData,
 } from '@drift/shared';
 import { createResourceDropModel } from './resource-drop-model.js';
@@ -92,7 +92,7 @@ export class DropsRenderer {
       const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return drop.itemId === 'rope' || isSalvageItem(drop.itemId) ? drop.itemId : null;
+    return drop.itemId === PLASTIC_HOOK_ID || drop.itemId === 'rope' || isSalvageItem(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {

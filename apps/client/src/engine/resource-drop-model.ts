@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { isParcelResource, isResourceParcel } from '@drift/shared';
+import { isParcelResource, isResourceParcel, PLASTIC_HOOK_ID } from '@drift/shared';
 import { requestItemThumbnail } from '../assets/item-thumbnail.js';
+import { createPlasticHookModel } from './plastic-hook-model.js';
 import { createRopeCoilModel } from './rope-coil-model.js';
 import { createDropParcelModel } from './drop-parcel-model.js';
 import { createPlantFiberModel } from './flotsam-models.js';
@@ -39,6 +40,7 @@ function createLabeledParcel(itemId: string) {
 
 /** The persistent drop stores the resource and amount; its visible form is derived. */
 export function createResourceDropModel(itemId: string, count: number, variant = 0) {
+  if (itemId === PLASTIC_HOOK_ID) return createPlasticHookModel();
   if (itemId === 'rope') return createRopeCoilModel();
   if (!isParcelResource(itemId)) return null;
   if (isResourceParcel(itemId, count)) return createLabeledParcel(itemId);

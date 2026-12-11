@@ -1,4 +1,4 @@
-import { isSurvivalWeakened } from '@drift/shared';
+import { isSurvivalWeakened, PLASTIC_HOOK_ID } from '@drift/shared';
 import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
 import { useEffect, useRef, useState } from 'react';
@@ -329,9 +329,11 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   useEffect(() => useAppStore.subscribe((state, previous) => {
     const selected = state.inventory[state.selectedHotbar];
     const prior = previous.inventory[previous.selectedHotbar];
-    if (selected?.itemId === prior?.itemId) return;
+    const currentCast = selected?.itemId === PLASTIC_HOOK_ID && !!state.players.find(p => p.userId === state.user?.id)?.hookPhase;
+    const previousCast = prior?.itemId === PLASTIC_HOOK_ID && !!previous.players.find(p => p.userId === previous.user?.id)?.hookPhase;
+    if (selected?.itemId === prior?.itemId && currentCast === previousCast) return;
     const removed = state.selectedHotbar === previous.selectedHotbar && Boolean(prior) && !selected;
-    managerRef.current?.setLocalHeldItem(selected?.itemId ?? null, removed);
+    managerRef.current?.setLocalHeldItem(currentCast ? null : selected?.itemId ?? null, removed || currentCast !== previousCast);
   }), []);
 
   // 20Hz 上报本地玩家位姿到服务端

@@ -1,4 +1,4 @@
-import type { ItemCategory } from './items.js';
+import { PLASTIC_HOOK_ID, type ItemCategory } from './items.js';
 
 export type CraftingCategory = Exclude<ItemCategory, 'debug'>;
 
@@ -25,4 +25,9 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [{
   category: 'resource',
   output: { itemId: 'rope', count: 1 },
   ingredients: [{ itemId: 'palm_leaf', count: 3 }],
+}, {
+  id: PLASTIC_HOOK_ID,
+  category: 'tool',
+  output: { itemId: PLASTIC_HOOK_ID, count: 1 },
+  ingredients: [{ itemId: 'plank', count: 1 }, { itemId: 'plastic', count: 2 }],
 }];

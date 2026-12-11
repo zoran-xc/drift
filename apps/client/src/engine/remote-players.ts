@@ -34,6 +34,10 @@ export interface RoomPlayerVisual {
   moving?: boolean;
   sprinting?: boolean;
   heldItemId?: string | null;
+  hookPhase?: 'air' | 'water' | 'deck';
+  hookX?: number;
+  hookY?: number;
+  hookZ?: number;
   avatarDna?: AvatarDNA;
 }
 

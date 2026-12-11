@@ -61,7 +61,10 @@ export function normalizeInventory(
     if (isParcelResource(def.id) && floored > def.maxStack) {
       legacyExcess.push({ index: i < GAME_CONFIG.INVENTORY_SIZE ? i : result.length, count: Math.min(floored, LEGACY_RESOURCE_STACK_LIMIT) - def.maxStack });
     }
-    if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
+    if (def.maxDurability !== undefined) {
+      slot.durability = typeof entry.durability === 'number' && Number.isFinite(entry.durability)
+        ? Math.max(1, Math.min(def.maxDurability, Math.floor(entry.durability))) : def.maxDurability;
+    } else if (typeof entry.durability === 'number' && Number.isFinite(entry.durability)) {
       slot.durability = entry.durability;
     }
     if (i < GAME_CONFIG.INVENTORY_SIZE) result[i] = slot;
@@ -114,8 +117,11 @@ export function addItemToInventory(
       continue;
     }
     const transfer = Math.min(def.maxStack, remaining);
+    const charge = def.maxDurability === undefined ? durability
+      : typeof durability === 'number' && Number.isFinite(durability)
+        ? Math.max(1, Math.min(def.maxDurability, Math.floor(durability))) : def.maxDurability;
     slots[i] = { itemId: def.id, count: transfer,
-      ...(typeof durability === 'number' && Number.isFinite(durability) && isWearableItem(def.id) ? { durability } : {}) };
+      ...(typeof charge === 'number' && Number.isFinite(charge) && (def.maxDurability !== undefined || isWearableItem(def.id)) ? { durability: charge } : {}) };
 
     remaining -= transfer;
     added += transfer;

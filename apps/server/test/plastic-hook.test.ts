@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createInitialPlayerSave, PLASTIC_HOOK_ID } from '@drift/shared';
+import { FlotsamRoomState, PlayerRoomState, WorldRoomState } from '../src/rooms/world-state.js';
+import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
+import { addItemToInventory } from '../src/systems/inventory-system.js';
+import { tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
+
+test('Raft recipe costs one plank and two plastic, and dropped hook wear survives inventory pickup', () => {
+  const save = createInitialPlayerSave('id', 'Sailor');
+  assert.equal(tryCraftInventoryRecipe(save.inventory, PLASTIC_HOOK_ID), null);
+  assert.equal(save.inventory[0]?.count, 7);
+  assert.equal(save.inventory[1]?.count, 6);
+  assert.deepEqual(save.inventory[3], { itemId: PLASTIC_HOOK_ID, count: 1, durability: 40 });
+  assert.equal(addItemToInventory(save.inventory, PLASTIC_HOOK_ID, 1, 11).remaining, 0);
+  assert.equal(save.inventory[4]?.durability, 11);
+});
+
+function rig(remaining = 40) {
+  const state = new WorldRoomState();
+  const player = Object.assign(new PlayerRoomState(), { userId: 'a', x: 0, y: .11, z: 0, pitch: -.12 });
+  state.players.set('a', player);
+  const save = createInitialPlayerSave('a', 'Sailor');
+  save.inventory[3] = { itemId: PLASTIC_HOOK_ID, count: 1, durability: remaining };
+  save.selectedHotbar = 3;
+  const hooks = new PlasticHooks();
+  let changes = 0;
+  const frames = (n: number) => {
+    for (let i = 0; i < n; i++) hooks.step(.05, { state, saves: { a: save }, now: 0,
+      water: () => 0, available: () => true, changed: () => { changes++; } });
+  };
+  const cast = () => { hooks.input(player, save, { kind: 'cast', charge: .35 }); frames(16); };
+  const reel = () => hooks.input(player, save, { kind: 'reel', active: true });
+  return { state, player, save, hooks, frames, cast, reel, changes: () => changes };
+}
+
+test('empty casts stay free; multiple catches delivered together consume a single use', () => {
+  const r = rig();
+  r.cast();
+  assert.equal(r.player.hookPhase, 'water');
+  r.hooks.input(r.player, r.save, { kind: 'cancel' });
+  assert.equal(r.player.hookPhase, '');
+  assert.equal(r.save.inventory[3]?.durability, 40);
+  r.cast();
+  const z = r.player.hookZ;
+  for (const x of [-.2, .2]) r.state.flotsam.push(Object.assign(new FlotsamRoomState(), { kind: 'plank', x, z }));
+  r.reel();
+  r.frames(4);
+  r.hooks.input(r.player, r.save, { kind: 'reel', active: false });
+  const stopped = r.player.hookZ;
+  r.frames(8);
+  assert.equal(r.player.hookZ, stopped, 'releasing left mouse stops reeling');
+  r.reel();
+  r.frames(80);
+  assert.equal(r.player.hookPhase, '');
+  assert.equal(r.save.inventory[0]?.count, 10);
+  assert.equal(r.save.inventory[3]?.durability, 39);
+  assert.equal(r.changes(), 1);
+  assert.ok(r.state.flotsam.every(body => !body.active));
+});
+
+test('one remaining use breaks the hook on delivery; a full bag keeps the salvage and wear', () => {
+  for (const full of [true, false]) {
+    const r = rig(1);
+    if (full) for (let i = 0; i < r.save.inventory.length; i++) {
+      if (i !== 3) r.save.inventory[i] = { itemId: 'plastic', count: 20 };
+    }
+    r.cast();
+    const body = Object.assign(new FlotsamRoomState(), { kind: 'plank', x: 0, z: r.player.hookZ });
+    r.state.flotsam.push(body);
+    r.reel();
+    r.frames(80);
+    assert.equal(body.active, full);
+    assert.equal(r.changes(), full ? 0 : 1);
+    assert.equal(r.save.inventory[3]?.durability, full ? 1 : undefined);
+    if (!full) assert.equal(r.save.inventory[3], null);
+  }
+});

@@ -53,6 +53,7 @@ import { createFlotsamPassage } from '../systems/flotsam-passage.js';
 import { createFlotsamSpawnMemory, mergeTouchingLeaves, refreshNaturalFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../systems/flotsam-system.js';
 import { floatingResponse } from '../systems/surface-drift-system.js';
 import { mergeTouchingParcels, sampleDropDeckWave, saveWorldDrop, stepWorldDrop } from '../systems/world-drop-system.js';
+import { PlasticHooks } from '../systems/plastic-hook-system.js';
 import { advancePlayerSurvival } from '../systems/player-survival-system.js';
 import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.js';
 import { applyRaftBuild } from '../systems/raft-build-system.js';
@@ -89,6 +90,7 @@ const hostedWorlds = new Map<string, string>();
 
 export class WorldRoom extends Room<WorldRoomState> {
   private snapshot!: WorldSnapshot;
+  private readonly plasticHooks = new PlasticHooks();
   private readonly raftReaction = new RaftReaction();
   private readonly lastRaftImpact = new Map<string, number>();
   private creatorUserId = '';
@@ -308,6 +310,20 @@ export class WorldRoom extends Room<WorldRoomState> {
         now, seed, spawnMemory, manualFloating, spawnAllowed, undefined, undefined, lanes, seasonSec);
       this.snapshot.nextFlotsamEmergenceAt = spawnMemory.nextEmergenceAt;
       const connected = new Set(this.userToClient.keys());
+      if (swimmers.some(player => player.hookPhase)) {
+        const oceanTime = getOceanTimeSec(now);
+        const waves = getOceanEnvironment(oceanTime, seed, this.worldClock.dayOffsetSec ?? 0).sea.waveScale;
+        this.plasticHooks.step(dt, {
+          state: this.state, saves: this.snapshot.players, raft: construct, now,
+          water: (x, z) => getWaveHeight(x, z, oceanTime % WAVE_PERIOD_SEC, waves),
+          available: id => this.userToClient.has(id) && this.canPlay(id),
+          changed: id => {
+            const client = this.userToClient.get(id);
+            if (client) this.sendInventoryToClient(client, id);
+            this.sendSnapshotToHost('player_change');
+          },
+        });
+      }
       survivalStepSec += dt;
       if (survivalStepSec >= .2) {
         const oceanTime = getOceanTimeSec(now);
@@ -409,6 +425,14 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (this.worldClock.pausedAtMs === null) this.handlePlayerMove(client, raw);
     });
 
+    this.onMessage(ClientMessage.PLASTIC_HOOK, (client, raw: unknown) => {
+      const id = this.sessionToUser.get(client.sessionId)?.userId;
+      if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
+      const player = this.state.players.get(id);
+      const save = this.snapshot.players[id];
+      if (player && save) this.plasticHooks.input(player, save, raw);
+    });
+
     this.onMessage(ClientMessage.SELECT_HOTBAR, (client, raw: unknown) => {
       if (this.worldClock.pausedAtMs === null) this.handleSelectHotbar(client, raw);
     });
@@ -481,6 +505,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const next = setRoomClockPaused(this.worldClock, paused, Date.now());
     if (next === this.worldClock) return;
     this.worldClock = next;
+    if (paused) this.plasticHooks.stopReeling();
     this.lastMoveAt.clear();
     this.broadcast(ServerMessage.ROOM_CLOCK, next);
   }
@@ -679,6 +704,8 @@ export class WorldRoom extends Room<WorldRoomState> {
   override async onLeave(client: Client, consented: boolean): Promise<void> {
     const user = this.sessionToUser.get(client.sessionId);
     if (!user || this.userToClient.get(user.userId) !== client) return;
+    const player = this.state.players.get(user.userId);
+    if (player?.hookPhase) this.plasticHooks.cancel(player);
 
     const isHost = user.userId === this.state.hostUserId;
     const wasPaused = this.worldClock.pausedAtMs !== null;

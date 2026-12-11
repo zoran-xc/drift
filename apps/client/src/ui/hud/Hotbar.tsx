@@ -41,7 +41,8 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
           const def = slot ? getItemDef(slot.itemId) : undefined;
           const active = i === selected;
           const shortcut = t(formatKeyCode(keyBindings[action]));
-          const label = def ? `${t(def.name)} ×${slot?.count ?? 0}` : t("快捷栏 {0}", i + 1);
+          const wear = def?.maxDurability ? `${slot?.durability ?? def.maxDurability}/${def.maxDurability}` : null;
+          const label = def ? `${t(def.name)} ×${slot?.count ?? 0}${wear ? ` · ${t('耐久 {0}', wear)}` : ''}` : t("快捷栏 {0}", i + 1);
           return (
             <div key={action} className="hud-slot-cell">
               <button
@@ -58,6 +59,7 @@ export function Hotbar({ inventory, selected, keyBindings, onSelect, vitals }: H
                     {[1, 2, 3, 4].map((level) => <i key={level} className={level <= throwLevel ? 'is-filled' : undefined} />)}
                   </span>
                 )}
+                {wear && <span className="hud-slot-count" aria-hidden="true">{wear}</span>}
                 {slot && slot.count > 1 && <span className="hud-slot-count">{slot.count}</span>}
               </button>
               <span className={`hud-slot-key${active ? ' is-active' : ''}`} aria-hidden="true">{shortcut}</span>

@@ -27,6 +27,7 @@ export const ClientMessage = {
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
   PICKUP_DROP: 'pickup_drop',
+  PLASTIC_HOOK: 'plastic_hook',
   BUILD_RAFT_PART: 'build_raft_part',
   /** 地基测试用：发放占位测试物品 */
   /** 更新玩家自定义形象 DNA 并广播全房间 */
@@ -50,6 +51,11 @@ export const ServerMessage = {
   /** 服务端版本更新停机/要求退房升级通知 */
   SERVER_UPDATING: 'server_updating',
 } as const;
+
+export type PlasticHookInput =
+  | { kind: 'cast'; charge: number }
+  | { kind: 'reel'; active: boolean }
+  | { kind: 'cancel' };
 
 export type CraftRecipeRejection = 'paused' | 'unavailable' | 'recipe' | 'materials' | 'space';
 

@@ -1,0 +1,154 @@
+import { FLOTSAM_VARIANTS, GAME_CONFIG, PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
+  getFlotsamPickupId, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData } from '@drift/shared';
+import type { PlayerRoomState, WorldRoomState } from '../rooms/world-state.js';
+import { addItemToInventory } from './inventory-system.js';
+import { retireFlotsam } from './flotsam-system.js';
+
+type Catch = {
+  id: string; itemId: string; count: number; durability?: number;
+  x: number; z: number;
+  move(x: number, z: number): void;
+  remove(): void;
+};
+
+type Cast = { slot: NonNullable<PlayerSaveData['inventory'][number]>; vx: number; vy: number; vz: number;
+  age: number; reeling: boolean; caught: Set<string> };
+type Context = {
+  state: WorldRoomState;
+  saves: Record<string, PlayerSaveData>;
+  raft?: ConstructData;
+  now: number;
+  water(x: number, z: number): number;
+  available(id: string): boolean;
+  changed(id: string): void;
+};
+
+export class PlasticHooks {
+  private readonly casts = new Map<string, Cast>();
+  private readonly owners = new Map<string, string>();
+
+  private clear(player: PlayerRoomState): void {
+    const cast = this.casts.get(player.userId);
+    if (cast) for (const id of cast.caught) this.owners.delete(id);
+    this.casts.delete(player.userId);
+    player.hookPhase = '';
+  }
+
+  cancel(player: PlayerRoomState): void { this.clear(player); }
+
+  stopReeling(): void {
+    for (const cast of this.casts.values()) cast.reeling = false;
+  }
+
+  input(player: PlayerRoomState, save: PlayerSaveData, raw: unknown): void {
+    if (!raw || typeof raw !== 'object') return;
+    const { kind, charge, active } = raw as Record<string, unknown>;
+    const current = this.casts.get(player.userId);
+    if (current) {
+      if (kind === 'cancel' && !current.caught.size) this.clear(player);
+      else if (kind === 'reel' && typeof active === 'boolean') current.reeling = active;
+      return;
+    }
+    const slot = save.inventory[save.selectedHotbar];
+    if (kind !== 'cast' || !slot || slot.itemId !== PLASTIC_HOOK_ID || player.posture === 'swim'
+      || typeof charge !== 'number' || !Number.isFinite(charge)) return;
+    const strength = Math.max(0, Math.min(1, charge));
+    const pitch = Math.max(-.42, Math.min(.60, player.pitch + .14));
+    const speed = 4.5 + 11.5 * strength;
+    const dx = -Math.sin(player.yaw);
+    const dz = -Math.cos(player.yaw);
+    player.hookX = player.x + dx * .48;
+    player.hookY = player.y + getPlayerEyeHeight(player.posture) - .26;
+    player.hookZ = player.z + dz * .48;
+    player.hookPhase = 'air';
+    this.casts.set(player.userId, { slot, vx: dx * Math.cos(pitch) * speed, vz: dz * Math.cos(pitch) * speed,
+      vy: Math.sin(pitch) * speed, age: 0, reeling: false, caught: new Set() });
+  }
+
+  step(dt: number, ctx: Context): void {
+    if (!this.casts.size) return;
+    const targets = new Map<string, Catch>();
+    ctx.state.flotsam.forEach((body, i) => {
+      if (!body.active || body.emerging) return;
+      const id = getFlotsamPickupId(i, body.generation);
+      targets.set(id, { id, ...FLOTSAM_VARIANTS[body.kind], x: body.x, z: body.z,
+        move(x, z) { body.x = x; body.z = z; body.vx = body.vz = 0; },
+        remove() { retireFlotsam(body, ctx.now); } });
+    });
+    ctx.state.drops.forEach(drop => {
+      if (drop.phase !== 'floating') return;
+      targets.set(drop.id, { id: drop.id, itemId: drop.itemId, count: drop.count, durability: drop.durability,
+        x: drop.x, z: drop.z,
+        move(x, z) { drop.x = x; drop.z = z; drop.vx = drop.vz = 0; },
+        remove() { ctx.state.drops.delete(drop.id); } });
+    });
+
+    for (const [id, cast] of this.casts) {
+      const player = ctx.state.players.get(id);
+      const save = ctx.saves[id];
+      cast.age += dt;
+      if (!player) {
+        for (const target of cast.caught) this.owners.delete(target);
+        this.casts.delete(id);
+        continue;
+      }
+      if (cast.age > 90 || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > 34 || !ctx.available(id) || player.posture === 'swim' || !save
+        || save.inventory[save.selectedHotbar] !== cast.slot) { this.clear(player); continue; }
+
+      if (player.hookPhase === 'air') {
+        player.hookX += cast.vx * dt;
+        player.hookZ += cast.vz * dt;
+        cast.vy -= WORLD_GRAVITY_MPS2 * dt;
+        player.hookY += cast.vy * dt;
+        const surface = ctx.water(player.hookX, player.hookZ);
+        const deck = ctx.raft && isPositionOverRaft(ctx.raft, player.hookX, player.hookZ, .02)
+          ? ctx.raft.origin.y + RAFT_DECK_TOP_Y : -Infinity;
+        if (player.hookY > Math.max(surface, deck)) continue;
+        player.hookPhase = deck > surface ? 'deck' : 'water';
+      }
+
+      if (cast.reeling) {
+        const dx = player.x - player.hookX, dz = player.z - player.hookZ;
+        const length = Math.hypot(dx, dz);
+        if (length > .75) {
+          const t = Math.min(1, 5 * dt / length);
+          player.hookX += dx * t;
+          player.hookZ += dz * t;
+        }
+      }
+      if (player.hookPhase === 'water') {
+        player.hookY = ctx.water(player.hookX, player.hookZ) + .035;
+        for (const target of targets.values()) {
+          if (this.owners.has(target.id) || Math.hypot(target.x - player.hookX, target.z - player.hookZ) > .54) continue;
+          cast.caught.add(target.id);
+          this.owners.set(target.id, id);
+        }
+        for (const targetId of cast.caught) targets.get(targetId)?.move(player.hookX, player.hookZ);
+      } else if (ctx.raft) {
+        player.hookY = ctx.raft.origin.y + RAFT_DECK_TOP_Y + .03;
+      }
+      if (!cast.reeling || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > .85) continue;
+
+      let delivered = false;
+      for (const targetId of cast.caught) {
+        const target = targets.get(targetId);
+        if (!target) continue;
+        const inventory = save.inventory.map(slot => slot && { ...slot });
+        if (addItemToInventory(inventory, target.itemId, target.count, target.durability).remaining) continue;
+        // Pickup resources may merge into other slots; retain the exact tool object until this cast is complete.
+        inventory[save.selectedHotbar] = cast.slot;
+        save.inventory = inventory;
+        target.remove();
+        targets.delete(targetId);
+        delivered = true;
+      }
+      if (delivered) {
+        const durability = (cast.slot.durability ?? PLASTIC_HOOK_DURABILITY) - 1;
+        if (durability > 0) cast.slot.durability = durability;
+        else save.inventory[save.selectedHotbar] = null;
+        ctx.changed(id);
+      }
+      this.clear(player);
+    }
+  }
+}

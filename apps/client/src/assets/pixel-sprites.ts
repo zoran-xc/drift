@@ -333,6 +333,16 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawPlankItemCanvas();
     case 'plastic':
       return drawPlasticCanvas();
+    case 'tool_plastic_hook': {
+      const { canvas, ctx } = createPixelCanvas(16, 16);
+      px(ctx, 2, 8, '#ab7a50', 8, 3);
+      px(ctx, 2, 8, '#574334', 4, 3);
+      px(ctx, 9, 7, '#dd7e44', 5, 3);
+      px(ctx, 12, 4, '#dd7e44', 3, 5);
+      px(ctx, 10, 3, '#c26332', 4, 2);
+      px(ctx, 9, 4, '#dd7e44', 2, 2);
+      return canvas;
+    }
     case 'rope':
       return drawRopeItemCanvas();
     case 'tool_hammer':

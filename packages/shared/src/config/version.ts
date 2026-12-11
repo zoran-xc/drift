@@ -3,7 +3,7 @@
  * 客户端显示版本与联机兼容性独立；只有协议变更阻止联机。
  */
 export const APP_VERSION = '0.7.1';
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const ASSET_VERSION = '0.7.1';
 
 export interface ServerVersionInfo {

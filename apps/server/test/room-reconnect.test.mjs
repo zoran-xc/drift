@@ -157,7 +157,7 @@ test('an expired host seat is never authorized, and expiry finalizes its old roo
   let disconnected = false;
   let removedPlayer = false;
   const room = Object.assign(Object.create(WorldRoom.prototype), {
-    state: { hostUserId: 'host', roomCode: 'fake', players: { delete: () => { removedPlayer = true; } } },
+    state: { hostUserId: 'host', roomCode: 'fake', players: { get: () => undefined, delete: () => { removedPlayer = true; } } },
     worldClock: { pausedAtMs: null },
     sessionToUser: new Map([['session', { userId: 'host', username: 'Host' }]]),
     userToClient: new Map([['host', host]]),

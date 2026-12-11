@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AvatarDNA } from '@drift/shared';
+import { PLASTIC_HOOK_ID, type AvatarDNA } from '@drift/shared';
 import handUrl from '../assets/first-person-right-hand.glb?url';
 import { XR_HAND_POSES } from '../assets/hand-poses/godot-xr.js';
 import { createWristSleeve, readWristProfile, updateWristSleeve, type WristProfile } from './wrist-sleeve.js';
@@ -56,6 +56,11 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     modelToHand: cradle,
     fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
     thumb: [10, -25, 57, 17],
+  },
+  [PLASTIC_HOOK_ID]: {
+    pose: 'power',
+    modelContact: [-.13, 0, -.059], handContact: [-.081, .002, .047],
+    modelToHand: modelBasis(Y_AXIS, Z_AXIS, X_AXIS),
   },
   rope: {
     pose: 'power',

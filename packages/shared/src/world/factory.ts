@@ -34,7 +34,7 @@ function normalizeWorldDrops(raw: unknown): WorldDropSaveData[] | undefined {
     const waterImpactSpeed = waterImpactAt && Number.isFinite(d.waterImpactSpeed)
       ? Math.min(150, Math.max(0, d.waterImpactSpeed)) : 0;
     drops.push({ id, itemId, count, x, y, z, vx, vy, vz, phase, createdAt, waterImpactAt, waterImpactSpeed,
-      ...(typeof d.durability === 'number' && Number.isFinite(d.durability) && isWearableItem(itemId) ? { durability: d.durability } : {}) });
+      ...(typeof d.durability === 'number' && Number.isFinite(d.durability) && (ITEM_REGISTRY[itemId]?.maxDurability !== undefined || isWearableItem(itemId)) ? { durability: d.durability } : {}) });
   }
   return drops.flatMap(drop => {
     const counts = splitWorldDropCount(drop.itemId, drop.count);

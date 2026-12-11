@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PlasticHookVisuals } from './plastic-hook-visuals.js';
 import type { RaftBuildPreviewModel } from './raft-build-preview.js';
 import {
   createStarterShipConstruct,
@@ -133,6 +134,7 @@ function clampFov(fov: number): number {
 export class DriftSceneManager {
   private readonly container: HTMLElement;
   private readonly scene: THREE.Scene;
+  private readonly hookVisuals: PlasticHookVisuals;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
 
@@ -259,6 +261,7 @@ export class DriftSceneManager {
     const height = Math.max(1, container.clientHeight);
 
     this.scene = new THREE.Scene();
+    this.hookVisuals = new PlasticHookVisuals(this.scene);
     this.scene.background = this.skyBgColor.clone();
     this.scene.fog = new THREE.FogExp2(SKY_FOG_COLOR_HEX, SKY_FOG_DENSITY);
 
@@ -831,6 +834,7 @@ export class DriftSceneManager {
     this.camera.up.set(0, 1, 0);
     this.hasPrevLocalPos = false;
     if (this.mode === 'menu' || this.mode === 'studio') {
+      this.hookVisuals.update([], null, this.camera, 0, this.sampleDebrisWater);
       this.lastRaftMotion = null;
       this.raftRenderer.setMotion(null);
       this.raftRenderer.setBuildPreview(null);
@@ -1285,6 +1289,7 @@ export class DriftSceneManager {
       onRaft: hud.onRaft,
     }, construct, waveTransform, hud.pitch, this.localLifeBlocked);
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
+    this.hookVisuals.update(this.roomPlayersData, this.localUserId, this.camera, dtSec, this.sampleDebrisWater);
     const underwater = this.controller.getHudState().underwater;
     const regularDrop = this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
       construct, this.sampleDebrisWater, this.container.clientHeight);
@@ -1339,6 +1344,7 @@ export class DriftSceneManager {
     this.lastFocusedDropCount = null;
     this.controller.dispose();
     this.firstPersonBody.dispose();
+    this.hookVisuals.dispose();
     this.scene.remove(this.camera);
     this.remotePlayers.clear();
     this.dropsRenderer.dispose();

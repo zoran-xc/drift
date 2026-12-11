@@ -69,7 +69,7 @@ export function renderItemThumbnail(itemId: string): string {
     rim.position.set(4, 2, -3);
     scene.add(key, rim);
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
-    const eye = itemId === 'plastic' || itemId === 'palm_leaf' || itemId === 'rope' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
+    const eye = itemId === 'plastic' || itemId === 'palm_leaf' || itemId === 'rope' || itemId === 'tool_plastic_hook' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
     frameModel(visual.group, camera, eye);
     target.render(scene, camera);
     return target.domElement.toDataURL('image/png');

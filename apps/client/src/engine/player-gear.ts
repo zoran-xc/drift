@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createHeldPlantFiberModel } from './held-plant-fiber-model.js';
+import { PLASTIC_HOOK_ID } from '@drift/shared';
+import { createPlasticHookModel } from './plastic-hook-model.js';
 import { createRopeCoilModel } from './rope-coil-model.js';
 import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel, isSalvageItem } from './salvage-item-models.js';
@@ -171,6 +173,7 @@ export function createHeldItemVisual(itemId: string, castShadow = true, firstPer
     return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
       itemId === 'tool_hammer' ? 'held' : 'grip', castShadow);
   }
+  if (itemId === PLASTIC_HOOK_ID) return createPlasticHookModel(castShadow);
   if (itemId === 'rope') return createRopeCoilModel(castShadow);
   if (itemId === 'palm_leaf') return createHeldPlantFiberModel(castShadow, firstPerson);
   return { group: new THREE.Group(), dispose: () => {} };

@@ -29,6 +29,7 @@ import {
   type InventoryEquipmentMovePayload,
   type JoinWorldRoomOptions,
   type PickupDropPayload,
+  type PlasticHookInput,
   type PlayerMovePayload,
   type PlayerPosture,
   type PlayerLifePayload,
@@ -77,6 +78,10 @@ interface RemotePlayerLike {
   sprinting?: unknown;
   selectedHotbar?: unknown;
   avatarDnaJson?: unknown;
+  hookPhase?: unknown;
+  hookX?: unknown;
+  hookY?: unknown;
+  hookZ?: unknown;
   hp?: unknown;
   hunger?: unknown;
   thirst?: unknown;
@@ -269,6 +274,10 @@ function extractPlayersFromState(
       sprinting: typeof raw.sprinting === 'boolean' ? raw.sprinting : false,
       selectedHotbar: finiteOr(raw.selectedHotbar, 0),
       avatarDna: parseAvatarDnaJson(raw.avatarDnaJson),
+      hookPhase: raw.hookPhase === 'air' || raw.hookPhase === 'water' || raw.hookPhase === 'deck' ? raw.hookPhase : undefined,
+      hookX: finiteOr(raw.hookX, 0),
+      hookY: finiteOr(raw.hookY, 0),
+      hookZ: finiteOr(raw.hookZ, 0),
     });
   };
 
@@ -734,6 +743,10 @@ function sendAtHandContact(action: 'pickup' | 'interact', send: () => void): voi
   // If there is no playable gesture, keep the original input path.
   if (typeof window === 'undefined' ||
       window.dispatchEvent(new CustomEvent(`drift:hand-${action}`, { detail: send, cancelable: true }))) send();
+}
+
+export function sendPlasticHook(input: PlasticHookInput): void {
+  activeRoom?.send(ClientMessage.PLASTIC_HOOK, input);
 }
 
 export function sendPickupDrop(dropId: string): void {

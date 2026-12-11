@@ -1,6 +1,9 @@
 import type { EquipmentClaim } from '../types/world.js';
 import { solidWaterBody, type MaterialWaterBody } from './water-materials.js';
 
+export const PLASTIC_HOOK_ID = 'tool_plastic_hook';
+export const PLASTIC_HOOK_DURABILITY = 40;
+
 export const RESOURCE_STACK_LIMIT = 20;
 export const LEGACY_RESOURCE_STACK_LIMIT = 64;
 
@@ -15,6 +18,7 @@ export interface ItemDef {
   name: string;
   category: ItemCategory;
   maxStack: number;
+  maxDurability?: number;
   colorHex: number;
   /** 若该物品可直接放置为方块，指向对应的 BlockDef.id */
   placeBlockId?: string;
@@ -62,6 +66,16 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0xc39b66,
     description: '用植物纤维编成的一圈麻绳',
     waterBody: { material: 'wood', massKg: .42, volumeM3: .0006 },
+  },
+  [PLASTIC_HOOK_ID]: {
+    id: PLASTIC_HOOK_ID,
+    name: '塑料钩',
+    category: 'tool',
+    maxStack: 1,
+    maxDurability: PLASTIC_HOOK_DURABILITY,
+    colorHex: 0xdb7840,
+    description: '抛出去，把海上的漂流物收回来',
+    waterBody: { material: 'plastic', massKg: .37, volumeM3: .0006 },
   },
   tool_hammer: {
     id: 'tool_hammer',

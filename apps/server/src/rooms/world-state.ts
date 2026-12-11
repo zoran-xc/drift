@@ -27,6 +27,10 @@ export class PlayerRoomState extends Schema {
   fov?: number;
   aspect?: number;
   eyeHeight?: number;
+  hookPhase = '';
+  hookX = 0;
+  hookY = 0;
+  hookZ = 0;
 }
 
 defineTypes(PlayerRoomState, {
@@ -51,6 +55,10 @@ defineTypes(PlayerRoomState, {
   hunger: 'number',
   thirst: 'number',
   oxygen: 'number',
+  hookPhase: 'string',
+  hookX: 'number',
+  hookY: 'number',
+  hookZ: 'number',
 });
 
 export class FlotsamRoomState extends Schema {

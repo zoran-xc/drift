@@ -8,6 +8,7 @@ import { PauseMenu } from './PauseMenu.js';
 import { ChatFeed } from './hud/ChatFeed.js';
 import { Hotbar } from './hud/Hotbar.js';
 import { KeyCap } from './hud/KeyCap.js';
+import { PlasticHookHud } from './hud/PlasticHookHud.js';
 import { RaftBuildHud } from './hud/RaftBuildHud.js';
 import { PlayerLifeHud, getRescuePrompt } from './hud/PlayerLifeHud.js';
 import { useHudHotkeys } from './hud/use-hud-hotkeys.js';
@@ -74,6 +75,7 @@ export function GameHud() {
       )}
 
       <RaftBuildHud />
+      <PlasticHookHud />
 
       {playing && !chatOpen && !pointerLocked && (
         <div className="hud-resume-hint">

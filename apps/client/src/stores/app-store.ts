@@ -41,6 +41,10 @@ export interface RoomPlayerItem {
   sprinting: boolean;
   selectedHotbar: number;
   avatarDna?: AvatarDNA;
+  hookPhase?: 'air' | 'water' | 'deck';
+  hookX?: number;
+  hookY?: number;
+  hookZ?: number;
 }
 
 export interface LocalPlayerTelemetry {
