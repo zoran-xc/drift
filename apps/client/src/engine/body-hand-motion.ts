@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { PLASTIC_HOOK_ID } from '@drift/shared';
 import { hasItemGrip } from './first-person-grip.js';
 import { setPlayerHeldItem, setPlayerPickupGrasp } from './player-asset.js';
 import type { PlayerAnimRig } from './player-animation.js';
@@ -117,6 +118,30 @@ export class BodyHandMotion {
         : { phase: 'raise', time: 0 };
     } else if (phase === 'raise' && time >= RAISE) {
       this.state = { phase: 'ready' };
+    }
+  }
+
+  private get holdsHook(): boolean { return this.current === PLASTIC_HOOK_ID; }
+
+  public lowerRaisedArms(lookDown: number, hookActive: boolean, hookCharge: number): void {
+    if (lookDown <= 0) return;
+    // Cancel the torso/camera lift in screen space without folding the elbow backwards.
+    const lower = (left: boolean, weight: number) => {
+      const shoulder = left ? this.rig.leftArmPivot : this.rig.rightArmPivot;
+      const elbow = left ? this.rig.leftForearmPivot : this.rig.rightForearmPivot;
+      shoulder.rotation.x += Math.min(lookDown * .99 * weight, Math.max(0, .26 - shoulder.rotation.x));
+      elbow.rotation.x += Math.min(lookDown * .24 * weight, Math.max(0, -.06 - elbow.rotation.x));
+    };
+    if (this.holdsHook) {
+      lower(true, 1);
+      // The released hook's follow-through and charged backswing stay authored.
+      if (!hookActive) lower(false, 1 - Math.min(1, hookCharge));
+    } else {
+      const action = this.state.phase === 'pickup' || this.state.phase === 'interact' ? this.state : null;
+      if (this.current || action) {
+        lower(false, action ? action.left ? 1 : .42 : this.state.phase === 'ready' ? 1 : .36);
+      }
+      if (action?.left) lower(true, .42);
     }
   }
 

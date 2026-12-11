@@ -163,3 +163,50 @@ test('camera levels the horizon by default and optionally follows the full platf
   controller.updateCamera(tilt, 0, 1);
   assert.ok(camera.quaternion.angleTo(neutral) < 1e-7);
 });
+
+test('looking down bends at the waist and lowers the raised hook and rope hands in the view', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  const document = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {} }) }) };
+  t.after(() => { globalThis.document = document; return vite.close(); });
+  const { FirstPersonBody } = await vite.ssrLoadModule('/src/engine/first-person-body.ts');
+  const camera = new PerspectiveCamera(77, 16 / 10, .05, 50);
+  const body = new FirstPersonBody(camera);
+  t.after(() => body.dispose());
+  const rig = body.group.userData.playerRig;
+  const leftHand = body.group.getObjectByName('avatar-left-hand');
+  const pose = { dtSec: 1 / 60, timeSec: 1, phaseOffset: 0, moving: false, sprinting: false, facingYaw: Math.PI, onRaft: false };
+  const wave = { y: 0, roll: 0, pitch: 0 };
+  const sample = (pitch, posture = 'stand') => {
+    for (let i = 0; i < 60; i++) body.update({ x: 0, y: 0, z: 0 }, { ...pose, posture }, null, wave, pitch);
+    camera.rotation.set(pitch, 0, 0, 'YXZ');
+    camera.updateMatrixWorld(true);
+    return {
+      waist: rig.bodyPivot.rotation.x,
+      arm: rig.rightArmPivot.rotation.x,
+      right: rig.handSocket.getWorldPosition(new Vector3()).project(camera).y,
+      left: leftHand.getWorldPosition(new Vector3()).project(camera).y,
+    };
+  };
+
+  body.setHeldItem('tool_plastic_hook', true);
+  const forward = sample(0);
+  for (const pitch of [-Math.PI / 6, -Math.PI / 4]) {
+    const down = sample(pitch);
+    assert.ok(down.waist > forward.waist + .12);
+    assert.ok(down.right < forward.right - .1 && down.left < forward.left - .1, JSON.stringify(down));
+  }
+  assert.ok(Math.abs(sample(0).waist - forward.waist) < 1e-6, 'look must not accumulate in the rig');
+
+  body.hookCharge = 1;
+  assert.equal(sample(0).arm, sample(-Math.PI / 4).arm, 'full backswing keeps its authored joint angle');
+  body.hookCharge = 0;
+  body.setHeldItem(null, true);
+  assert.ok(Math.abs(sample(0).arm - sample(-Math.PI / 4).arm) < 1e-5, 'empty arms hang naturally');
+  assert.ok(Math.abs(sample(0, 'swim').waist - sample(-Math.PI / 4, 'swim').waist) < 1e-5, 'swim pose is unchanged');
+});
