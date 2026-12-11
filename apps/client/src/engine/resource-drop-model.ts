@@ -5,7 +5,7 @@ import { createPlasticHookModel } from './plastic-hook-model.js';
 import { createRopeCoilModel } from './rope-coil-model.js';
 import { createDropParcelModel } from './drop-parcel-model.js';
 import { createPlantFiberModel } from './flotsam-models.js';
-import { getItemPixelTexture, getPixelTexturePack } from './pixel-textures.js';
+import { getPixelTexturePack } from './pixel-textures.js';
 import { createSalvageItemModel } from './salvage-item-models.js';
 
 function createLabeledParcel(itemId: string, wooden: boolean) {
@@ -15,26 +15,16 @@ function createLabeledParcel(itemId: string, wooden: boolean) {
   icon.colorSpace = THREE.SRGBColorSpace;
   const model = createDropParcelModel(icon, wooden);
   let disposed = false;
-  const fallback = () => {
-    if (disposed) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(getItemPixelTexture(itemId).image, 0, 0, 128, 128);
-    icon.needsUpdate = true;
-  };
   void requestItemThumbnail(itemId).then(src => {
-    if (disposed) return;
-    if (!src) { fallback(); return; }
+    if (disposed || !src) return;
     const image = new Image();
     image.onload = () => {
       if (disposed) return;
       canvas.getContext('2d')?.drawImage(image, 0, 0, 128, 128);
       icon.needsUpdate = true;
     };
-    image.onerror = fallback;
     image.src = src;
-  }, fallback);
+  });
   return { ...model, dispose() { disposed = true; model.dispose(); icon.dispose(); } };
 }
 

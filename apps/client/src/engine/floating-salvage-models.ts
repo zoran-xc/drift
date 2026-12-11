@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { getSalvageSurface } from './salvage-surfaces.js';
 import type { FloatingSalvageKind } from '@drift/shared';
 
 const BARRELS = [
@@ -19,7 +20,14 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
     const key = color | (wood ? 0x1000000 : 0);
     let batch = parts.get(key);
     if (!batch) {
-      batch = { material: new THREE.MeshStandardMaterial({ color, map: wood ? woodTexture : null, roughness: .87, flatShading: kind !== 'drift-sofa' }), shapes: [] };
+      const map = wood
+        ? kind === 'leafy-trunk' ? getSalvageSurface('bark') : woodTexture
+        : kind === 'drift-sofa' ? getSalvageSurface(color === 0x858685 ? 'metal' : 'cloth')
+        : kind === 'leafy-trunk' ? getSalvageSurface('leaf') : null;
+      batch = { material: new THREE.MeshStandardMaterial({
+        color, map, roughness: .87, flatShading: kind !== 'drift-sofa',
+        bumpMap: kind === 'drift-sofa' ? map : null, bumpScale: .0015,
+      }), shapes: [] };
       parts.set(key, batch);
     }
     // Normalize indices for geometry batching.
@@ -69,7 +77,7 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
     }
   } else if (kind === 'drift-sofa') {
     // IKEA KLIPPAN two-seater: a continuous seat/back, rectangular padded arms, short legs.
-    const cloth = 0x6d777b, wetCloth = 0x535e64, steel = 0x858685;
+    const cloth = 0x899498, wetCloth = 0x647179, steel = 0x858685;
     const pad = (x: number, y: number, z: number, w: number, h: number, d: number, radius: number, slope = 0) =>
       add(new RoundedBoxGeometry(w, h, d, 1, radius).rotateX(slope).translate(x,y,z), cloth);
     add(new RoundedBoxGeometry(1.78,.24,.86,1,.038).translate(0,-.186,0), wetCloth);
@@ -80,16 +88,10 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
       for (const z of [-.316,.335])
         add(new THREE.CylinderGeometry(.019,.020,.105,8).translate(x * .98,-.346,z), steel);
     }
-    // Tearing stays at one lower corner so the silhouette still reads as a two-seater.
-    box(.55,-.207,.430,.19,.060,.019,0x8e6a49,true,-.13);
-    add(new THREE.ShapeGeometry(new THREE.Shape([
-      new THREE.Vector2(-.096,.052),new THREE.Vector2(.085,.022),new THREE.Vector2(.061,-.034),
-      new THREE.Vector2(.025,-.017),new THREE.Vector2(-.05,-.061),
-    ])).translate(.54,-.198,.448), cloth);
   } else {
     // USGS woody-debris photographs: exposed root fan, tapered crooked trunk and branches on one end.
     const v = ([x,y,z]: readonly [number,number,number]) => new THREE.Vector3(x,y,z);
-    const bark = 0x64543f, wetBark = 0x504237;
+    const bark = 0x947757, wetBark = 0x725a44;
     const limb = (from: THREE.Vector3, to: THREE.Vector3, base: number, tip: number, color = bark) => {
       const direction = new THREE.Vector3().subVectors(to,from);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),direction.clone().normalize());
@@ -112,6 +114,7 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
       const flutes = 1 + .09 * Math.cos(4 * Math.PI * uv.getY(i) + 7 * t);
       point.fromBufferAttribute(p,i).sub(center).multiplyScalar(radius * flutes).add(center);
       p.setXYZ(i,point.x,point.y,point.z);
+      uv.setXY(i,uv.getY(i),t);
     }
     trunk.computeVertexNormals();
     add(trunk,bark,true);

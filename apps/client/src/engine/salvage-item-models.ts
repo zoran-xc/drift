@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WaterImpactMaterial } from '@drift/shared';
+import { getSalvageSurface } from './salvage-surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SALVAGE_ITEMS = ['plank', 'plastic', 'tool_hammer', 'scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth'] as const;
@@ -30,110 +31,73 @@ function solidProfile(points: readonly Point[], depth: number, bevel: number): T
   return geometry;
 }
 
-let plasticWear: THREE.CanvasTexture | null = null;
+type BottleRing = readonly [axis: number, radius: number];
 
-function getPlasticWear(): THREE.CanvasTexture | null {
-  if (plasticWear) return plasticWear;
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 192;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  let seed = 301;
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  ctx.fillStyle = '#e1e6e7';
-  ctx.fillRect(0, 0, 192, 192);
-  for (let i = 0; i < 52; i += 1) {
-    const x = random() * 192, y = random() * 192, size = 4 + random() * 25;
-    const haze = ctx.createRadialGradient(x, y, 0, x, y, size);
-    haze.addColorStop(0, i % 2 ? 'rgba(76,99,104,.11)' : 'rgba(255,255,255,.23)');
-    haze.addColorStop(1, 'rgba(132,155,163,0)');
-    ctx.fillStyle = haze;
-    ctx.fillRect(x - size, y - size, size * 2, size * 2);
+// Two halves of one tapered bottle: they share a cut ring, but only one has the shoulder and neck.
+function splitBottle(): THREE.BufferGeometry {
+  const slices = 16, wall = .008;
+  const vertices: number[] = [], uv: number[] = [], colors: number[] = [];
+  const seam = [.014,.018,.004,-.024,-.014,.022,.006,-.016,-.015,.009,.027,.014,-.007,-.026,-.005,.016];
+  function piece(profile: readonly BottleRing[], angle: number, x: number, y: number, z: number) {
+    const start = vertices.length;
+    const ring = ([axis,r]: BottleRing, step: number, cut: boolean) => {
+      const f = step / slices, a = f * Math.PI * 2;
+      const squash = 1 - .05 * Math.cos(4 * a);
+      return [axis + (cut ? seam[step % slices]! : 0),
+        Math.sin(a) * r * .84 * squash, Math.cos(a) * r * squash, f] as const;
+    };
+    type Corner = ReturnType<typeof ring>;
+    let shade = 1;
+    const point = ([ax,py,pz,t]: Corner) => {
+      vertices.push(ax,py,pz);
+      uv.push(t,ax * 1.31 + .5);
+      colors.push(shade,shade,shade);
+    };
+    const strip = (a: BottleRing, b: BottleRing, cutA = false, cutB = false) => {
+      for (let j = 0; j < slices; j++) {
+        const p = ring(a,j,cutA), q = ring(a,j+1,cutA), r = ring(b,j,cutB), t = ring(b,j+1,cutB);
+        point(p); point(r); point(t);
+        point(p); point(t); point(q);
+      }
+    };
+    const tracks = profile.map(([ax,r]) => [ax,Math.max(0,r-wall)] as const);
+    for (let i = 1; i < profile.length; i++) {
+      const a = profile[i-1]!, b = profile[i]!;
+      strip(a,b,a[0] === 0,b[0] === 0);
+    }
+    const end = profile.length-1;
+    shade = 1.10;
+    strip(profile[end]!,tracks[end]!,profile[end]![0] === 0,profile[end]![0] === 0);
+    shade = .62;
+    for (let i = end; i > 0; i--) {
+      const a = tracks[i]!, b = tracks[i-1]!;
+      strip(a,b,a[0] === 0,b[0] === 0);
+    }
+    shade = 1.10;
+    strip(tracks[0]!,profile[0]!,profile[0]![0] === 0,profile[0]![0] === 0);
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    for (let i = start; i < vertices.length; i += 3) {
+      const a = vertices[i]!, b = vertices[i+2]!;
+      vertices[i] = a * cos + b * sin + x;
+      vertices[i+1] = vertices[i+1]! + y;
+      vertices[i+2] = -a * sin + b * cos + z;
+    }
   }
-  for (let i = 0; i < 78; i += 1) {
-    const x = random() * 192, y = random() * 192, length = 2 + random() ** 2 * 40;
-    ctx.strokeStyle = i % 3 ? 'rgba(251,251,241,.34)' : 'rgba(44,76,86,.16)';
-    ctx.lineWidth = .35 + random() * .65;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + length, y + length * (.18 + random() * .20));
-    ctx.stroke();
-  }
-  plasticWear = new THREE.CanvasTexture(canvas);
-  plasticWear.colorSpace = THREE.SRGBColorSpace;
-  return plasticWear;
+  piece([[-.263,0],[-.263,.113],[-.231,.150],[-.169,.163],[0,.164]], .26, -.075, 0, -.060);
+  piece([[0,.164],[.117,.153],[.169,.136],[.237,.061],[.254,.050],[.286,.050],[.286,.061],[.313,.061]],
+    -.32, .065, .008, .090);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
-// Reference: Raft's inventory icon, a torn jug with a hollow mouth and its surviving handle.
-function tornPlasticShell(): THREE.BufferGeometry {
-  const corners = [
-    [-.245, .132, .115], [-.260, .094, .006], [-.275, .168, -.108],
-    [-.112, .199, -.167], [.072, .137, -.164], [.231, .161, -.119],
-    [.273, .118, -.045], [.240, .067, .129], [.121, .035, .191],
-    [.022, .073, .180], [-.104, .043, .185], [-.202, .066, .160],
-  ] as const;
-  const rim = corners.map(([x,y,z]) => new THREE.Vector3(x,y,z));
-  const foot = rim.map(v => new THREE.Vector3(v.x * .74 - .016, -.188, v.z * .70));
-  const shoulder = rim.map((v,i) => foot[i]!.clone().lerp(v, .38).multiply(new THREE.Vector3(1.11, 1, 1.08)));
-  const inset = (ring: THREE.Vector3[], raise = 0) =>
-    ring.map(v => new THREE.Vector3(v.x * .935, v.y + raise, v.z * .91));
-  const verts: number[] = [], uv: number[] = [], colors: number[] = [];
-  const triangle = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, tint: number) => {
-    const col = new THREE.Color(tint);
-    for (const v of [a,c,b]) {
-      verts.push(v.x,v.y,v.z);
-      uv.push((v.x + .33) / .66, (v.y + .20) / .48);
-      colors.push(col.r,col.g,col.b);
-    }
-  };
-  const strip = (a: THREE.Vector3[], b: THREE.Vector3[], palette: readonly number[]) => {
-    for (let i = 0; i < rim.length; i++) {
-      const j = (i + 1) % rim.length, shade = palette[i % palette.length]!;
-      triangle(a[i]!, a[j]!, b[j]!, shade);
-      triangle(a[i]!, b[j]!, b[i]!, shade);
-    }
-  };
-  const innerRim = inset(rim), inside = inset(foot, .018);
-  const outer = [0xe7ae31, 0xecc54d, 0xf4ce56, 0xc39029, 0xe4b33d];
-  strip(foot, shoulder, outer);
-  strip(shoulder, rim, outer);
-  strip(rim, innerRim, [0xf4d86e, 0xe9c456]);
-  strip(innerRim, inside, [0xae8324, 0xc09630, 0xd1a53c]);
-  for (let i = 0; i < rim.length; i++) {
-    const j = (i + 1) % rim.length;
-    triangle(foot[j]!, foot[i]!, new THREE.Vector3(-.016, -.188, 0), 0xd2a024);
-    triangle(inside[i]!, inside[j]!, new THREE.Vector3(-.016, -.170, 0), 0xa87b26);
-  }
-  const shell = new THREE.BufferGeometry();
-  shell.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  shell.computeVertexNormals();
-
-  const path = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-.225,.082,-.10), new THREE.Vector3(-.283,.196,-.15),
-    new THREE.Vector3(-.234,.275,-.213), new THREE.Vector3(-.121,.257,-.223),
-    new THREE.Vector3(-.066,.179,-.167),
-  ]);
-  const tube = new THREE.TubeGeometry(path, 12, .014, 7, false);
-  const handle = tube.toNonIndexed();
-  tube.dispose();
-  colorVertices(handle, 0xe4b845);
-  const merged = mergeGeometries([shell, handle]);
-  shell.dispose();
-  handle.dispose();
-  return merged.scale(1.1, .41, 1.17).rotateX(Math.PI / 2);
-}
-
-function colorVertices(geometry: THREE.BufferGeometry, tint: number, variation = 0): THREE.BufferGeometry {
-  const p = geometry.getAttribute('position');
-  const rgb = new THREE.Color(tint), color = new THREE.Color();
-  const colors = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) {
-    const age = 1 + variation * (Math.sin(p.getX(i) * 34 + p.getY(i) * 21 + p.getZ(i) * 24));
-    color.copy(rgb).multiplyScalar(age).toArray(colors, i * 3);
-  }
+function colorVertices(geometry: THREE.BufferGeometry, tint: number): THREE.BufferGeometry {
+  const rgb = new THREE.Color(tint);
+  const colors = new Float32Array(geometry.getAttribute('position').count * 3);
+  for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors,i);
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
 }
@@ -164,45 +128,45 @@ function foldCloth(): THREE.BufferGeometry {
   return geo;
 }
 
-// Reference: Raft's scrap icon layers a broken pipe over folded, corrugated sheet metal.
+// Structural shapes only: flanged pipe, torn folded sheet, perforated mounting strap.
 function scrapPile(): THREE.BufferGeometry {
-  const profile = [[.097,-.22],[.120,-.22],[.12,-.192],[.105,-.181],[.104,.20],
-    [.125,.22],[.124,.252],[.095,.252],[.081,.233],[.081,-.197],[.097,-.22]]
+  const profile = [[.084,-.204],[.107,-.204],[.103,-.179],[.102,.173],[.132,.205],
+    [.130,.226],[.102,.226],[.082,.205],[.080,-.180],[.084,-.204]]
     .map(([r,y]) => new THREE.Vector2(r!,y!));
-  const round = new THREE.LatheGeometry(profile, 15);
-  const pipe = round.toNonIndexed();
-  round.dispose();
-  pipe.rotateX(Math.PI * .28).rotateZ(-.82).translate(.025,.125,-.034);
-  const sheet = (lip: boolean) => {
-    const geometry = solidProfile(lip
-      ? [[-.24,-.145],[-.203,-.177],[.149,-.159],[.216,-.088],[.2,.108],[.12,.142],[-.212,.134]]
-      : [[-.20,-.13],[-.115,-.159],[.19,-.11],[.215,-.044],[.165,.148],[-.153,.138],[-.212,.056]], .025, .004);
-    const p = geometry.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const z = p.getZ(i) + Math.max(0, -x - .045) * (lip ? .39 : .63);
-      p.setZ(i, z);
-    }
-    return geometry.rotateZ(lip ? -.39 : .46).rotateY(lip ? -.14 : .21)
-      .translate(lip ? .105 : -.105, lip ? -.075 : -.14, lip ? .008 : .064);
-  };
-  const plateA = sheet(true), plateB = sheet(false);
-  const rib = new THREE.BoxGeometry(.021,.162,.027);
-  const ribs = [-.097, -.042, .017, .072].map(x => rib.toNonIndexed()
-    .translate(x, -.015, .058 + Math.max(0, -x - .045) * .63).rotateZ(.46).rotateY(.21)
-    .translate(-.105, -.14, .064));
-  rib.dispose();
-  const tang = solidProfile([[-.08,-.033],[.06,-.04],[.094,-.011],[.076,.029],[-.062,.036]], .024, .004)
-    .rotateZ(.15).translate(-.236,.014,.043);
-  const parts = [colorVertices(pipe,0x505760,.28), colorVertices(plateA,0x888482,.25),
-    colorVertices(plateB,0x77767a,.28), colorVertices(tang,0x765e4b,.22),
-    ...ribs.map(g => colorVertices(g,0x929398,.23))];
+  const tube = new THREE.LatheGeometry(profile, 14);
+  const pipe = tube.toNonIndexed();
+  tube.dispose();
+  pipe.rotateX(Math.PI * .29).rotateZ(-.89).translate(.05,.132,-.015);
+  const sheet = solidProfile([[-.245,-.119],[-.184,-.154],[-.075,-.136],[.123,-.165],
+    [.205,-.103],[.184,-.045],[.237,.036],[.173,.087],[.145,.149],[-.015,.099],[-.163,.134],[-.232,.069]], .018, .003);
+  const positions = sheet.getAttribute('position');
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    positions.setZ(i,positions.getZ(i) + Math.max(0,x-.024)*.39 + Math.max(0,-x-.105)*.56);
+  }
+  sheet.rotateZ(-.38).rotateY(-.13).translate(.067,-.116,.020);
+  const mount = new THREE.Shape([[-.203,-.059],[.121,-.064],[.176,-.026],[.188,.053],[-.185,.066]]
+    .map(([x,y]) => new THREE.Vector2(x,y)));
+  for (const x of [-.122,.039]) {
+    const hole = new THREE.Path();
+    hole.absarc(x,0,.025,0,Math.PI * 2,true);
+    mount.holes.push(hole);
+  }
+  const strap = new THREE.ExtrudeGeometry(mount,{depth:.018,bevelEnabled:false,curveSegments:4});
+  strap.clearGroups();
+  const strapUV = strap.getAttribute('uv');
+  for (let i = 0; i < strapUV.count; i++)
+    strapUV.setXY(i,(strapUV.getX(i)+.23)*2.1,(strapUV.getY(i)+.14)*5);
+  strap.rotateZ(.57).rotateY(.26).translate(-.12,-.070,.087);
+
+  const parts = [colorVertices(pipe,0x78828b),colorVertices(sheet,0xb5b4ad),colorVertices(strap,0x9a9087)];
   for (const part of parts) part.computeVertexNormals();
   const pile = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   pile.computeBoundingBox();
   const size = pile.boundingBox!.getSize(new THREE.Vector3());
-  return pile.scale(.8 / Math.max(size.x, size.y), .8 / Math.max(size.x, size.y), .68);
+  const fit = .8 / Math.max(size.x,size.y);
+  return pile.scale(fit,fit,.68);
 }
 
 export function createSalvageItemModel(
@@ -247,10 +211,11 @@ export function createSalvageItemModel(
     tilt.set(.25, .29, .18);
   } else if (itemId === 'plastic') {
     const plastic = material('plastic', {
-      map: getPlasticWear(), color: 0xffffff, vertexColors: true, roughness: .74,
+      map: getSalvageSurface('plastic'), color: 0xf4bd39, vertexColors: true, roughness: .70,
     });
-    const shell = tornPlasticShell();
-    if (pose !== 'drop') shell.rotateX(-Math.PI / 2).scale(.285, .48, .29);
+    const shell = splitBottle();
+    if (pose === 'drop') shell.rotateX(Math.PI / 2);
+    else shell.scale(.28,.30,.29).rotateX(Math.PI / 2);
     add(shell, plastic);
     grip.set(.061, -.029, .014);
     hand.set(.055, -.020, -.065);
@@ -272,27 +237,27 @@ export function createSalvageItemModel(
     if (item === 'scrap') {
       const pile = scrapPile();
       if (pose !== 'drop') pile.scale(.20, .20, .35);
-      add(pile, material('metal', { vertexColors: true, roughness: .73, metalness: .46 }));
+      add(pile, material('metal', { vertexColors: true, map: getSalvageSurface('metal'),
+        bumpMap: getSalvageSurface('metal'), bumpScale: .008, roughness: .82, metalness: .34 }));
     } else if (item === 'stone') {
       const rock = lumpyBody([.20, .154, .092], 1.25, 1);
       if (pose !== 'drop') rock.scale(.45, .45, .45);
-      add(rock, material('stone', { color: 0x77756f, roughness: .96 }));
+      add(rock, material('stone', { color: 0x8f8c83, map: getSalvageSurface('stone'), roughness: .96 }));
     } else if (item === 'raw_potato') {
-      add(lumpyBody([.103, .066, .058], 1.6, 2), material('wood', { color: 0xb58b4d, roughness: .93 }));
-      const eye = material('wood', { color: 0x73512c, roughness: .94 });
-      for (const [x,y,z] of [[-.05,.01,.048],[.027,.026,.048],[.054,-.022,.046],[-.008,-.039,.043]] as const)
-        add(new THREE.SphereGeometry(.008, 6, 4).scale(1, .8, .35), eye, x, y, z);
+      add(lumpyBody([.103, .066, .058], 1.6, 2), material('wood', {
+        color: 0xc39857, map: getSalvageSurface('produce'), roughness: .93,
+      }));
     } else if (item === 'raw_beet') {
-      add(lumpyBody([.074, .077, .064], 2, 2), material('wood', { color: 0x8f2847, roughness: .89 }));
+      add(lumpyBody([.074, .077, .064], 2, 2), material('wood', { color: 0x9d3150, map: getSalvageSurface('produce'), roughness: .89 }));
       add(solidProfile([[-.024,-.052],[.031,-.055],[.007,-.119],[-.013,-.106]], .023, .005),
-        material('wood', { color: 0x782140, roughness: .93 }));
-      const stems = material('wood', { color: 0x6e813e, roughness: .88 });
+        material('wood', { color: 0x782140, map: getSalvageSurface('produce'), roughness: .93 }));
+      const stems = material('wood', { color: 0x6e813e, map: getSalvageSurface('leaf'), roughness: .88 });
       add(solidProfile([[-.009,.047],[-.001,.084],[-.035,.111],[-.051,.157],[-.021,.148],
         [.009,.11],[.028,.15],[.054,.159],[.05,.123],[.019,.076],[.015,.043]], .010, .002), stems, 0, 0, .012);
     } else {
       const cloth = foldCloth();
       if (pose !== 'drop') cloth.scale(.68, .68, .68);
-      add(cloth, material('wood', { color: 0xb58f73, roughness: 1, side: THREE.DoubleSide }));
+      add(cloth, material('wood', { color: 0xc5a48a, map: getSalvageSurface('cloth'), roughness: 1, side: THREE.DoubleSide }));
     }
     if (item === 'raw_beet' && pose !== 'drop') for (const mesh of meshes) mesh.geometry.scale(.82, .82, .82);
     grip.set(.01, -.016, -.028);

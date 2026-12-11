@@ -6,12 +6,10 @@ import {
   drawFaceCanvas,
   drawLogBarkCanvas,
   drawPalmLeafCanvas,
-  drawPlasticCanvas,
   drawRaftDeckWoodCanvas,
   drawRopeCanvas,
   drawStrawHatCanvas,
   drawTorsoCanvas,
-  getItemPixelCanvas,
 } from '../assets/pixel-sprites.js';
 
 function toNearestTexture(
@@ -41,13 +39,11 @@ export interface PixelTexturePack {
   strawHat: THREE.CanvasTexture;
   backpack: THREE.CanvasTexture;
   palmLeaf: THREE.CanvasTexture;
-  plastic: THREE.CanvasTexture;
 }
 
 let cachedPack: PixelTexturePack | null = null;
 const cachedFaceTextures = new Map<string, THREE.CanvasTexture>();
 const cachedTorsoTextures = new Map<string, THREE.CanvasTexture>();
-const cachedItemTextures = new Map<string, THREE.CanvasTexture>();
 
 export function getPixelTexturePack(): PixelTexturePack {
   if (cachedPack) return cachedPack;
@@ -60,7 +56,6 @@ export function getPixelTexturePack(): PixelTexturePack {
     strawHat: toNearestTexture(drawStrawHatCanvas()),
     backpack: toNearestTexture(drawBackpackCanvas()),
     palmLeaf: toNearestTexture(drawPalmLeafCanvas()),
-    plastic: toNearestTexture(drawPlasticCanvas()),
   };
   return cachedPack;
 }
@@ -83,15 +78,5 @@ export function getCharacterTorsoTexture(
   if (existing) return existing;
   const tex = toNearestTexture(drawTorsoCanvas(isHost, accentHex));
   cachedTorsoTextures.set(key, tex);
-  return tex;
-}
-
-export function getItemPixelTexture(itemId: string): THREE.CanvasTexture {
-  const existing = cachedItemTextures.get(itemId);
-  if (existing) return existing;
-  const tex = toNearestTexture(getItemPixelCanvas(itemId));
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  cachedItemTextures.set(itemId, tex);
   return tex;
 }

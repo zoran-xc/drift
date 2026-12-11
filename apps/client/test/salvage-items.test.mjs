@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { createServer } from 'vite';
-import { FLOTSAM_SEEDS, FLOTSAM_VARIANTS, floatsInSeawater, getItemWaterBody } from '@drift/shared';
+import { FLOTSAM_SEEDS, FLOTSAM_VARIANTS, ITEM_REGISTRY, floatsInSeawater, getItemWaterBody } from '@drift/shared';
 
-test('drift salvage has distinct inventory art and solid held/dropped geometry', async (t) => {
+test('drift salvage uses model thumbnails and textured held/dropped geometry', async (t) => {
   const vite = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
     configFile: false,
@@ -16,46 +16,16 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
   const { createSalvageItemModel, isSalvageItem } = await vite.ssrLoadModule('/src/engine/salvage-item-models.ts');
   const { createFlotsamModel, createPlantFiberModel } = await vite.ssrLoadModule('/src/engine/flotsam-models.ts');
   const { FlotsamAmbience } = await vite.ssrLoadModule('/src/engine/flotsam-ambience.ts');
-  const { getItemPixelCanvas } = await vite.ssrLoadModule('/src/assets/pixel-sprites.ts');
-  const previous = globalThis.document;
-  globalThis.document = {
-    createElement: () => {
-      const pixels = new Map();
-      const canvas = { pixels, getContext: () => context };
-      const context = {
-        createRadialGradient: () => ({ addColorStop() {} }),
-        beginPath() {},
-        moveTo() {},
-        lineTo() {},
-        stroke() {},
-        fillRect(x, y, w, h) {
-          if (canvas.width !== 16) return;
-          assert.ok(x >= 0 && x + w <= 16 && y >= 0 && y + h <= 16);
-          for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) pixels.set(j * 16 + i, this.fillStyle);
-        },
-      };
-      return canvas;
-    },
-  };
-  t.after(() => {
-    if (previous === undefined) delete globalThis.document;
-    else globalThis.document = previous;
-  });
-
-  const signatures = new Set();
+  const { hasItemThumbnailModel } = await vite.ssrLoadModule('/src/assets/item-thumbnail.ts');
+  for (const id of Object.keys(ITEM_REGISTRY)) assert.ok(hasItemThumbnailModel(id),id);
   for (const itemId of ['plank', 'plastic', 'tool_hammer']) {
     assert.equal(isSalvageItem(itemId), true);
-    const png = getItemPixelCanvas(itemId);
-    assert.equal(png.width, 16);
-    assert.equal(png.height, 16);
-    assert.ok(png.pixels.size > 38);
-    signatures.add(JSON.stringify([...png.pixels]));
     const held = createSalvageItemModel(itemId, null, 'held', false);
     const drop = createSalvageItemModel(itemId, null, 'drop', true);
     const box = new THREE.Box3().setFromObject(drop.group);
     const size = box.getSize(new THREE.Vector3());
     assert.ok(!box.isEmpty() && size.x > .13 && size.z > .20 && size.y > .01);
-    assert.ok(size.y < size.z * (itemId === 'plastic' ? .53 : .4), 'drop stays low');
+    if (itemId !== 'plastic') assert.ok(size.y < size.z * .4, 'drop stays low');
     const heldRadius = new THREE.Box3().setFromObject(held.group, true).getBoundingSphere(new THREE.Sphere()).radius;
     if (itemId === 'plank') {
       assert.ok(Math.abs(size.z - .98) < .01, 'loose board uses the world scale');
@@ -76,27 +46,19 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
       assert.equal(floatsInSeawater(getItemWaterBody('tool_hammer')), true);
     }
     if (itemId === 'plastic') {
-      assert.ok([...new Set(png.pixels.values())].length >= 5, 'yellow shell fallback has distinct shading');
       const shard = drop.group.children[0];
-      assert.ok(shard.geometry.getAttribute('color') && shard.geometry.getAttribute('uv'));
-      assert.ok(shard.material.map?.isCanvasTexture);
-      assert.ok(shard.material.roughness > .65);
-      assert.ok(size.x > .60 && size.z > .43 && size.y > .17 && size.y < .23, 'torn jug retains a raised lip and handle');
-      const colors = shard.geometry.getAttribute('color');
-      for (let i = 0; i < colors.count; i++) assert.ok(colors.getX(i) > colors.getY(i) && colors.getY(i) > colors.getZ(i));
-      assert.ok(heldRadius < .135, 'shell stays hand-sized');
+      assert.ok(shard.geometry.getAttribute('uv'));
+      assert.ok(shard.material.map?.isDataTexture);
+      assert.ok(size.x > .60 && size.z > .33 && size.y > .24 && size.y < .33, 'two hollow bottle bodies at drop scale');
+      assert.ok(heldRadius < .145, 'the two pieces stay hand-sized');
       assert.equal(held.group.children[0].material.map, shard.material.map);
     }
     held.dispose();
     drop.dispose();
   }
   const { hasItemGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
-  const { hasItemThumbnailModel } = await vite.ssrLoadModule('/src/assets/item-thumbnail.ts');
   for (const itemId of ['scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth']) {
     assert.ok(isSalvageItem(itemId) && hasItemGrip(itemId) && hasItemThumbnailModel(itemId));
-    const png = getItemPixelCanvas(itemId);
-    assert.ok(png.pixels.size > 38);
-    signatures.add(JSON.stringify([...png.pixels]));
     const drop = createSalvageItemModel(itemId, null, 'drop', true);
     const held = createSalvageItemModel(itemId, null, 'grip', false);
     t.after(drop.dispose);
@@ -108,15 +70,28 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     assert.ok(Math.abs(drop.halfHeight - size.y / 2) < 1e-6);
     assert.ok(new THREE.Box3().setFromObject(held.group, true).getSize(new THREE.Vector3()).length() < .34);
     assert.ok(drop.group.children.every(mesh => mesh.material.userData.waterMaterial === getItemWaterBody(itemId).material));
-    if (itemId === 'scrap') assert.ok(Math.abs(Math.max(size.x, size.z) - .8) < 1e-5);
+    for (const mesh of drop.group.children) assert.ok(mesh.material.map?.isDataTexture, itemId);
+    if (itemId === 'scrap') {
+      assert.ok(Math.abs(Math.max(size.x, size.z) - .8) < 1e-5);
+      const surface = drop.group.children[0].material;
+      assert.ok(surface.bumpMap && surface.bumpScale > 0);
+    }
   }
-  assert.equal(signatures.size, 8);
   assert.equal(isSalvageItem('crate_block'), false);
   const leaf = createPlantFiberModel();
   const leafGeometry = leaf.group.children[0].geometry;
   leafGeometry.computeBoundingBox();
   assert.ok(Math.abs(leafGeometry.boundingBox.getSize(new THREE.Vector3()).z - .92) < .01);
   leaf.dispose();
+  const { createPlasticHookModel } = await vite.ssrLoadModule('/src/engine/plastic-hook-model.ts');
+  const hook = createPlasticHookModel(false);
+  t.after(hook.dispose);
+  const blade = hook.group.children[2];
+  const position = blade.geometry.getAttribute('position');
+  const widthAt = (i) => new THREE.Vector3().fromBufferAttribute(position,i)
+    .distanceTo(new THREE.Vector3().fromBufferAttribute(position,i+4));
+  assert.ok(widthAt(position.count-9) < widthAt(9*13)*.1, 'tip is tapered');
+  assert.ok(blade.material.map?.isDataTexture && blade.material.bumpMap === blade.material.map);
   const wood = new THREE.Texture();
   const variants = Object.keys(FLOTSAM_VARIANTS);
   for (const kind of variants) {
@@ -128,6 +103,12 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     if (kind === 'leaf' || kind === 'leaf-pair' || kind === 'leaf-bundle') assert.equal(model.group.children.length, FLOTSAM_VARIANTS[kind].count);
     model.dispose();
   }
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
   const sea = new FlotsamAmbience();
   const eye = new THREE.PerspectiveCamera(75, 1.5);
   eye.position.set(0, 1, 2);

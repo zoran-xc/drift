@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isFloatingSalvage, type FlotsamKind } from '@drift/shared';
 import { createFloatingSalvageModel } from './floating-salvage-models.js';
+import { getSalvageSurface } from './salvage-surfaces.js';
 import { createSalvageItemModel } from './salvage-item-models.js';
 
 type Point = readonly [number, number];
@@ -66,7 +67,7 @@ function plantSheet(): THREE.BufferGeometry {
     [.136, -.041, .030, .002], [.194, .007, .009, -.012],
   ] as const;
   const across = [-1, -.62, -.18, -.027, .027, .18, .62, 1];
-  const pos: number[] = [], colors: number[] = [], indices: number[] = [];
+  const pos: number[] = [], colors: number[] = [], indices: number[] = [], uv: number[] = [];
   const base = new THREE.Color();
   for (const [row, [z, min, max, rise]] of rows.entries()) {
     for (const [col, f] of across.entries()) {
@@ -74,6 +75,7 @@ function plantSheet(): THREE.BufferGeometry {
       const x = f < 0 ? -f * min : f * max;
       const fold = nearVein ? .004 : .013 * Math.cos(row * 1.9 + col * 1.3) * Math.abs(f);
       pos.push(x, rise + fold - .018 * f * f, z);
+      uv.push(row / (rows.length-1),.5 + .5*f);
       base.set(nearVein ? 0xa39a50 : (row + col) % 4 === 0 ? 0x62773c : (row * 3 + col) % 5 === 0 ? 0x999551 : 0x748343);
       colors.push(base.r, base.g, base.b);
       if (row && col) {
@@ -85,6 +87,7 @@ function plantSheet(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(indices);
   geo.scale(.92 / .385, 1.25, .92 / .385);
   geo.computeVertexNormals();
@@ -95,7 +98,7 @@ export function createPlantFiberModel(count = 1): Model {
   const model = builder('salvage-palm_leaf');
   const sheet = plantSheet();
   for (let i = 0; i < Math.min(count, 4); i += 1) {
-    const leaf = model.add(sheet, 0xffffff, .84, undefined, true);
+    const leaf = model.add(sheet, 0xffffff, .84, getSalvageSurface('leaf'), true);
     leaf.position.set([-.025, .086, -.072, .084][i]!, i * .025, [0, -.066, .055, .095][i]!);
     leaf.rotation.set(i * .05, [-.41, .56, -.94, 1.13][i]!, -.06 * i);
     leaf.scale.setScalar([1, .88, .81, .84][i]!);

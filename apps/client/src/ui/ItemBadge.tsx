@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
 import { t } from '../i18n/language.js';
 import { getItemDef } from '@drift/shared';
-import { getItemPixelDataUrl } from '../assets/pixel-sprites.js';
 import { getCachedItemThumbnail, hasItemThumbnailModel, requestItemThumbnail } from '../assets/item-thumbnail.js';
 
 interface ItemBadgeProps {
   itemId: string;
   size?: number;
 }
-
-const TRANSPARENT_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 export function ItemBadge({ itemId, size = 28 }: ItemBadgeProps) {
   const def = getItemDef(itemId);
@@ -24,20 +21,20 @@ export function ItemBadge({ itemId, size = 28 }: ItemBadgeProps) {
     return () => { current = false; };
   }, [hasModel, itemId]);
 
-  const waiting = hasModel && model === undefined;
-  const src = waiting ? TRANSPARENT_IMAGE : model ?? getItemPixelDataUrl(itemId);
-  const art = waiting ? 'pending' : model ? 'model' : 'pixel';
+  const label = def ? t(def.name) : itemId;
+  if (!model) return <span role="img" aria-label={label} data-item-art={hasModel && model === undefined ? 'pending' : 'unavailable'}
+    style={{ display: 'inline-block', width: size, height: size }} />;
 
   return (
     <img
-      src={src}
-      alt={def ? t(def.name) : itemId}
+      src={model}
+      alt={label}
       width={size}
       height={size}
       draggable={false}
       className="pixel-item-img"
-      data-item-art={art}
-      style={model ? { imageRendering: 'auto' } : undefined}
+      data-item-art="model"
+      style={{ imageRendering: 'auto' }}
     />
   );
 }

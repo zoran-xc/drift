@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSalvageSurface } from './salvage-surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Three hemp strands wound into a continuous coil with a loose tail. */
@@ -30,7 +31,7 @@ export function createRopeCoilModel(castShadow = true) {
   geometry.computeBoundingBox();
   const halfHeight = geometry.boundingBox!.getSize(new THREE.Vector3()).y * .5;
   geometry.center();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: getSalvageSurface('cloth'), roughness: .94 });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
