@@ -64,13 +64,14 @@ export function createPlasticHookModel(castShadow = true) {
   tail.position.set(eyeX - .012, 0, -.034);
   // Keep the palm fit unchanged while tuning the hook-to-hand ratio.
   const gripCenter = new THREE.Vector3(-.099, 0, -.034);
+  const size = .60;
   for (const mesh of meshes) {
-    mesh.geometry.scale(.78, .78, .78);
-    mesh.position.sub(gripCenter).multiplyScalar(.78).add(gripCenter);
+    mesh.geometry.scale(size, size, size);
+    mesh.position.sub(gripCenter).multiplyScalar(size).add(gripCenter);
   }
-  tail.position.sub(gripCenter).multiplyScalar(.78).add(gripCenter);
+  tail.position.sub(gripCenter).multiplyScalar(size).add(gripCenter);
   group.add(tail);
-  return { group, halfHeight: .155, dispose() {
+  return { group, halfHeight: .10, dispose() {
     for (const mesh of meshes) mesh.geometry.dispose();
     for (const surface of [wood, strap, head, fabric, fastener]) surface.dispose();
   } };
