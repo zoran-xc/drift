@@ -1,4 +1,5 @@
-import { installWastelandFixture, localWastelandFixture, paintWastelandLook } from './wasteland-test-fixture.js';
+import { localWastelandFixture } from './avatar-test-enabled.js';
+import type { FullAvatarFixture } from './wasteland-test-fixture.js';
 import * as THREE from 'three';
 import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
 import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip } from './first-person-grip.js';
@@ -76,6 +77,8 @@ interface AvatarRigRefs {
   rightHand: FirstPersonGrip;
   hatMount: THREE.Group;
   gender: AvatarGender;
+  fixture?: FullAvatarFixture;
+  dna?: AvatarDNA;
 }
 
 const PLAYER_RES_MAP = new WeakMap<THREE.Object3D, GearResources>();
@@ -347,10 +350,6 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   root.userData['heldItemState'] = { itemId: null, dispose: null } satisfies HeldItemSlotState;
   PLAYER_RES_MAP.set(root, res);
   PLAYER_REFS_MAP.set(root, refs);
-  if (localWastelandFixture) {
-    installWastelandFixture(root, headPivot, maleMesh, femaleMesh, bodyMaterials, firstPerson, makeMat);
-  }
-
   applyGenderGeometry(root, gender, 1);
   if (avatarDna) {
     applyAvatarDNA(root, avatarDna);
@@ -360,12 +359,20 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
       gender,
       face: { ...DEFAULT_AVATAR_DNA.face, skinTone: `#${skinMat.color.getHexString()}` },
     });
-    if (localWastelandFixture) paintWastelandLook(root, { ...DEFAULT_AVATAR_DNA, gender });
   }
   if (heldItemId) {
     setPlayerHeldItem(root, heldItemId);
   }
 
+  if (import.meta.env.DEV && localWastelandFixture) {
+    void import('./wasteland-test-fixture.js').then(({ installFullAvatar }) => {
+      if (!PLAYER_REFS_MAP.has(root)) return;
+      const fixture = installFullAvatar(root, animRig, [maleMesh, femaleMesh], [leftHand.group, rightHand.group],
+        firstPerson, refs.dna ?? { ...DEFAULT_AVATAR_DNA, gender }, () => (root.userData.heldItemState as HeldItemSlotState).itemId);
+      refs.fixture = fixture;
+      animRig.syncVisualPose = fixture.sync;
+    }).catch(error => console.warn('[TEST] avatar preview could not start', error));
+  }
   return root;
 }
 
@@ -403,9 +410,9 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
 
   mesh.scale.setScalar(dna.proportions.heightScale);
   rig.headPivot.scale.setScalar(dna.proportions.headScale);
-  if (localWastelandFixture) {
-    refs.hatMount.visible = false;
-    paintWastelandLook(mesh, dna);
+  if (import.meta.env.DEV && localWastelandFixture) {
+    refs.dna = dna;
+    refs.fixture?.apply(dna);
   }
 }
 
@@ -438,6 +445,7 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
 export function setLocalAvatarTrunkVisible(player: THREE.Group, visible: boolean): void {
   const refs = PLAYER_REFS_MAP.get(player);
   if (!refs?.armMat) return;
+  if (import.meta.env.DEV) { refs.fixture?.showTrunk(visible); refs.fixture?.sync(); }
   const [skin, underwear, trim, foot] = refs.maleMesh.material as THREE.Material[];
   skin!.visible = underwear!.visible = trim!.visible = foot!.visible = visible;
 }
@@ -449,7 +457,8 @@ export function setPlayerPickupGrasp(player: THREE.Group, left: boolean, weight:
 }
 
 export function getAvatarRightHandFrame(player: THREE.Group): THREE.Group | undefined {
-  return PLAYER_REFS_MAP.get(player)?.rightHand?.group;
+  const refs = PLAYER_REFS_MAP.get(player);
+  return refs?.fixture?.gripFrame() ?? refs?.rightHand.group;
 }
 
 export function getPlayerHeadPivot(mesh: THREE.Group): THREE.Group {
@@ -458,7 +467,7 @@ export function getPlayerHeadPivot(mesh: THREE.Group): THREE.Group {
 
 export function setPlayerHatVisible(mesh: THREE.Group, visible: boolean): void {
   const rig = mesh.userData['playerRig'] as PlayerAnimRig | undefined;
-  if (rig) rig.hatMount.visible = visible;
+  if (rig) rig.hatMount.visible = visible && !PLAYER_REFS_MAP.get(mesh)?.fixture?.gripFrame();
 }
 
 export function setPlayerBackpackVisible(mesh: THREE.Group, visible: boolean): void {
@@ -516,6 +525,7 @@ export function disposePlayerMesh(mesh: THREE.Group): void {
     PLAYER_RES_MAP.delete(mesh);
   }
   const refs = PLAYER_REFS_MAP.get(mesh);
+  refs?.fixture?.dispose();
   refs?.leftHand.dispose();
   refs?.rightHand.dispose();
   PLAYER_REFS_MAP.delete(mesh);

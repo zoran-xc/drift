@@ -1,175 +1,223 @@
-/** [TEST] Local, opt-in character fitting on the production player rig. */
+/** [TEST] Full Quaternius Casual outfit, with the existing Drift rig as pose driver. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { AvatarDNA, AvatarGender } from '@drift/shared';
-import { BASE_POSE_Y, MALE_ANATOMY, FEMALE_ANATOMY } from './humanoid-anatomy.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { ACCOUNT_CHARACTER_HEIGHT_METERS, type AvatarDNA, type AvatarGender } from '@drift/shared';
+import { gripPoseForItem } from './first-person-grip.js';
+import type { PlayerAnimRig } from './player-animation.js';
 
-import { localWastelandFixture } from './avatar-test-enabled.js';
-export { localWastelandFixture } from './avatar-test-enabled.js';
-
-type Body = THREE.SkinnedMesh<THREE.BufferGeometry, THREE.Material[]>;
-type Fixture = {
-  male: THREE.Group;
-  female: THREE.Group;
-  sleeves: THREE.MeshStandardMaterial;
-  headCover: THREE.Group;
-  oldFace: THREE.MeshStandardMaterial;
-  bodyMats: THREE.MeshStandardMaterial[];
-  headTint: THREE.MeshStandardMaterial[];
-  hairGeometry: { geometry: THREE.BufferGeometry; original: Float32Array; min: number }[];
-  hairKey?: string;
-  firstPerson: boolean;
-  bodies: [Body, Body];
-  outfitKey?: string;
+const sourcePaths = {
+  male: new URL('../../../../docs/character-handoff/reference/casual-men.glb', import.meta.url).href,
+  female: new URL('../../../../docs/character-handoff/reference/casual-women.glb', import.meta.url).href,
 };
-const fixtures = new WeakMap<THREE.Group, Fixture>();
-const cached = new Map<AvatarGender, Promise<THREE.Group>>();
-const dataPath = (gender: AvatarGender) => '/src/engine/__fixtures__/character-test/' +
-  (gender === 'male' ? 'men' : 'women') + '-head.glb';
-
-function loadHead(gender: AvatarGender) {
-  let value = cached.get(gender);
-  if (!value) {
-    value = new GLTFLoader().loadAsync(dataPath(gender)).then(result => result.scene);
-    cached.set(gender, value);
+const sources = new Map<AvatarGender, Promise<THREE.Group>>();
+function source(gender: AvatarGender) {
+  let loading = sources.get(gender);
+  if (!loading) {
+    loading = new GLTFLoader().loadAsync(sourcePaths[gender]).then(asset => asset.scene);
+    sources.set(gender, loading);
   }
-  return value;
+  return loading;
 }
 
-const LOOK = {
-  top: { sailor_shirt: '#777e70', adventure_vest: '#637b82', coastal_jacket: '#8a705a' },
-  bottom: { cargo_pants: '#554941', sailor_shorts: '#73706a', pleated_skirt: '#444e59' },
-  shoes: { deck_sneakers: '#373937', leather_boots: '#3a3229' },
-  hair: { short_layered: '#44372f', high_ponytail: '#231e1a', long_straight: '#302923', bob_cut: '#625038' },
+type Rotation = { bone: THREE.Bone; driver: THREE.Group; bind: THREE.Quaternion };
+type Finger = { bone: THREE.Bone; rest: THREE.Quaternion; axis: THREE.Vector3; thumb: boolean };
+type Model = {
+  visual: THREE.Group; rotations: Rotation[]; head: THREE.Bone; shoulders: THREE.Bone[];
+  shoulderX: number[]; trunk: THREE.Object3D[];
+  skin: THREE.MeshStandardMaterial[]; hand: THREE.Bone; handBasis: THREE.Quaternion; fingers: Finger[];
 };
-
-const originals=new WeakMap<THREE.BufferGeometry, { indices: THREE.BufferAttribute; groups: typeof THREE.BufferGeometry.prototype.groups }>();
-
-function paintBody(body: Body, firstPerson: boolean, headBase: number, outfit?: AvatarDNA['outfit']) {
-  const g = body.geometry;
-  let original=originals.get(g);
-  if(!original){
-    const indices=g.getIndex(); if(!indices)return;
-    original={indices,groups:g.groups.slice()}; originals.set(g,original);
-  }
-  const {indices:index}=original;
-  const sleeveY=outfit?.top==='coastal_jacket'?.91:outfit?.top==='adventure_vest'?1.29:1.14;
-  const shoeY=outfit?.shoes==='leather_boots'?.14:.085;
-  const pantY=outfit?.bottom==='sailor_shorts'?.51:.12;
-  const pos = g.getAttribute('position');
-  const joints = g.getAttribute('skinIndex');
-  const groups = Array.from({ length: 7 }, () => [] as number[]);
-  for (const group of original.groups) {
-    const kind = group.materialIndex ?? 0;
-    for (let i = group.start; i < group.start + group.count; i += 3) {
-      const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-      const avgY = tri.reduce((y, v) => y + pos.getY(v), 0) / 3;
-      const avgX = tri.reduce((x, v) => x + Math.abs(pos.getX(v)), 0) / 3;
-      const allHead = tri.every(v => joints.getX(v) === 2);
-      const isArm = kind === 4 || tri.some(v => {
-        const bone = joints.getX(v);
-        return bone >= 3 && bone <= 6;
-      });
-      const slot = isArm ? (avgY > sleeveY && avgX < .292 ? 5 : firstPerson ? 4 : 0) :
-        allHead && avgY >= headBase - .003 ? 6 :
-        avgY <= shoeY || kind === 3 ? 3 :
-        avgY < pantY ? 0 : avgY < 1.002 ? 2 : avgY < headBase-.055 ? 1 : 0;
-      groups[slot]!.push(...tri);
-    }
-  }
-  g.clearGroups();
-  g.setIndex(groups.flat());
-  let start = 0;
-  groups.forEach((indices, slot) => {
-    if (indices.length) g.addGroup(start, indices.length, slot);
-    start += indices.length;
-  });
+export interface FullAvatarFixture {
+  apply(dna: AvatarDNA): void;
+  sync(): void;
+  showTrunk(visible: boolean): void;
+  dispose(): void;
+  gripFrame(): THREE.Group | undefined;
 }
 
-export function installWastelandFixture(root: THREE.Group, neck: THREE.Group,
-  male: Body, female: Body, material: THREE.MeshStandardMaterial[],
-  firstPerson: boolean, makeMat: (p: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial) {
-  if (!localWastelandFixture) return;
-  const sleeve = makeMat({ roughness: .9, color: LOOK.top.sailor_shirt, emissive: 0x44554e, emissiveIntensity: .12 });
-  const oldFace = makeMat({ roughness: .76, color: 0xeec6aa });
-  const makeHead = (gender: AvatarGender) => {
-    const g = new THREE.Group(); g.name = '[TEST] Quaternius ' + gender; neck.add(g); return g;
+// The asset is authored in a T-pose. Lower its arms in the same coordinate
+// system as the Drift drivers; keep every source vertex and its skin weights.
+const down = new THREE.Vector3(0, -1, 0);
+function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender, firstPerson: boolean,
+  owned: { dispose(): void }[]): Model {
+  const visual = new THREE.Group();
+  visual.name = `[TEST] Casual full ${gender}`;
+  visual.add(clone(asset));
+  visual.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(visual, true);
+  const get = (name: string) => {
+    const bone = visual.getObjectByName(name);
+    if (!(bone instanceof THREE.Bone)) throw new Error(`Casual asset is missing bone ${name}`);
+    return bone;
   };
-  const heads = { male: makeHead('male'), female: makeHead('female') };
-  const cap = new THREE.Group(); cap.name = '[TEST] Head accessory';
-  if (!firstPerson) {
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(.091, .101, .043, 10), makeMat({color:0x424b4b,roughness:.94}));
-    top.position.set(0,.191,-.004); cap.add(top);
-    const bill = new THREE.Mesh(new THREE.BoxGeometry(.137,.011,.087), makeMat({color:0x303437,roughness:.92}));
-    bill.position.set(0,.175,.089); cap.add(bill);
-    neck.add(cap);
+  const rotations: Rotation[] = [];
+  const drive = (name: string, driver: THREE.Group, correction?: THREE.Quaternion) => {
+    const bone = get(name);
+    const bind = bone.getWorldQuaternion(new THREE.Quaternion());
+    if (correction) bind.premultiply(correction);
+    rotations.push({ bone, driver, bind });
+  };
+  drive('Root', rig.posePivot);
+  drive('Chest', rig.bodyPivot);
+  drive('Head', rig.headPivot);
+  for (const [suffix, upperArm, lowerArm, thigh, knee, ankle] of [
+    ['L', rig.leftArmPivot, rig.leftForearmPivot, rig.leftLegPivot, rig.leftKneePivot, rig.leftAnklePivot],
+    ['R', rig.rightArmPivot, rig.rightForearmPivot, rig.rightLegPivot, rig.rightKneePivot, rig.rightAnklePivot],
+  ] as const) {
+    const armDirection = get('LowerArm' + suffix).getWorldPosition(new THREE.Vector3())
+      .sub(get('UpperArm' + suffix).getWorldPosition(new THREE.Vector3())).normalize();
+    const corrected = new THREE.Quaternion().setFromUnitVectors(armDirection, down);
+    drive('UpperArm' + suffix, upperArm, corrected);
+    drive('LowerArm' + suffix, lowerArm, corrected);
+    drive('UpperLeg' + suffix, thigh);
+    drive('LowerLeg' + suffix, knee);
+    drive('Foot' + suffix, ankle);
   }
-  const fixture: Fixture = { ...heads, sleeves: sleeve, bodyMats: material, oldFace, headCover:cap, headTint:[], hairGeometry:[], firstPerson, bodies:[male,female] };
-  fixtures.set(root, fixture);
-  for (const [gender,body,spec] of [['male',male,MALE_ANATOMY],['female',female,FEMALE_ANATOMY]] as const) {
-    paintBody(body, firstPerson, BASE_POSE_Y + spec.headPivotY);
-    body.material = [material[0]!,material[1]!,material[2]!,material[3]!,material[4] ?? material[0]!,sleeve,oldFace];
-    if (firstPerson) continue;
-    void loadHead(gender).then(model => {
-      if (!root.parent) return;
-      const display = model.clone(true);
-      const box = new THREE.Box3().setFromObject(display);
-      const k = .249 / (box.max.y-box.min.y);
-      display.scale.setScalar(k);
-      display.position.set(-.5*(box.max.x+box.min.x)*k, -.016-box.min.y*k, -.028);
-      display.traverse(o => {
-        if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
-          const mat = makeMat({ color:o.material.color, roughness:.85, flatShading:true, side:o.material.side, emissive:0x655248, emissiveIntensity:.10 });
-          mat.name=o.material.name;
-          fixture.headTint.push(mat); o.material=mat; o.castShadow=true;
-          if(mat.name==='Hair' || mat.name==='Hair_Blond'){
-            o.geometry=o.geometry.clone();
-            o.geometry.computeBoundingBox();
-            const pos=o.geometry.getAttribute('position');
-            fixture.hairGeometry.push({geometry:o.geometry,original:Float32Array.from(pos.array),min:o.geometry.boundingBox!.min.z});
-            fixture.hairKey=undefined;
-          }
-        }
-      });
-      heads[gender].add(display);
-      if (heads.male.children.length && heads.female.children.length) oldFace.visible=false;
-      const last = root.userData['testLook'] as AvatarDNA | undefined;
-      if (last) paintWastelandLook(root,last);
-    }).catch(error => console.warn('[TEST] character head did not load',error));
+  const armsOnly: THREE.SkinnedMesh[] = [];
+  const trunk: THREE.Object3D[] = [];
+  const skin: THREE.MeshStandardMaterial[] = [];
+  const at = (name: string) => get(name).getWorldPosition(new THREE.Vector3());
+  const palm = (side: string) => {
+    const i = gender === 'male' ? '2' : '1';
+    const wrist = at('Hand' + side);
+    const x = wrist.sub(at('Middle' + i + side)).normalize();
+    const y = at('Index' + i + side).sub(at('Pinky' + i + side));
+    y.addScaledVector(x, -x.dot(y)).normalize();
+    return { x, y, z: new THREE.Vector3().crossVectors(x, y) };
+  };
+  const hand = get('HandR');
+  const { x, y, z } = palm('R');
+  const handBasis = hand.getWorldQuaternion(new THREE.Quaternion()).invert()
+    .multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)));
+  const fingers: Finger[] = [];
+  const palmNormals = { L: palm('L').z.negate(), R: z };
+  visual.traverse(node => {
+    if (node instanceof THREE.Bone) {
+      const finger = /^(Index|Middle|Ring|Pinky|Thumb)[1-4]([LR])$/.exec(node.name);
+      const next = node.children.find((child): child is THREE.Bone => child instanceof THREE.Bone);
+      if (finger && next) {
+        const toward = next.getWorldPosition(new THREE.Vector3()).sub(node.getWorldPosition(new THREE.Vector3())).normalize();
+        const axis = toward.cross(palmNormals[finger[2] as 'L' | 'R']).normalize()
+          .applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion()).invert());
+        fingers.push({ bone: node, rest: node.quaternion.clone(), axis, thumb: finger[1] === 'Thumb' });
+      }
+      return;
+    }
+    if (!(node instanceof THREE.SkinnedMesh)) return;
+    node.frustumCulled = false;
+    node.castShadow = node.receiveShadow = true;
+    if (node.name.startsWith('Casual_Head') && firstPerson) {
+      node.visible = false;
+      return;
+    }
+    if (node.material instanceof THREE.MeshStandardMaterial && node.material.name === 'Skin') {
+      node.material = node.material.clone();
+      skin.push(node.material);
+      owned.push(node.material);
+    }
+    if (!firstPerson) return;
+    if (node.name.startsWith('Casual_Body')) {
+      const geometry = node.geometry;
+      const position = geometry.getAttribute('position');
+      const index = geometry.getIndex()!;
+      const torso: number[] = [], arms: number[] = [];
+      const v = new THREE.Vector3();
+      for (let i = 0; i < index.count; i += 3) {
+        const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+        const points = tri.map(n => v.fromBufferAttribute(position, n).applyMatrix4(node.matrixWorld).clone());
+        const x = points.reduce((sum, p) => sum + Math.abs(p.x), 0) / 3;
+        const y = points.reduce((sum, p) => sum + p.y, 0) / 3;
+        if (x > .218) arms.push(...tri);
+        else if (y < 1.48) torso.push(...tri); // No neck geometry in first person.
+      }
+      const armsMesh = node.clone();
+      armsMesh.geometry = geometry.clone().setIndex(arms);
+      node.geometry = geometry.clone().setIndex(torso);
+      owned.push(node.geometry, armsMesh.geometry);
+      armsOnly.push(armsMesh);
+    }
+    trunk.push(node);
+  });
+  for (const node of armsOnly) {
+    // Both skins use the same bind transform and source armature.
+    const original = visual.getObjectByName(node.name)!;
+    original.parent!.add(node);
   }
+  const scale = ACCOUNT_CHARACTER_HEIGHT_METERS[gender] / (bounds.max.y - bounds.min.y);
+  visual.scale.setScalar(scale);
+  visual.position.set(0, -bounds.min.y * scale, -.072 * scale);
+  const shoulders = [get('ShoulderL'), get('ShoulderR')];
+  return { visual, rotations, head: get('Head'), shoulders, shoulderX: shoulders.map(b => b.position.x),
+    skin, hand, handBasis, trunk, fingers };
 }
 
-export function paintWastelandLook(root: THREE.Group,dna: AvatarDNA) {
-  const f=fixtures.get(root);
-  if(!f) return;
-  root.userData['testLook']=dna;
-  f.male.visible=dna.gender==='male'; f.female.visible=dna.gender==='female';
-  const spec=dna.gender==='male'?MALE_ANATOMY:FEMALE_ANATOMY;
-  const height=dna.gender==='male'?1.80:1.70;
-  root.scale.setScalar(height/(BASE_POSE_Y+spec.headPivotY+(.233*dna.proportions.headScale)));
-  const outfitKey=[dna.outfit.top,dna.outfit.bottom,dna.outfit.shoes].join('/');
-  if(f.outfitKey!==outfitKey){
-    f.outfitKey=outfitKey;
-    paintBody(f.bodies[0],f.firstPerson,BASE_POSE_Y+MALE_ANATOMY.headPivotY,dna.outfit);
-    paintBody(f.bodies[1],f.firstPerson,BASE_POSE_Y+FEMALE_ANATOMY.headPivotY,dna.outfit);
-  }
-  f.sleeves.color.set(LOOK.top[dna.outfit.top]);
-  f.bodyMats[1]?.color.copy(f.sleeves.color);
-  f.bodyMats[2]?.color.set(LOOK.bottom[dna.outfit.bottom]);
-  f.bodyMats[3]?.color.set(LOOK.shoes[dna.outfit.shoes]);
-  f.oldFace.color.set(dna.face.skinTone);
-  for(const mat of f.headTint) {
-    if(mat.name==='Skin') mat.color.set(dna.face.skinTone);
-    if(mat.name==='Hair' || mat.name==='Hair_Blond') mat.color.set(LOOK.hair[dna.hair.style]);
-  }
-  if(f.hairKey!==dna.hair.style) {
-    f.hairKey=dna.hair.style;
-    const thickness=dna.hair.style==='bob_cut'?.57:1;
-    for(const {geometry,original,min} of f.hairGeometry){
-      const pos=geometry.getAttribute('position');
-      for(let i=0;i<pos.count;i++) pos.setZ(i,min+(original[i*3+2]!-min)*thickness);
-      pos.needsUpdate=true; geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: readonly [THREE.SkinnedMesh, THREE.SkinnedMesh],
+  hands: readonly [THREE.Group, THREE.Group], firstPerson: boolean, initial: AvatarDNA, held: () => string | null): FullAvatarFixture {
+  const offset = new THREE.Group();
+  const grip = new THREE.Group();
+  const models = new Map<AvatarGender, Model>();
+  const owned: { dispose(): void }[] = [];
+  const target = new THREE.Quaternion(), inverse = new THREE.Quaternion(), delta = new THREE.Quaternion();
+  const point = new THREE.Vector3();
+  let dna = initial;
+  let active: Model | undefined;
+  let disposed = false;
+  let trunkVisible = true;
+  root.add(offset, grip);
+  const showTrunk = (visible: boolean) => {
+    trunkVisible = visible;
+    if (active) for (const mesh of active.trunk) mesh.visible = visible;
+  };
+  const sync = () => {
+    if (!active) return;
+    offset.position.copy(rig.posePivot.position);
+    offset.position.y -= rig.basePoseY;
+    for (const { bone, driver, bind } of active.rotations) {
+      driver.getWorldQuaternion(target).multiply(bind);
+      bone.parent!.getWorldQuaternion(inverse).invert();
+      bone.quaternion.copy(inverse.multiply(target));
     }
-  }
-  f.headCover.visible=!f.firstPerson && dna.hair.hat!=='none';
+    const pose = gripPoseForItem(held());
+    for (const { bone, rest, axis, thumb } of active.fingers) {
+      const curl = pose === 'power' ? .71 : pose === 'pinch' ? .39 : pose === 'support' ? .24 : .09;
+      bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * .44 : curl));
+    }
+    root.worldToLocal(active.hand.getWorldPosition(point));
+    grip.position.copy(point);
+    active.hand.getWorldQuaternion(target).multiply(active.handBasis);
+    grip.quaternion.copy(root.getWorldQuaternion(inverse).invert().multiply(target));
+  };
+  const apply = (next: AvatarDNA) => {
+    dna = next;
+    active = models.get(dna.gender);
+    for (const model of models.values()) model.visual.visible = model === active;
+    hands[0].visible = hands[1].visible = !active;
+    if (!active) { hands[1].add(rig.handSocket); return; }
+    old[0].visible = old[1].visible = false;
+    rig.hatMount.visible = false; // Do not mix assets from the prior avatar.
+    root.scale.setScalar(1);
+    grip.add(rig.handSocket);
+    active.head.scale.setScalar(dna.proportions.headScale);
+    active.shoulders.forEach((bone, index) => { bone.position.x = active!.shoulderX[index]! * dna.proportions.shoulderWidth; });
+    for (const material of active.skin) material.color.set(dna.face.skinTone);
+    showTrunk(trunkVisible);
+    sync();
+  };
+  for (const gender of ['male', 'female'] as const) void source(gender).then(asset => {
+    if (disposed) return;
+    const model = buildModel(asset, rig, gender, firstPerson, owned);
+    models.set(gender, model);
+    offset.add(model.visual);
+    apply(dna);
+  }).catch(error => console.warn('[TEST] Casual avatar did not load', error));
+  return { apply, sync, showTrunk, gripFrame: () => active ? grip : undefined,
+    dispose: () => {
+      disposed = true;
+      for (const model of models.values()) {
+        const skeletons = new Set<THREE.Skeleton>();
+        model.visual.traverse(node => { if (node instanceof THREE.SkinnedMesh) skeletons.add(node.skeleton); });
+        for (const skeleton of skeletons) skeleton.dispose();
+      }
+      for (const resource of owned) resource.dispose();
+    } };
 }

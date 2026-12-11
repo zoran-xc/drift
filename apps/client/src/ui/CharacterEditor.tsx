@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import {
   ACCOUNT_CHARACTER_HEIGHT_METERS, ACCOUNT_CHARACTER_PROPORTIONS, DEFAULT_AVATAR_DNA,
   sanitizeAccountCharacter,
@@ -8,8 +8,6 @@ import { t } from '../i18n/language.js';
 import { useAppStore } from '../stores/app-store.js';
 import { isLocalCharacter, useAccountCharacterStore } from '../stores/account-character-store.js';
 import { InventoryPortrait } from './InventoryPortrait.js';
-import { DxSelect } from './kit/Select.js';
-import { localWastelandFixture } from '../engine/avatar-test-enabled.js';
 import { MenuPage } from './MenuPage.js';
 import './character-editor.css';
 
@@ -18,17 +16,6 @@ const COSMETIC_SECTIONS = ['发型', '饰品', '上衣', '裤装', '鞋子'] as 
 const PROPORTIONS: readonly [AccountCharacterProportion, string][] = [
   ['headScale', '头部'], ['shoulderWidth', '肩宽'],
 ];
-
-function FixturePick<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void;
-}) {
-  const id=useId();
-  return <div className="character-field">
-    <label htmlFor={id}>{t(label)}</label>
-    <DxSelect id={id} label={t(label)} value={value} onChange={onChange}
-      options={options.map(option => ({...option,label:t(option.label)}))} />
-  </div>;
-}
 
 function CharacterDraft({ initial, userId, token, onDone }: {
   initial: AvatarDNA; userId: string; token: string; onDone: () => void;
@@ -80,23 +67,7 @@ function CharacterDraft({ initial, userId, token, onDone }: {
       </fieldset>
       <fieldset className="character-fields" disabled={saving}>
         <legend>{t('装扮')}</legend>
-        {localWastelandFixture ? <>
-          <FixturePick label="发型" value={draft.hair.style}
-            options={[{value:'short_layered',label:'自然短发'},{value:'bob_cut',label:'贴头短发'}]}
-            onChange={style=>update(current=>({...current,hair:{...current.hair,style}}))} />
-          <FixturePick label="头饰" value={draft.hair.hat}
-            options={[{value:'none',label:'无遮饰'},{value:'captain_cap',label:'旧工作帽'}]}
-            onChange={hat=>update(current=>({...current,hair:{...current.hair,hat}}))} />
-          <FixturePick label="上衣" value={draft.outfit.top}
-            options={[{value:'sailor_shirt',label:'贴身 T 恤'},{value:'adventure_vest',label:'背心'},{value:'coastal_jacket',label:'长袖打底'}]}
-            onChange={top=>update(current=>({...current,outfit:{...current.outfit,top}}))} />
-          <FixturePick label="裤装" value={draft.outfit.bottom}
-            options={[{value:'cargo_pants',label:'工装长裤'},{value:'sailor_shorts',label:'耐磨短裤'}]}
-            onChange={bottom=>update(current=>({...current,outfit:{...current.outfit,bottom}}))} />
-          <FixturePick label="鞋子" value={draft.outfit.shoes}
-            options={[{value:'leather_boots',label:'旧工靴'},{value:'deck_sneakers',label:'低帮鞋'}]}
-            onChange={shoes=>update(current=>({...current,outfit:{...current.outfit,shoes}}))} />
-        </> : COSMETIC_SECTIONS.map((label) => <div className="character-field" key={label}>
+        {COSMETIC_SECTIONS.map((label) => <div className="character-field" key={label}>
           <span>{t(label)}</span><small>{t('默认')}</small>
         </div>)}
       </fieldset>
