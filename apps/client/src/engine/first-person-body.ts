@@ -31,7 +31,8 @@ export class FirstPersonBody {
   private readonly hands = new BodyHandMotion(this.group);
   private readonly rig = this.group.userData.playerRig as PlayerAnimRig;
   private lookDown = 0;
-  private readonly settleHands = () => this.hands.lowerRaisedArms(this.lookDown, this.hookActive, this.hookCharge);
+  private crouchHold = 0;
+  private readonly settleHands = () => this.hands.settleRaisedArms(this.lookDown, this.hookActive, this.hookCharge, this.crouchHold);
   private swimBlend = 0;
   private deckOffset = 0;
   private departingDeckOffset = 0;
@@ -102,6 +103,7 @@ export class FirstPersonBody {
     const followsLook = !swimming && !blocked;
     const lookTarget = followsLook ? Math.max(0, -lookPitch) : 0;
     this.lookDown = MathUtils.damp(this.lookDown, lookTarget, 18, dt);
+    this.crouchHold = MathUtils.damp(this.crouchHold, Number(followsLook && params.posture === 'crouch'), 16, dt);
     // The hips/feet stay in the locomotion pose. Fold the lowest spine pivot,
     // leaving the neck to provide the rest of the eye's look-down arc.
     if (followsLook && params.posture !== 'crouch-low') {
