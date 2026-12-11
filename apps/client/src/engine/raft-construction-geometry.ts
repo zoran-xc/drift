@@ -181,9 +181,28 @@ export function constructionGeometryKey(entry: Entry, meta?: BlockData['meta']):
   return `${entry.shape}|${entry.material}|${meta?.open === true}|${meta?.mirrored === true}`;
 }
 
+function makeThatchTexture(): THREE.DataTexture {
+  const size = 32;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const shade = 195 + ((x * 117 + ((x * x + y * 7) % 19)) % 55) - (y % 8 === (x % 5) ? 25 : 0);
+    pixels.set([shade,shade,shade,255], (y * size + x) * 4);
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.repeat.set(2, 2);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export class RaftConstructionModels {
   private readonly geometries = new Map<string, THREE.BufferGeometry>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial[]>();
+  private thatchTexture?: THREE.DataTexture;
 
   public geometry(entry: Entry, meta?: BlockData['meta']): THREE.BufferGeometry {
     const key = constructionGeometryKey(entry, meta);
@@ -206,8 +225,8 @@ export class RaftConstructionModels {
         color: reinforced && index===1 ? 0x7b817e : color,
         roughness: .93,
         metalness: reinforced && index===1 ? .32 : 0,
-        map: entry.material==='rope' && index===0 ? pack.rope :
-          entry.material==='thatch' || entry.material==='rope' || (reinforced && index===1) ? null : pack.raftDeckWood,
+        map: reinforced && index===1 ? null : entry.material==='rope' && index===0 ? pack.rope :
+          entry.material==='thatch' && index===0 ? (this.thatchTexture ??= makeThatchTexture()) : pack.raftDeckWood,
       }));
       this.materials.set(key,materials);
     }
@@ -215,6 +234,7 @@ export class RaftConstructionModels {
   }
 
   public dispose(): void {
+    this.thatchTexture?.dispose();
     for (const geometry of this.geometries.values()) geometry.dispose();
     for (const pair of this.materials.values()) for(const material of pair) material.dispose();
   }
