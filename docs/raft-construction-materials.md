@@ -1,6 +1,6 @@
 # Drift 构件造型标准：让接合方式说明材质
 
-状态：提案。本文不改变配方、碰撞、站立面、浮力、旧档比例或服务器规则。建造菜单的剪影单独交付，不随 3D 美术迭代改名或改操作。
+状态：提案。本文不改变配方、碰撞、站立面、浮力、旧档比例或服务器规则。居中建造菜单直接用构件模型生成缩略图；后续模型细化会更新缩略图，不改快捷键或操作。
 
 从 [Raft Renovation 官方更新](https://steamcommunity.com/games/648800/announcements/detail/3016830306058776858) 借鉴统一木纹、倒角受光和按形状选件；从实际 [木甲板结构图](https://www.fairfaxcounty.gov/landdevelopment/sites/landdevelopment/files/Assets/documents/PDF/publications/deck-details.pdf#page=5) 借鉴板面、托梁和端部连接的层级，从 [Historic England 茅草图示](https://heritagecalling.com/2026/08/13/an-introduction-to-thatched-buildings-and-thatching-in-england/) 借鉴草束的压叠与檐口。不拷贝原游戏模型或贴图。
 

@@ -25,6 +25,14 @@ function idle(): Promise<void> {
 /** Share both pending work and the resulting image across all equipped, bag and crafting views. */
 export function requestItemThumbnail(itemId: string): Promise<string | null> {
   if (!hasItemThumbnailModel(itemId)) return Promise.resolve(null);
+  return requestThumbnail(itemId, false);
+}
+
+export function requestBuildThumbnail(id: string): Promise<string | null> {
+  return requestThumbnail(`build:${id}`, true);
+}
+
+function requestThumbnail(itemId: string, build: boolean): Promise<string | null> {
   if (completed.has(itemId)) return Promise.resolve(completed.get(itemId) ?? null);
   const inFlight = pending.get(itemId);
   if (inFlight) return inFlight;
@@ -32,10 +40,11 @@ export function requestItemThumbnail(itemId: string): Promise<string | null> {
   const render = queue.then(async () => {
     try {
       const engine = await import('../engine/item-thumbnail-renderer.js');
-      await idle();
-      return engine.renderItemThumbnail(itemId);
+      if (!build) await idle();
+      else await new Promise<void>(resolve => setTimeout(resolve, 0));
+      return build ? engine.renderBuildThumbnail(itemId.slice(6)) : engine.renderItemThumbnail(itemId);
     } catch {
-      // A device without a spare WebGL context can still display the existing item fallback.
+      // Do not manufacture 2D item art when WebGL is unavailable.
       return null;
     }
   }).then(src => {

@@ -1,5 +1,6 @@
 import { canMirrorRaftBuild, getItemDef, getRaftBuildEntry, RAFT_BUILD_CATALOG, RAFT_BUILD_MATERIAL_NAMES, RAFT_BUILD_RECIPES, RAFT_REINFORCEMENT_COSTS } from '@drift/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { getCachedItemThumbnail, requestBuildThumbnail } from '../../assets/item-thumbnail.js';
 import { useShallow } from 'zustand/react/shallow';
 import { t } from '../../i18n/language.js';
 import { sendRaftBuild } from '../../net/room-client.js';
@@ -38,6 +39,23 @@ function modeName(mode: string) {
   return entry.id === 'old_wood_foundation' || entry.id === 'foundation' ? t(entry.name)
     : `${t(entry.shapeName)} · ${t(RAFT_BUILD_MATERIAL_NAMES[entry.material])}`;
 }
+function BuildThumbnail({ id }: { id: string }) {
+  const [loaded, setLoaded] = useState<{ id: string; src: string | null }>();
+  const src = loaded?.id === id ? loaded.src : getCachedItemThumbnail(`build:${id}`);
+  useEffect(() => {
+    if (src !== undefined) return;
+    let active = true;
+    void requestBuildThumbnail(id).then(src => { if (active) setLoaded({ id, src }); });
+    return () => { active = false; };
+  }, [id, src]);
+  return src ? <img src={src} alt="" draggable={false} data-build-art={id} /> : null;
+}
+
+function representative(category: Group, shape?: string) {
+  const choices = RAFT_BUILD_CATALOG.filter(entry => entry.category === category && entry.shape === (shape ?? RAFT_BUILD_GROUP_ICONS[category]));
+  return choices.find(entry => entry.material === 'wood') ?? choices[0];
+}
+
 const itemName = (id: string) => t(getItemDef(id)?.name ?? id);
 const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !s.inventoryOpen && !s.chatOpen
   && !s.roomRecovery && s.activeModal === 'none';
@@ -64,6 +82,7 @@ export function RaftBuildHud() {
   const point = useRef({ x: 0, y: 0 });
   const [group, setGroup] = useState<Group | null>('foundation');
   const [shape, setShape] = useState<string | null>('deck');
+  const [peek, setPeek] = useState<string | null>(null);
 
   useEffect(() => {
     const app = useAppStore.getState;
@@ -86,6 +105,8 @@ export function RaftBuildHud() {
       clearHover();
       hover.current = hit;
       hit?.setAttribute('data-hovered', 'true');
+      hit?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      setPeek(hit?.dataset.buildMode ?? null);
     }
     function down(e: MouseEvent) {
       const s = app();
@@ -98,7 +119,8 @@ export function RaftBuildHud() {
         const entry = getRaftBuildEntry(selection.mode);
         setGroup(entry?.category ?? 'maintenance');
         setShape(entry?.shape ?? null);
-        point.current = { x: window.innerWidth * .5 + 30, y: window.innerHeight * .5 };
+        setPeek(null);
+        point.current = { x: window.innerWidth * .5, y: window.innerHeight * .5 };
         selection.show(true);
         return;
       }
@@ -130,13 +152,7 @@ export function RaftBuildHud() {
       updateHover();
     }
     function scroll(e: WheelEvent) {
-      if (!state().open) return;
-      cancel(e);
-      const hit = underCursor();
-      const list = hit?.closest<HTMLElement>('.raft-build-categories')
-        ?? menu.current?.querySelector<HTMLElement>('.raft-build-variants');
-      if (list) list.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1);
-      updateHover();
+      if (state().open) cancel(e);
     }
     function keydown(e: KeyboardEvent) {
       const selection = state();
@@ -182,9 +198,23 @@ export function RaftBuildHud() {
   const entries = RAFT_BUILD_CATALOG.filter(entry => entry.category === group);
   const shapes = new Map(entries.map(entry => [entry.shape, entry.shapeName]));
   const variants = group === 'maintenance' ? operations : entries.filter(entry => entry.shape === shape)
-    .map(entry => ({ id:entry.id,name:modeName(entry.id),icon:entry.shape,overlay:entry.material,detail:undefined,costs:entry.costs }));
+    .map(entry => ({ id:entry.id, name:modeName(entry.id), icon:entry.shape, costs:entry.costs, overlay:undefined }));
   const materialCounts = hud.materialCounts?.split(',').filter(Boolean).map(row => row.split(':')) ?? [];
   const hammer = hud.item === 'tool_hammer';
+  const featured = variants.find(choice => choice.id === peek) ?? variants.find(choice => choice.id === mode) ?? variants[0];
+  const model = featured && getRaftBuildEntry(featured.id);
+  const aimed = open && featured && group === 'maintenance'
+    ? getHudRaftBuildTarget(useAppStore.getState(), featured.id, rotation, mirrored) : null;
+  const costs = aimed?.ready || aimed?.reason === 'materials'
+    ? aimed.materials.map(cost => ({ item:cost.itemId, count:cost.required }))
+    : featured?.id === 'upgrade' ? [{ item:RAFT_BUILD_RECIPES.upgrade.item, count:RAFT_BUILD_RECIPES.upgrade.cost }] : featured?.costs;
+  function browseCategory(id: Group) {
+    if (group === id) return;
+    const selected = getRaftBuildEntry(mode);
+    setGroup(id);
+    setShape(selected?.category === id ? selected.shape : RAFT_BUILD_CATALOG.find(entry => entry.category === id)?.shape ?? null);
+    setPeek(null);
+  }
   return <>
     {!open && hud.wear !== null && <div className="raft-build-wear">
       <span>{t('耐久 {0}%', hud.wear)}</span>
@@ -208,55 +238,51 @@ export function RaftBuildHud() {
       {hammer && <span><KeyCap code="Mouse2" size="sm" />{t('按住选择')}</span>}
     </div>}
     {open && <>
-      <div ref={menu} className="raft-build-menu" aria-label={t('木工锤建造')}>
+      <div ref={menu} className="raft-build-menu" aria-label={t('木工锤建造')}
+        style={{ '--build-row': group ? groupIds.indexOf(group) : 0 } as CSSProperties}>
+        <section className="raft-build-inspect" aria-label={featured ? modeName(featured.id) : t('木工锤建造')}>
+          <div className="raft-build-large-art">
+            {model ? <BuildThumbnail id={model.id} /> : featured && <RaftBuildIcon icon={featured.icon} size={48} />}
+          </div>
+          <div className="raft-build-menu-costs">
+            {costs?.map(({item, count}) => {
+              const have = hud.inventory ? countBuildMaterial(hud.inventory, item) : 0;
+              return <span className="raft-build-menu-cost" key={item} data-short={have < count} data-material={item}
+                aria-label={`${itemName(item)} ${have}/${count}`}><ItemBadge itemId={item} size={27} /><span>{have}/{count}</span></span>;
+            })}
+          </div>
+        </section>
         <nav className="raft-build-categories" aria-label={t('建造分类')}>
-          {groupIds.map(id => <button key={id} type="button" data-build-hit="group" data-build-group={id}
-            aria-label={t(groups[id])} aria-expanded={id === group} aria-controls="raft-build-variants" onClick={() => {
-              setGroup(group === id ? null : id);
-              setShape(getRaftBuildEntry(mode)?.category === id ? getRaftBuildEntry(mode)!.shape : RAFT_BUILD_CATALOG.find(entry => entry.category === id)?.shape ?? null);
-            }}>
-            <RaftBuildIcon icon={RAFT_BUILD_GROUP_ICONS[id]} />
-          </button>)}
+          {groupIds.map(id => {
+            const entry = representative(id);
+            return <button key={id} type="button" data-build-hit="group" data-build-group={id}
+              aria-label={t(groups[id])} aria-expanded={id === group} aria-controls="raft-build-variants"
+              onMouseOver={() => browseCategory(id)} onClick={() => browseCategory(id)}>
+              {entry ? <BuildThumbnail id={entry.id} /> : <RaftBuildIcon icon={RAFT_BUILD_GROUP_ICONS[id]} />}
+            </button>;
+          })}
         </nav>
         <div key={group} id="raft-build-variants" className="raft-build-variants">
-          {group && group !== 'maintenance' && <div className="raft-build-shapes" role="group" aria-label={t(groups[group])}>
-            {[...shapes].map(([id, label]) => <button key={id} type="button" data-build-hit="shape" data-build-shape={id}
-              aria-label={t(label)} aria-expanded={shape === id} onClick={() => setShape(current => current === id ? null : id)}>
-              <RaftBuildIcon icon={id} />
-            </button>)}
-          </div>}
-          {group && <div className="raft-build-options">
-            {variants.map(choice => {
-              const aimed = group === 'maintenance' ? getHudRaftBuildTarget(useAppStore.getState(), choice.id, rotation, mirrored) : null;
-              const materials = aimed?.ready || aimed?.reason === 'materials'
-                ? aimed.materials.map(cost => ({ item:cost.itemId,count:cost.required }))
-                : choice.id === 'upgrade' ? [{item:RAFT_BUILD_RECIPES.upgrade.item,count:RAFT_BUILD_RECIPES.upgrade.cost}] : choice.costs;
-              const label = modeName(choice.id);
-              const costs = (materials ?? []).map(({item,count})=>({item,count,have:hud.inventory ? countBuildMaterial(hud.inventory,item) : 0}));
-              return <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
-                aria-label={[label, ...costs.map(({item,count,have})=>`${itemName(item)} ${have}/${count}`)].join(' · ')}
-                aria-pressed={choice.id === mode} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
-                <span className="raft-build-glyph">
-                  <RaftBuildIcon icon={choice.icon} size={25} />
-                  {choice.overlay && <span className="raft-build-material-glyph"><RaftBuildIcon icon={choice.overlay} size={13} /></span>}
-                </span>
-                {costs.length > 0 && <span className="raft-build-menu-costs">
-                  {costs.map(({item,count,have})=><span key={item} className="raft-build-menu-cost" data-short={have < count}
-                    data-material={item}>
-                    <ItemBadge itemId={item} size={23} />
-                    <span>{have}/{count}</span>
-                  </span>)}
-                </span>}
+          {group !== 'maintenance' && <div className="raft-build-shapes" role="group" aria-label={t(groups[group ?? 'foundation'])}>
+            {[...shapes].map(([id, label]) => {
+              const entry = group && representative(group, id);
+              return <button key={id} type="button" data-build-hit="shape" data-build-shape={id}
+                aria-label={t(label)} aria-expanded={shape === id}
+                onMouseOver={() => setShape(id)} onClick={() => setShape(id)}>
+                {entry && <BuildThumbnail id={entry.id} />}
               </button>;
             })}
           </div>}
-          {(!group || (group !== 'maintenance' && !shape)) && <div className="raft-build-idle" aria-hidden="true">
-            <RaftBuildIcon icon={group ? RAFT_BUILD_GROUP_ICONS[group] : 'maintenance'} size={34} />
-          </div>}
-        </div>
-        <div className="raft-build-controls">
-          <span aria-label={t('选择')}><KeyCap code="Mouse0" size="sm" /><RaftBuildIcon icon="pointer" size={13} /></span>
-          <span aria-label={t('松开返回建造')}><KeyCap code="Mouse2" size="sm" /><RaftBuildIcon icon="maintenance" size={13} /></span>
+          <div className="raft-build-options" role="group" aria-label={t('选择')}>
+            {variants.map(choice => <button key={choice.id} type="button" data-build-hit="variant" data-build-mode={choice.id}
+              aria-label={modeName(choice.id)} aria-pressed={choice.id === mode}
+              onFocus={() => setPeek(choice.id)} onClick={() => useRaftBuildStore.getState().choose(choice.id)}>
+              {getRaftBuildEntry(choice.id) ? <BuildThumbnail id={choice.id} /> : <>
+                <RaftBuildIcon icon={choice.icon} />
+                {choice.overlay && <span className="raft-build-material-glyph"><RaftBuildIcon icon={choice.overlay} size={13} /></span>}
+              </>}
+            </button>)}
+          </div>
         </div>
       </div>
       <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: `translate(${point.current.x}px,${point.current.y}px)` }} />
