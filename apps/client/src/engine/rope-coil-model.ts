@@ -30,13 +30,18 @@ export function createRopeCoilModel(castShadow = true) {
   for (const part of geometries) part.dispose();
   geometry.computeBoundingBox();
   const halfHeight = geometry.boundingBox!.getSize(new THREE.Vector3()).y * .5;
-  geometry.center();
+  const center = geometry.boundingBox!.getCenter(new THREE.Vector3());
+  geometry.translate(-center.x, -center.y, -center.z);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: getSalvageSurface('cloth'), roughness: .94 });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   const group = new THREE.Group();
   group.name = 'rope-coil';
-  group.add(mesh);
+  const tail = new THREE.Object3D();
+  tail.name = 'rope-coil-tail';
+  // Center of the three strands at the end of the loose tail.
+  tail.position.set(.14 * Math.cos(.48), -.017, .14 * Math.sin(.48)).sub(center);
+  group.add(mesh, tail);
   return { group, halfHeight, dispose() { geometry.dispose(); material.dispose(); } };
 }

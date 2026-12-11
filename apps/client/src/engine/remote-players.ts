@@ -16,6 +16,8 @@ import {
   disposePlayerMesh,
   setPlayerHeldItem,
   updatePlayerLocomotionAnimation,
+  updatePlayerHookHands,
+  getPlayerHookRopeOrigin,
 } from './player-asset.js';
 
 export interface RoomPlayerVisual {
@@ -63,6 +65,7 @@ interface ActiveRemotePlayer {
   moving: boolean;
   sprinting: boolean;
   onRaft: boolean;
+  hookActive: boolean;
   lastDnaKey: string;
 }
 
@@ -113,6 +116,7 @@ export class RemotePlayerManager {
         existing.carried = !!player.carriedBy;
         existing.moving = player.moving ?? false;
         existing.sprinting = player.sprinting ?? false;
+        existing.hookActive = Boolean(player.hookPhase);
         if (player.heldItemId !== undefined) {
           setPlayerHeldItem(existing.avatar, player.heldItemId);
         }
@@ -167,6 +171,7 @@ export class RemotePlayerManager {
         moving: player.moving ?? false,
         sprinting: player.sprinting ?? false,
         onRaft: false,
+        hookActive: Boolean(player.hookPhase),
         lastDnaKey: dnaKey,
       };
       this.applyTransform(created, construct);
@@ -181,6 +186,11 @@ export class RemotePlayerManager {
         this.players.delete(userId);
       }
     }
+  }
+
+  public getHookRopeOrigin(userId: string, out: THREE.Vector3): boolean {
+    const avatar = this.players.get(userId)?.avatar;
+    return avatar ? getPlayerHookRopeOrigin(avatar, out) : false;
   }
 
   public update(
@@ -235,6 +245,7 @@ export class RemotePlayerManager {
         raftRoll: waveTransform?.roll ?? 0,
         raftPitch: waveTransform?.pitch ?? 0,
       });
+      updatePlayerHookHands(entry.avatar, dtSec, 0, entry.hookActive, entry.posture === 'swim');
     }
   }
 

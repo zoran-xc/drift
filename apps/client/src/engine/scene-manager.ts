@@ -135,6 +135,10 @@ export class DriftSceneManager {
   private readonly container: HTMLElement;
   private readonly scene: THREE.Scene;
   private readonly hookVisuals: PlasticHookVisuals;
+  private hookChargeSince: number | null = null;
+  private hookChargeDuration = 1100;
+  private readonly hookRopeOrigin = (userId: string, out: THREE.Vector3) => userId === this.localUserId
+    ? this.firstPersonBody.getHookRopeOrigin(out) : this.remotePlayers.getHookRopeOrigin(userId, out);
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
 
@@ -737,6 +741,11 @@ export class DriftSceneManager {
       this.controller.getHudState().posture !== 'swim' && this.firstPersonBody.playAction(action, onContact);
   }
 
+  public setLocalHookCharge(since: number | null, duration: number): void {
+    this.hookChargeSince = since;
+    this.hookChargeDuration = duration;
+  }
+
   public setLocalHeldItem(itemId: string | null, removed = false): void {
     this.firstPersonBody.setHeldItem(itemId, removed || this.mode !== 'room');
   }
@@ -1309,6 +1318,9 @@ export class DriftSceneManager {
     this.prevLocalY = hud.y;
     this.prevLocalZ = hud.z;
 
+    this.firstPersonBody.hookCharge = this.hookChargeSince === null ? 0 :
+      THREE.MathUtils.clamp((nowMs - this.hookChargeSince) / this.hookChargeDuration, 0, 1);
+    this.firstPersonBody.hookActive = Boolean(this.roomPlayersData.find(player => player.userId === this.localUserId)?.hookPhase);
     this.firstPersonBody.update(hud, {
       dtSec,
       timeSec: this.elapsedSec,
@@ -1324,7 +1336,7 @@ export class DriftSceneManager {
       onRaft: hud.onRaft,
     }, construct, waveTransform, hud.pitch, this.localLifeBlocked);
     this.controller.updateCamera(this.firstPersonBody.platformTilt, sky.waveTime, sky.sea.waveScale);
-    this.hookVisuals.update(this.roomPlayersData, this.localUserId, this.camera, dtSec, this.sampleDebrisWater);
+    this.hookVisuals.update(this.roomPlayersData, this.localUserId, this.camera, dtSec, this.sampleDebrisWater, this.hookRopeOrigin);
     const underwater = this.controller.getHudState().underwater;
     const regularDrop = this.dropsRenderer.update(this.elapsedSec, this.camera, true, sky.waveTime, sky.sea.waveScale,
       construct, this.sampleDebrisWater, this.container.clientHeight);

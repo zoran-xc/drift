@@ -65,8 +65,8 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
   cloth: { pose: 'pinch', modelContact: [.072, 0, -.050], handContact: [-.100, .025, .048], modelToHand: cradle },
   [PLASTIC_HOOK_ID]: {
     pose: 'power',
-    modelContact: [-.13, 0, -.059], handContact: [-.081, .002, .047],
-    modelToHand: modelBasis(Y_AXIS, Z_AXIS, X_AXIS),
+    modelContact: [-.099, 0, -.034], handContact: [-.081, .002, .047],
+    modelToHand: modelBasis(Y_AXIS, Z_AXIS.clone().negate(), X_AXIS.clone().negate()),
   },
   rope: {
     pose: 'power',
