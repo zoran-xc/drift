@@ -24,7 +24,7 @@ test('drift salvage uses model thumbnails and textured held/dropped geometry', a
     const drop = createSalvageItemModel(itemId, null, 'drop', true);
     const box = new THREE.Box3().setFromObject(drop.group);
     const size = box.getSize(new THREE.Vector3());
-    assert.ok(!box.isEmpty() && size.x > .13 && size.z > .16 && size.y > .01);
+    assert.ok(!box.isEmpty() && size.x > .13 && size.z > .14 && size.y > .01);
     if (itemId !== 'plastic') assert.ok(size.y < size.z * .4, 'drop stays low');
     const heldRadius = new THREE.Box3().setFromObject(held.group, true).getBoundingSphere(new THREE.Sphere()).radius;
     if (itemId === 'plank') {
@@ -91,7 +91,7 @@ test('drift salvage uses model thumbnails and textured held/dropped geometry', a
   const wrap = hook.group.getObjectByName('hook-woven-wrap');
   assert.ok(blade.material.map?.isDataTexture && blade.material.bumpMap === blade.material.map);
   const size = new THREE.Box3().setFromObject(blade, true).getSize(new THREE.Vector3());
-  assert.ok(size.z > .16 && size.y < .05, 'bevelled wide, flat beak');
+  assert.ok(size.z > .14 && size.y < .05, 'bevelled wide, flat beak');
   assert.ok(new THREE.Box3().setFromObject(grip, true).min.x < -.14);
   assert.ok(new THREE.Box3().setFromObject(wrap, true).max.x < new THREE.Box3().setFromObject(blade, true).max.x - .045);
   const wood = new THREE.Texture();
