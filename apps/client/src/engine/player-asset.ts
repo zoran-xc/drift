@@ -545,6 +545,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   }
   afterPose?.();
   refs.fixture?.sync();
+  refs.fixture?.rightHookContact(refs.handSocket.position);
   const left = refs.fixture?.leftGripFrame() ?? refs.leftHand.group;
   if (hook.mount.parent !== left) left.add(hook.mount);
   positionLeftCoil(player, hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);

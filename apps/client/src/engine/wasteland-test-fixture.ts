@@ -26,7 +26,7 @@ type Finger = { bone: THREE.Bone; rest: THREE.Quaternion; axis: THREE.Vector3; t
 type Model = {
   visual: THREE.Group; rotations: Rotation[]; head: THREE.Bone; shoulders: THREE.Bone[];
   shoulderX: number[]; trunk: THREE.Object3D[];
-  skin: THREE.MeshStandardMaterial[]; hand: THREE.Bone; handBasis: THREE.Quaternion; leftHand: THREE.Bone; leftBasis: THREE.Quaternion; leftMiddle: THREE.Bone; leftThumb: THREE.Bone; fingers: Finger[];
+  skin: THREE.MeshStandardMaterial[]; hand: THREE.Bone; handBasis: THREE.Quaternion; leftHand: THREE.Bone; leftBasis: THREE.Quaternion; leftMiddle: THREE.Bone; leftThumb: THREE.Bone; rightMiddle: THREE.Bone; rightThumb: THREE.Bone; fingers: Finger[];
 };
 export interface FullAvatarFixture {
   apply(dna: AvatarDNA): void;
@@ -36,6 +36,7 @@ export interface FullAvatarFixture {
   gripFrame(): THREE.Group | undefined;
   leftGripFrame(): THREE.Group | undefined;
   leftCoilContact(out: THREE.Vector3): boolean;
+  rightHookContact(out: THREE.Vector3): boolean;
   setEmptyFist(closed: boolean): void;
   setHookSwimming(swimming: boolean): void;
 }
@@ -93,6 +94,8 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
   const hand = get('HandR'), leftHand = get('HandL');
   const leftMiddle = get(gender === 'male' ? 'Middle3L' : 'Middle2L');
   const leftThumb = get(gender === 'male' ? 'Thumb3L' : 'Thumb2L');
+  const rightMiddle = get(gender === 'male' ? 'Middle3R' : 'Middle2R');
+  const rightThumb = get(gender === 'male' ? 'Thumb3R' : 'Thumb2R');
   const rightPalm = palm('R'), leftPalm = palm('L');
   const basis = (bone: THREE.Bone, axes: ReturnType<typeof palm>) =>
     bone.getWorldQuaternion(new THREE.Quaternion()).invert()
@@ -158,7 +161,7 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
   visual.position.set(0, -bounds.min.y * scale, -.072 * scale);
   const shoulders = [get('ShoulderL'), get('ShoulderR')];
   return { visual, rotations, head: get('Head'), shoulders, shoulderX: shoulders.map(b => b.position.x),
-    skin, hand, handBasis, leftHand, leftBasis, leftMiddle, leftThumb, trunk, fingers };
+    skin, hand, handBasis, leftHand, leftBasis, leftMiddle, leftThumb, rightMiddle, rightThumb, trunk, fingers };
 }
 
 export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: readonly [THREE.SkinnedMesh, THREE.SkinnedMesh],
@@ -193,10 +196,11 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     const pose = gripPoseForItem(item);
     for (const { bone, rest, axis, thumb, left } of active.fingers) {
       const coil = left && item === PLASTIC_HOOK_ID && !hookSwimming;
+      const rightHook = !left && item === PLASTIC_HOOK_ID;
       const curl = left && item === PLASTIC_HOOK_ID && hookSwimming ? .09
-        : emptyFist && !left && !item ? 1.28 : coil ? 1.02
+        : emptyFist && !left && !item ? 1.28 : coil ? 1.02 : rightHook ? 1.08
         : pose === 'power' ? .90 : pose === 'pinch' ? .39 : pose === 'support' ? .30 : .09;
-      bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * (coil ? .62 : .44) : curl));
+      bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * (coil || rightHook ? .62 : .44) : curl));
     }
     root.worldToLocal(active.hand.getWorldPosition(point));
     grip.position.copy(point);
@@ -235,6 +239,12 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
       if (!active) return false;
       active.leftMiddle.getWorldPosition(out).lerp(active.leftThumb.getWorldPosition(thumbPoint), .35);
       leftGrip.worldToLocal(out);
+      return true;
+    },
+    rightHookContact: out => {
+      if (!active || rig.handSocket.parent !== grip) return false;
+      active.rightMiddle.getWorldPosition(out).lerp(active.rightThumb.getWorldPosition(thumbPoint), .38);
+      grip.worldToLocal(out);
       return true;
     },
     dispose: () => {
