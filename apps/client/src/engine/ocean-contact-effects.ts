@@ -168,7 +168,7 @@ export class OceanContactEffects {
   public update(
     dt: number, waveTime: number, sea: SeaState, camera: THREE.Camera, raft?: RaftContact,
     drops?: readonly WorldDropData[], daylight = 1, sampleSurface?: SampleSurface, flotsam?: THREE.Object3D, worldTimeMs = Date.now(),
-    viewportHeightCssPx = typeof window === 'undefined' ? 720 : window.innerHeight,
+    viewportHeightCssPx = typeof window === 'undefined' ? 720 : window.innerHeight, demoDt = dt,
   ): void {
     const step = Math.max(0, Math.min(dt, 0.1));
     const cap = BUDGET[this.quality];
@@ -189,7 +189,7 @@ export class OceanContactEffects {
     this.contactMaterial.uniforms['uDaylight']!.value = daylight;
     this.particleMaterial.uniforms['uDaylight']!.value = daylight;
     this.trackDrops(drops, cap.range, worldTimeMs);
-    this.demoDrops.update(step, this.sampleDemoWater, this.demoImpact);
+    if (demoDt > 0) this.demoDrops.update(demoDt, this.sampleDemoWater, this.demoImpact);
     this.updateRaft(step, sea, raft);
     this.updateFlotsam(step, sea, flotsam);
     this.pulse = this.pulse <= 0 ? 0.25 : this.pulse;
