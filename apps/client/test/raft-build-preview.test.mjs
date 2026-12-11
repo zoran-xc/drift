@@ -22,19 +22,19 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   t.after(() => preview.dispose());
 
   const sync = () => {
-    const target = getHudRaftBuildTarget(app, 'deck', 0);
+    const target = getHudRaftBuildTarget(app, OLD_WOOD_DECK, 0);
     preview.sync(target, 1);
     return target;
   };
   const occupied = sync();
   assert.equal(occupied.reason, 'position');
   assert.equal(occupied.ready, false);
-  assert.equal(occupied.materials, null);
+  assert.deepEqual(occupied.materials, []);
   assert.equal(preview.group.visible, false);
   player.z = -1;
   const valid = sync();
   assert.equal(valid.ready, true);
-  assert.deepEqual(valid.materials, { itemId: 'plank', available: 4, required: 2 });
+  assert.deepEqual(valid.materials, [{ itemId: 'plank', available: 4, required: 2 }]);
   assert.equal(preview.group.visible, true);
   const mesh = preview.group.getObjectByName('old-deck');
   assert.equal(mesh.visible, true);
@@ -44,9 +44,9 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   assert.equal(mesh.material.depthWrite, false, 'preview must not affect world depth');
   app.inventory[1].count = 2;
   assert.equal(sync().ready, true);
-  const standard = getHudRaftBuildTarget(app, 'deck_standard', 0);
+  const standard = getHudRaftBuildTarget(app, 'foundation', 0);
   assert.equal(standard.reason, 'materials');
-  assert.deepEqual(standard.materials, { itemId: 'plank', available: 2, required: 4 });
+  assert.deepEqual(standard.materials, [{ itemId: 'plank', available: 2, required: 4 }]);
   app.inventory[1].count = 1;
   assert.equal(sync().reason, 'materials');
   assert.equal(preview.group.visible, true);
@@ -62,13 +62,13 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   assert.notEqual(getAimedDurability(app), null, 'damaged block health is independent of the held item');
   assert.equal(getHudRaftBuildTarget(app, 'repair', 0), null);
   app.selectedHotbar = 0;
-  assert.deepEqual(getHudRaftBuildTarget(app, 'repair', 0).materials, { itemId: 'plank', available: 1, required: 1 });
+  assert.deepEqual(getHudRaftBuildTarget(app, 'repair', 0).materials, [{ itemId: 'plank', available: 1, required: 1 }]);
   app.inventory[1] = null;
   const missing = getHudRaftBuildTarget(app, 'repair', 0);
   assert.equal(missing.reason, 'materials');
-  assert.deepEqual(missing.materials, { itemId: 'plank', available: 0, required: 1 });
+  assert.deepEqual(missing.materials, [{ itemId: 'plank', available: 0, required: 1 }]);
   block.hp = 100;
-  assert.equal(getHudRaftBuildTarget(app, 'repair', 0).materials, null);
+  assert.equal(getHudRaftBuildTarget(app, 'repair', 0).materials, []);
   assert.equal(getAimedDurability(app), null);
 });
 

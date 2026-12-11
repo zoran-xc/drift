@@ -1,7 +1,7 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY, OLD_WOOD_DECK } from '../registries/blocks.js';
 import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
-import { getRaftStructureVolumes, isDeckShape, RAFT_DECK_TOP_Y } from './raft-construction-geometry.js';
+import { getRaftStructureVolumes, isDeckShape, parseRaftConstructionKey, RAFT_DECK_TOP_Y } from './raft-construction-geometry.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
@@ -130,6 +130,9 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
   }
   for (const [key,block] of Object.entries(construct.blocks)) {
     if(!block.typeId.startsWith('build_')) continue;
+    const cell=parseRaftConstructionKey(key);
+    if(!cell||Math.abs(cell.gx*size-x)>size*2+radius||Math.abs(cell.gz*size-z)>size*2+radius||
+      cell.gy*size>y+GAME_CONFIG.PLAYER_HEIGHT+size) continue;
     for (const v of getRaftStructureVolumes(key,block,size)??[]) {
       const gap=v.minY-y;
       if(gap<=.05||gap>=headroom) continue;
@@ -176,16 +179,14 @@ export function resolveRaftMovement(
   let nextY = target.y - oy;
   const volumes = Object.entries(construct.blocks).flatMap(([key, block]) => {
     if (!block || typeof block.typeId !== 'string' || BLOCK_REGISTRY[block.typeId]?.solid === false) return [];
+    const cell = parseRaftConstructionKey(key);
+    if (!cell) return [];
+    const {gx,gy,gz}=cell;
+    const cx=gx*size,cz=gz*size,reach=2*size+radius;
+    if(cx<Math.min(x,nextX)-reach||cx>Math.max(x,nextX)+reach||cz<Math.min(z,nextZ)-reach||cz>Math.max(z,nextZ)+reach) return [];
     const modeled=getRaftStructureVolumes(key,block,size);
     if (modeled) return modeled;
-    const [gridX, gridY, gridZ] = key.split(',');
-    const gx = Number(gridX);
-    const gy = Number(gridY);
-    const gz = Number(gridZ);
-    if (!Number.isFinite(gx) || !Number.isFinite(gy) || !Number.isFinite(gz)) return [];
-    const cx = gx * size;
     const cy = getRaftBlockGridOffsetY(gy, size, block);
-    const cz = gz * size;
     const { width, bottom, top } = getRaftBlockDimensions(block.typeId, size);
     const half = width * 0.5;
     return [{
@@ -273,4 +274,13 @@ export function getRaftSpawnPoint(construct: ConstructData | null | undefined): 
     y: construct.origin.y + RAFT_DECK_TOP_Y,
     z: construct.origin.z + (-sumX * Math.sin(construct.yaw) + sumZ * Math.cos(construct.yaw)) / count,
   };
+}
+
+/** Grounded occupants on roof, floor, or stairs travel with the hull too. */
+export function isSupportedByRaft(raft:ConstructData, feet:Vec3, padding=.12):boolean {
+  const deck=raft.origin.y+RAFT_DECK_TOP_Y;
+  if (Math.abs(feet.y-deck)<=padding && isPositionOverRaft(raft,feet.x,feet.z,.06)) return true;
+  if (feet.y<deck+padding) return false;
+  const below={...feet,y:feet.y-padding};
+  return resolveRaftMovement(raft,feet,below,.12).y>below.y+CONTACT_EPSILON;
 }

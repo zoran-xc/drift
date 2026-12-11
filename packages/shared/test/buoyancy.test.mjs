@@ -46,12 +46,15 @@ test('adding deck cargo changes the draft of the whole constructed raft without 
 });
 
 
-test('four bare tiles carry one rider; each pontoon adds independent capacity and lift', () => {
+test('a bare deck has no buoyancy, two starter pontoon pairs support a rider and each additional float adds lift', () => {
   const ship = createStarterShipConstruct();
   const empty = getConstructBuoyancy(ship);
   const loaded = getConstructBuoyancy(ship, 1);
-  assert.equal(empty.massKg, 48);
-  assert.equal(loaded.massKg, 123);
+  assert.equal(empty.massKg, 64);
+  assert.equal(loaded.massKg, 139);
+  const dry = structuredClone(ship);
+  for (const piece of Object.values(dry.blocks)) delete piece.pontoons;
+  assert.equal(getConstructBuoyancy(dry).supportKg,0);
   assert.ok(loaded.reserveKg > 0);
   assert.ok(getConstructBuoyancy(ship, 2).reserveKg < 0);
   ship.blocks['0,0,0'].pontoons = 1;
