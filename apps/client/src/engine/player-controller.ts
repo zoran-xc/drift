@@ -163,6 +163,7 @@ export class FirstPersonController {
     this.phys.vx = 0;
     this.phys.vy = 0;
     this.phys.vz = 0;
+    this.phys.airRaftVx = this.phys.airRaftVz = undefined;
     this.phys.leapingOutOfWater = false;
     this.phys.surfaceTreading = false;
     this.phys.climbNeedsRelease = false;
@@ -217,7 +218,7 @@ export class FirstPersonController {
     };
   }
 
-  public update(dtSec: number, construct: ConstructData | null): void {
+  public update(dtSec: number, construct: ConstructData | null, raftVelocity?: { x: number; z: number }): void {
     const dt = Math.min(0.05, Math.max(0.0001, dtSec));
     const kb = this.settings.keyBindings;
 
@@ -240,7 +241,7 @@ export class FirstPersonController {
       this.phys.onRaft = !this.phys.swimming && support.y > this.phys.y - 0.01;
       this.poseNeedsGroundCheck = false;
     }
-    stepPlayerPhysics(this.phys, this.moveInput, dt, construct);
+    stepPlayerPhysics(this.phys, this.moveInput, dt, construct, raftVelocity);
     const hit = this.phys.raftContact;
     const old = this.pendingRaftContact;
     if (hit && (!old || Math.hypot(hit.x, hit.y, hit.z) > Math.hypot(old.x, old.y, old.z))) this.pendingRaftContact = hit;

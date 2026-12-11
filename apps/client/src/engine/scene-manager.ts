@@ -633,19 +633,50 @@ export class DriftSceneManager {
   }
 
   private lastRaftMotion: RaftMotion | null = null;
+  private displayedRaftMotion: RaftMotion | null = null;
+  private raftMotionReceivedAt = 0;
+  private readonly localRaftVelocity = { x: 0, z: 0 };
 
   public setRaftMotion(next: RaftMotion | null): void {
-    const old = this.lastRaftMotion;
-    if (this.mode === 'room' && next && old) {
-      const dx = next.x - old.x;
-      const dz = next.z - old.z;
-      if (this.controller.carryWithRaft(dx, dz)) {
+    const now = performance.now();
+    const previous = this.lastRaftMotion;
+    const elapsed = (now - this.raftMotionReceivedAt) * .001;
+    if (previous && next && elapsed > 0 && elapsed < .25) {
+      const sampleDt = Math.max(1 / GAME_CONFIG.SERVER_TICK_RATE, elapsed);
+      const blend = -Math.expm1(-16 * sampleDt);
+      this.localRaftVelocity.x += ((next.x - previous.x) / sampleDt - this.localRaftVelocity.x) * blend;
+      this.localRaftVelocity.z += ((next.z - previous.z) / sampleDt - this.localRaftVelocity.z) * blend;
+    } else {
+      this.localRaftVelocity.x = this.localRaftVelocity.z = 0;
+    }
+    this.raftMotionReceivedAt = now;
+    this.lastRaftMotion = next;
+    if (!next) { this.displayedRaftMotion = null; this.raftRenderer.setMotion(null); }
+  }
+
+  private advanceRaftMotion(dt: number, carryPlayer: boolean): void {
+    const next = this.mode === 'room' ? this.lastRaftMotion : null;
+    const prev = this.displayedRaftMotion;
+    if (!next || performance.now() - this.raftMotionReceivedAt > 250) {
+      this.localRaftVelocity.x = this.localRaftVelocity.z = 0;
+    }
+    if (prev && next && dt > 0 && (Math.abs(prev.x - next.x) + Math.abs(prev.z - next.z) +
+      Math.abs(prev.heave - next.heave) + Math.abs(prev.pitch - next.pitch) + Math.abs(prev.roll - next.roll)) > 1e-6) {
+      const blend = -Math.expm1(-16 * dt);
+      const lerp = (a: number, b: number) => a + (b - a) * blend;
+      this.displayedRaftMotion = {
+        x: lerp(prev.x, next.x), z: lerp(prev.z, next.z), heave: lerp(prev.heave, next.heave),
+        pitch: lerp(prev.pitch, next.pitch), roll: lerp(prev.roll, next.roll),
+      };
+      const dx = this.displayedRaftMotion.x - prev.x, dz = this.displayedRaftMotion.z - prev.z;
+      if (carryPlayer && this.controller.carryWithRaft(dx, dz)) {
         this.prevLocalX += dx;
         this.prevLocalZ += dz;
       }
+    } else if (!prev || !next) {
+      this.displayedRaftMotion = next;
     }
-    this.lastRaftMotion = next;
-    this.raftRenderer.setMotion(this.mode === 'room' ? next : null);
+    if (this.displayedRaftMotion !== prev) this.raftRenderer.setMotion(this.displayedRaftMotion);
   }
 
   public setBuildPreview(target: RaftBuildPreviewModel | null): void {
@@ -656,7 +687,7 @@ export class DriftSceneManager {
     this.roomConstruct = construct;
     if (this.mode === 'room') {
       this.raftRenderer.setConstruct(this.roomConstruct ?? this.starterConstruct);
-      this.raftRenderer.setMotion(this.lastRaftMotion);
+      this.raftRenderer.setMotion(this.displayedRaftMotion ?? this.lastRaftMotion);
       this.remotePlayers.sync(
         this.roomPlayersData,
         this.localUserId,
@@ -835,8 +866,7 @@ export class DriftSceneManager {
     this.hasPrevLocalPos = false;
     if (this.mode === 'menu' || this.mode === 'studio') {
       this.hookVisuals.update([], null, this.camera, 0, this.sampleDebrisWater);
-      this.lastRaftMotion = null;
-      this.raftRenderer.setMotion(null);
+      this.setRaftMotion(null);
       this.raftRenderer.setBuildPreview(null);
       this.controller.setInputEnabled(false);
       this.controller.exitPointerLock();
@@ -1108,6 +1138,7 @@ export class DriftSceneManager {
       this.oceanRenderer.setViewCenter(this.camera.position.x, this.camera.position.z);
       this.oceanRenderer.update(sky.waveTime, sky.spectralTime);
     }
+    this.advanceRaftMotion(worldFrozen ? 0 : dtSec, !this.localLifeBlocked);
     const hull = this.raftRenderer.getCurrentConstruct();
     let riders = this.mode === 'menu' ? 1 : 0;
     if (this.mode === 'room' && hull) {
@@ -1256,7 +1287,7 @@ export class DriftSceneManager {
     }
 
     const construct = this.raftRenderer.getCurrentConstruct();
-    if (!this.localLifeBlocked) this.controller.update(dtSec, construct);
+    if (!this.localLifeBlocked) this.controller.update(dtSec, construct, this.localRaftVelocity);
     const hud = this.controller.getHudState();
     let localMoving = false;
     let localSprinting = false;
