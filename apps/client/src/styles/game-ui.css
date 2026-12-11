@@ -65,6 +65,20 @@
   user-select: none;
 }
 
+/* Keep the 3D viewport native; only the GUI fits the logical desktop canvas. */
+.game-gui {
+  --gui-scale: 1;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(100% / var(--gui-scale));
+  height: calc(100% / var(--gui-scale));
+  transform: scale(var(--gui-scale));
+  transform-origin: top left;
+  container: game-gui / size;
+  pointer-events: none;
+}
+:where(.game-gui > *) { pointer-events: auto; }
+
 /* ---------- 3D 视口背景层 ---------- */
 .game-viewport {
   position: fixed;
@@ -1155,7 +1169,7 @@
 .studio-drawer {
   pointer-events: auto;
   width: min(356px, 92vw);
-  max-height: calc(100vh - 32px);
+  max-height: calc(100cqh - 32px);
   display: flex;
   flex-direction: column;
   background: var(--parchment-bg);
@@ -1401,7 +1415,7 @@
   transform: scale(1.1);
 }
 
-@media (max-width: 760px) {
+@container game-gui (max-width: 760px) {
   .title-screen {
     padding: 20px 22px;
   }
@@ -1453,7 +1467,7 @@
 .studio-weather-section > .studio-section { padding-top: 4px; }
 .studio-weather-section > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .studio-ocean-drop { align-items: end; }
-@media (max-width: 640px) {
+@container game-gui (max-width: 640px) {
   .studio-overlay--ocean { align-items: flex-end; padding: 8px; }
   .studio-overlay--ocean .studio-drawer { width: 100%; max-height: 58dvh; }
 }
@@ -1466,7 +1480,7 @@
   top: 16px;
   left: 50%;
   width: max-content;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100cqw - 32px);
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;

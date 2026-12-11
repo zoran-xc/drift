@@ -1,5 +1,5 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuthSession } from './use-auth-session.js';
 import { resumeLastRoom } from './net/room-client.js';
 import { RoomRecoveryNotice } from './ui/RoomRecoveryNotice.js';
@@ -39,6 +39,19 @@ export function App() {
   const setActiveModal = useAppStore((s) => s.setActiveModal);
   const setError = useAppStore((s) => s.setError);
   const setNotice = useAppStore((s) => s.setNotice);
+
+  const gui = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const overlay = gui.current!;
+    const fit = () => {
+      const { width, height } = overlay.parentElement!.getBoundingClientRect();
+      overlay.style.setProperty('--gui-scale', String(Math.min(1, width / 960, height / 540)));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(overlay.parentElement!);
+    return () => observer.disconnect();
+  }, []);
 
   useAuthSession();
 
@@ -139,59 +152,61 @@ export function App() {
       <GameViewport developerTab={developerTab} previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
         oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
 
-      {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
-      {inRoom ? <GameHud /> : activeModal === 'none' && <TitleMenu />}
+      <div className="game-gui" ref={gui}>
+        {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}
+        {inRoom ? <GameHud /> : activeModal === 'none' && <TitleMenu />}
 
-      {/* 统一二级浮层弹窗 */}
-      {activeModal === 'character' && !inRoom && <CharacterEditor onClose={() => setActiveModal('none')} />}
-      {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}
-      {activeModal === 'worlds' && <WorldsModal previewWorldId={selectedWorld?.worldId ?? null} onPreview={setWorldPreviewId}
-        onClose={() => { setWorldPreviewId(null); setActiveModal('none'); }} />}
-      {activeModal === 'join' && <JoinRoomModal onClose={() => setActiveModal('none')} />}
-      {activeModal === 'settings' && (
-        <SettingsModal onClose={() => setActiveModal('none')} onOpenDeveloper={() => {
-          setDeveloperTab('ocean');
-          setActiveModal('studio');
-        }} />
-      )}
-      {activeModal === 'studio' && (
-        <ActionStudioDrawer tab={developerTab} onTabChange={setDeveloperTab} ocean={oceanDebug}
-          onOceanChange={setOceanDebug} onClose={() => setActiveModal('settings')} />
-      )}
+        {/* 统一二级浮层弹窗 */}
+        {activeModal === 'character' && !inRoom && <CharacterEditor onClose={() => setActiveModal('none')} />}
+        {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}
+        {activeModal === 'worlds' && <WorldsModal previewWorldId={selectedWorld?.worldId ?? null} onPreview={setWorldPreviewId}
+          onClose={() => { setWorldPreviewId(null); setActiveModal('none'); }} />}
+        {activeModal === 'join' && <JoinRoomModal onClose={() => setActiveModal('none')} />}
+        {activeModal === 'settings' && (
+          <SettingsModal onClose={() => setActiveModal('none')} onOpenDeveloper={() => {
+            setDeveloperTab('ocean');
+            setActiveModal('studio');
+          }} />
+        )}
+        {activeModal === 'studio' && (
+          <ActionStudioDrawer tab={developerTab} onTabChange={setDeveloperTab} ocean={oceanDebug}
+            onOceanChange={setOceanDebug} onClose={() => setActiveModal('settings')} />
+        )}
 
-      <RoomRecoveryNotice />
+        <RoomRecoveryNotice />
 
-      {/* 右上角轻提示 Toast */}
-      {(error || notice) && (
-        <div className="toast-stack" data-inventory-safe role="status" aria-live="polite">
-          {error && (
-            <div className="toast toast--error">
-              <span>{error}</span>
-              <button
-                type="button"
-                className="toast-close"
-                aria-label={t("关闭错误提示")}
-                onClick={() => setError(null)}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-          )}
-          {notice && (
-            <div className="toast toast--notice">
-              <span>{notice}</span>
-              <button
-                type="button"
-                className="toast-close"
-                aria-label={t("关闭通知")}
-                onClick={() => setNotice(null)}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+        {/* 右上角轻提示 Toast */}
+        {(error || notice) && (
+          <div className="toast-stack" data-inventory-safe role="status" aria-live="polite">
+            {error && (
+              <div className="toast toast--error">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  className="toast-close"
+                  aria-label={t("关闭错误提示")}
+                  onClick={() => setError(null)}
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
+            )}
+            {notice && (
+              <div className="toast toast--notice">
+                <span>{notice}</span>
+                <button
+                  type="button"
+                  className="toast-close"
+                  aria-label={t("关闭通知")}
+                  onClick={() => setNotice(null)}
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

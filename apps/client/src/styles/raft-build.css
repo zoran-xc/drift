@@ -1,6 +1,6 @@
 .raft-build-menu {
-  --build-cell: clamp(22px, calc((100dvh - 68px) / 10), 43px);
-  --build-width: min(232px, 44vw);
+  --build-cell: clamp(22px, calc((100cqh - 68px) / 10), 43px);
+  --build-width: min(232px, 44cqw);
   --build-gap: 4px;
   --build-surface: color-mix(in srgb, var(--hud-ink) 92%, transparent);
   --build-line: color-mix(in srgb, var(--hud-bone) 20%, transparent);
@@ -65,7 +65,7 @@
   left: 100%;
   top: calc(5px + var(--build-row) * (var(--build-cell) + var(--build-gap)));
   width: max-content;
-  max-width: calc((100vw - var(--build-width)) / 2 - 8px);
+  max-width: calc((100cqw - var(--build-width)) / 2 - 8px);
   display: grid; justify-items: start; gap: 2px;
 }
 .raft-build-shapes, .raft-build-options {
@@ -118,7 +118,7 @@
 }
 .raft-build-wear { bottom: calc(50% + 18px); flex-direction: column; }
 .raft-build-wear progress { display: block; width: 100%; height: 3px; accent-color: var(--hud-accent-hot); }
-.raft-build-material { top: calc(50% + 18px); justify-content: center; flex-wrap: wrap; max-width: calc(100vw - 16px); }
+.raft-build-material { top: calc(50% + 18px); justify-content: center; flex-wrap: wrap; max-width: calc(100cqw - 16px); }
 .raft-build-cost { display: inline-flex; align-items: center; gap: 4px; }
 .raft-build-cost + .raft-build-cost { border-inline-start: 1px solid rgb(248 245 236 / .18); padding-inline-start: 6px; }
 .raft-build-quantity { color: #b0e4ba; }
@@ -126,7 +126,7 @@
 .raft-build-hint {
   position: fixed; top: calc(50% + 64px); left: 50%; transform: translateX(-50%);
   display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 10px;
-  width: max-content; max-width: calc(100vw - 16px); pointer-events: none;
+  width: max-content; max-width: calc(100cqw - 16px); pointer-events: none;
   font: var(--ui-weight-label) var(--ui-size-detail)/1.3 var(--hud-sans); white-space: nowrap;
 }
 .raft-build-hint > span { display: inline-flex; align-items: center; gap: 4px; }

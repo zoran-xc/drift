@@ -83,7 +83,7 @@
 .hud-dock {
   --gap: 5px;
   --tray-pad: 6px;
-  --slot: min(clamp(54px, 4.25vw, 65px), calc((100vw - var(--hud-safe) * 2 - var(--gap) * 8 - var(--tray-pad) * 2 - 2px) / 9));
+  --slot: min(clamp(54px, 4.25cqw, 65px), calc((100cqw - var(--hud-safe) * 2 - var(--gap) * 8 - var(--tray-pad) * 2 - 2px) / 9));
   --dock-w: calc(var(--slot) * 9 + var(--gap) * 8 + var(--tray-pad) * 2 + 2px);
   position: fixed;
   left: 50%;
@@ -246,7 +246,7 @@
   position: fixed;
   left: var(--hud-safe);
   bottom: calc(var(--hud-safe) + 124px);
-  width: min(420px, 34vw);
+  width: min(420px, 34cqw);
   pointer-events: none;
 }
 .hud-chat.is-open { pointer-events: auto; }
@@ -289,8 +289,8 @@
 }
 
 .hud-life-state { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; background: #08111bb0; pointer-events: auto; }
-.hud-life-panel { min-width: min(320px, 85vw); padding: 34px 38px; text-align: center; }
-.hud-life-panel h1 { margin: 0 0 .42em; font-size: clamp(27px, 4vw, 44px); }
+.hud-life-panel { min-width: min(320px, 85cqw); padding: 34px 38px; text-align: center; }
+.hud-life-panel h1 { margin: 0 0 .42em; font-size: clamp(27px, 4cqw, 44px); }
 .hud-life-panel p { margin: 0; opacity: .82; }
 .hud-life-actions { display: flex; justify-content: center; gap: 12px; margin-top: 24px; }
 .hud-life-actions button { background: #fff2; border: 0; color: inherit; padding: 9px 19px; border-radius: 3px; cursor: pointer; }

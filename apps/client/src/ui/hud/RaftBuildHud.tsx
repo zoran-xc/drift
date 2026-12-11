@@ -57,6 +57,10 @@ function representative(category: Group, shape?: string) {
 }
 
 const itemName = (id: string) => t(getItemDef(id)?.name ?? id);
+// Hit-testing stays in real viewport pixels; only the displayed cursor is scaled.
+const cursorTransform = ({ x, y }: { x: number; y: number }) =>
+  `translate(calc(${x}px / var(--gui-scale)), calc(${y}px / var(--gui-scale)))`;
+
 const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !s.inventoryOpen && !s.chatOpen
   && !s.roomRecovery && s.activeModal === 'none';
 const cancel = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
@@ -148,7 +152,7 @@ export function RaftBuildHud() {
       const p = point.current;
       p.x = Math.max(0, Math.min(window.innerWidth - 1, p.x + e.movementX));
       p.y = Math.max(0, Math.min(window.innerHeight - 1, p.y + e.movementY));
-      if (cursor.current) cursor.current.style.transform = `translate(${p.x}px, ${p.y}px)`;
+      if (cursor.current) cursor.current.style.transform = cursorTransform(p);
       updateHover();
     }
     function scroll(e: WheelEvent) {
@@ -295,7 +299,7 @@ export function RaftBuildHud() {
             </div>}
         </div>
       </div>
-      <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: `translate(${point.current.x}px,${point.current.y}px)` }} />
+      <div ref={cursor} className="raft-build-cursor" aria-hidden="true" style={{ transform: cursorTransform(point.current) }} />
     </>}
   </>;
 }

@@ -1,13 +1,13 @@
 .inventory-layer {
-  --inventory-inset: clamp(20px, 4vw, 76px);
-  --inventory-pad: clamp(16px, 1.9vw, 32px);
-  --inventory-gap: clamp(10px, 1.6vw, 28px);
+  --inventory-inset: clamp(20px, 4cqw, 76px);
+  --inventory-pad: clamp(16px, 1.9cqw, 32px);
+  --inventory-gap: clamp(10px, 1.6cqw, 28px);
   position: fixed;
   inset: 0;
   z-index: 38;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: clamp(18px, 4vh, 52px) var(--inventory-inset);
+  padding: clamp(18px, 4cqh, 52px) var(--inventory-inset);
   pointer-events: auto;
   color: var(--hud-bone);
   background: linear-gradient(115deg, rgb(8 17 23 / .86), rgb(11 25 33 / .60) 58%, rgb(6 15 22 / .70));
@@ -28,11 +28,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0 clamp(14px, 2.5vh, 28px);
+  padding: 0 0 clamp(14px, 2.5cqh, 28px);
   border-bottom: 1px solid rgb(248 245 236 / .17);
   pointer-events: auto;
 }
-.inventory-header .dx-title { font-size: clamp(28px, 3.15vw, 48px); }
+.inventory-header .dx-title { font-size: clamp(28px, 3.15cqw, 48px); }
 .inventory-close {
   display: grid;
   place-items: center;
@@ -53,7 +53,7 @@
   display: grid;
   gap: var(--inventory-gap);
   align-items: stretch;
-  padding-block: clamp(22px, 5vh, 72px);
+  padding-block: clamp(22px, 5cqh, 72px);
   pointer-events: auto;
 }
 .inventory-layout {
@@ -83,7 +83,7 @@
   min-height: 35px;
 }
 .inventory-personal .dx-menu-tab { padding: 7px 4px; }
-.inventory-side-panel { min-width: 0; min-height: 0; height: clamp(310px, 46vh, 480px); }
+.inventory-side-panel { min-width: 0; min-height: 0; height: clamp(310px, 46cqh, 480px); }
 .inventory-player {
   display: flex;
   flex-direction: column;
@@ -94,7 +94,7 @@
   height: 100%;
 }
 .inventory-player h3 {
-  font: var(--ui-weight-strong) clamp(var(--ui-size-action), 1.35vw, var(--ui-size-section))/1.25 var(--hud-sans);
+  font: var(--ui-weight-strong) clamp(var(--ui-size-action), 1.35cqw, var(--ui-size-section))/1.25 var(--hud-sans);
   text-align: center;
   margin: 0;
   white-space: nowrap;
@@ -105,7 +105,7 @@
   min-height: 0;
   min-width: 0;
   display: grid;
-  grid-template-columns: clamp(36px, 4vw, 48px) minmax(0, 1fr) clamp(36px, 4vw, 48px);
+  grid-template-columns: clamp(36px, 4cqw, 48px) minmax(0, 1fr) clamp(36px, 4cqw, 48px);
   align-items: center;
   justify-items: center;
   gap: 5px;
@@ -114,7 +114,7 @@
 .inventory-equipment { display: grid; width: 100%; gap: 8px; }
 .inventory-portrait {
   width: 100%;
-  height: clamp(150px, 27vh, 222px);
+  height: clamp(150px, 27cqh, 222px);
   max-height: 100%;
   min-width: 0;
   filter: drop-shadow(1px 5px 6px rgb(0 0 0 / .30));
@@ -123,9 +123,9 @@
 .inventory-vitals { display: grid; gap: 7px; width: min(100%, 210px); margin-inline: auto; }
 .inventory-vitals .vital { gap: 6px; }
 .inventory-vitals .vital-bar { height: 9px; }
-.vital-label { white-space: nowrap; font: var(--ui-weight-label) clamp(var(--ui-size-count), 1vw, var(--ui-size-body))/1 var(--hud-sans); color: var(--hud-bone-dim); }
+.vital-label { white-space: nowrap; font: var(--ui-weight-label) clamp(var(--ui-size-count), 1cqw, var(--ui-size-body))/1 var(--hud-sans); color: var(--hud-bone-dim); }
 .inventory-grid {
-  --inventory-slot-gap: clamp(5px, .68vw, 12px);
+  --inventory-slot-gap: clamp(5px, .68cqw, 12px);
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--inventory-slot-gap);
@@ -141,8 +141,8 @@
   grid-template-columns: repeat(9, minmax(0, 1fr));
 }
 .inventory-cargo { width: min(100%, 480px); margin-inline: auto; }
-.inventory-items h3 { margin: 0 0 12px; font-size: clamp(var(--ui-size-label), 1.15vw, var(--ui-size-heading)); letter-spacing: .06em; }
-.inventory-items .inventory-hand-label { margin-top: clamp(17px, 2.4vh, 30px); }
+.inventory-items h3 { margin: 0 0 12px; font-size: clamp(var(--ui-size-label), 1.15cqw, var(--ui-size-heading)); letter-spacing: .06em; }
+.inventory-items .inventory-hand-label { margin-top: clamp(17px, 2.4cqh, 30px); }
 .inventory-slot {
   position: relative;
   min-width: 0;
@@ -166,25 +166,25 @@
 .inventory-slot img { width: min(72%, 55px); height: auto; pointer-events: none; }
 .inventory-slot img[data-item-art='model'] { width: 96%; }
 .inventory-slot:has(.inventory-count) img[data-item-art='model'] { translate: -2% -2%; }
-.inventory-slot-key, .inventory-count { position: absolute; font: var(--ui-weight-strong) clamp(var(--ui-size-count), 1vw, var(--ui-size-action))/1 var(--hud-num); font-variant-numeric: tabular-nums; pointer-events: none; }
+.inventory-slot-key, .inventory-count { position: absolute; font: var(--ui-weight-strong) clamp(var(--ui-size-count), 1cqw, var(--ui-size-action))/1 var(--hud-num); font-variant-numeric: tabular-nums; pointer-events: none; }
 .inventory-slot-key { top: 6px; left: 6px; color: var(--hud-bone-faint); }
-.inventory-count { z-index: 1; right: 4px; bottom: 4px; font-size: clamp(var(--ui-size-detail), 1.3vw, var(--ui-size-action)); text-shadow: var(--hud-text-shadow); }
+.inventory-count { z-index: 1; right: 4px; bottom: 4px; font-size: clamp(var(--ui-size-detail), 1.3cqw, var(--ui-size-action)); text-shadow: var(--hud-text-shadow); }
 .inventory-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding-top: clamp(12px, 2.5vh, 24px);
+  padding-top: clamp(12px, 2.5cqh, 24px);
   border-top: 1px solid rgb(248 245 236 / .17);
   color: var(--hud-bone-dim);
-  font: var(--ui-weight-label) clamp(var(--ui-size-detail), 1vw, var(--ui-size-action))/1.35 var(--hud-sans);
+  font: var(--ui-weight-label) clamp(var(--ui-size-detail), 1cqw, var(--ui-size-action))/1.35 var(--hud-sans);
   pointer-events: auto;
 }
 .inventory-footer .dx-hints { gap: 18px; font-size: inherit; letter-spacing: 0; }
 .inventory-footer .dx-hints > span { gap: 7px; white-space: nowrap; }
 .inventory-personal:has(.inventory-craft-dock) .inventory-side-panel {
   height: auto;
-  min-height: clamp(290px, 46vh, 425px);
+  min-height: clamp(290px, 46cqh, 425px);
 }
 .inventory-craft-dock { height: 100%; min-width: 0; display: flex; pointer-events: auto; }
 .inventory-craft-dock > * { flex: 1; min-height: 0; }
@@ -209,21 +209,21 @@
 .inventory-ghost > span { position: absolute; top: 100%; margin-top: 10px; white-space: nowrap; color: var(--hud-accent-hot); font-size: var(--ui-size-body); }
 /* Keep the close control and notification independently reachable. */
 .game-shell:has(.inventory-layer) .toast-stack {
-  top: calc(clamp(18px, 4vh, 52px) + 59px);
-  right: clamp(20px, 4vw, 76px);
+  top: calc(clamp(18px, 4cqh, 52px) + 59px);
+  right: clamp(20px, 4cqw, 76px);
 }
-@media (max-width: 980px) {
+@container game-gui (max-width: 980px) {
   .inventory-layer { --inventory-inset: 22px; --inventory-pad: 14px; --inventory-gap: 12px; }
 }
-@media (max-width: 690px) {
+@container game-gui (max-width: 690px) {
   .inventory-layer { --inventory-inset: 12px; }
   .inventory-content { padding-block: 18px; }
   .inventory-layout { grid-template-columns: minmax(0, 1fr); }
   .inventory-side-panel { height: 290px; }
   .inventory-character { grid-template-columns: 39px minmax(0, 1fr) 39px; }
-  .inventory-portrait { height: min(180px, 26vh); }
+  .inventory-portrait { height: min(180px, 26cqh); }
 }
-@media (max-width: 420px) {
+@container game-gui (max-width: 420px) {
   .inventory-slot-key { top: 2px; left: 2px; font-size: var(--ui-size-key); }
   .inventory-count { bottom: 2px; right: 2px; font-size: var(--ui-size-key); }
   .inventory-footer { flex-wrap: wrap; }

@@ -196,7 +196,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
             <DxHints items={[[keys.toggleInventory, t('关闭背包')], ['Escape', t('关闭')]]} />
         </footer>
       </div>
-      {ghost && <div className="inventory-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
+      {ghost && <div className="inventory-ghost" style={{ left: `calc(${ghost.x}px / var(--gui-scale))`, top: `calc(${ghost.y}px / var(--gui-scale))` }} aria-hidden="true">
         <ItemBadge itemId={ghost.item.itemId} size={52} />
         {ghost.item.count > 1 && <strong>×{ghost.item.count}</strong>}
         {ghost.outside && <span>{t('松开丢弃，Shift 丢出原物')}</span>}
