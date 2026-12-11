@@ -1,10 +1,12 @@
 import { GAME_CONFIG } from '../config/game-config.js';
 import { BLOCK_REGISTRY, OLD_WOOD_DECK } from '../registries/blocks.js';
+import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
+import { getRaftStructureVolumes, isDeckShape, RAFT_DECK_TOP_Y } from './raft-construction-geometry.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 
 /** 木筏甲板顶部局部高度（与客户端木筏渲染几何对齐） */
-export const RAFT_DECK_TOP_Y = 0.11;
+export { RAFT_DECK_TOP_Y } from './raft-construction-geometry.js';
 const FOUNDATION_BOTTOM_Y = -0.09;
 const CONTACT_EPSILON = 0.0000001;
 const CROUCH_HEIGHT = 1.25;
@@ -19,7 +21,7 @@ export const getPlayerEyeHeight = (p?: PlayerPosture) =>
     : p === 'crouch-low' ? .81 : p === 'crouch' ? 1.15 : GAME_CONFIG.PLAYER_EYE_HEIGHT;
 
 export function isRaftFoundation(typeId: string): boolean {
-  return typeId === OLD_WOOD_DECK || typeId === 'wood_foundation' || typeId === 'foundation';
+  return typeId === OLD_WOOD_DECK || isDeckShape(getRaftBuildEntry(typeId)?.shape);
 }
 
 export function getConstructGridSize(construct: ConstructData): number {
@@ -76,7 +78,13 @@ export function isPositionOverRaft(
   for (let gx = minGx; gx <= maxGx; gx++) {
     for (let gz = minGz; gz <= maxGz; gz++) {
       const key = `${gx},0,${gz}`;
-      if (construct.blocks[key]) {
+      const block = construct.blocks[key];
+      if (block && isRaftFoundation(block.typeId)) {
+        if (getRaftBuildEntry(block.typeId)?.shape==='tri-deck') {
+          const boxes=getRaftStructureVolumes(key,block,size)??[];
+          if(boxes.some(v=>Math.hypot(distanceToInterval(localX,v.minX,v.maxX),distanceToInterval(localZ,v.minZ,v.maxZ))<=radius)) return true;
+          continue;
+        }
         const tileMinX = gx * size - half;
         const tileMaxX = gx * size + half;
         const tileMinZ = gz * size - half;
@@ -110,7 +118,7 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
   for (let gx = minX; gx <= maxX; gx++) for (let gz = minZ; gz <= maxZ; gz++) {
     for (let gy = Math.floor(y / size) - 1; gy <= Math.ceil((y + GAME_CONFIG.PLAYER_HEIGHT) / size); gy++) {
       const block = construct.blocks[`${gx},${gy},${gz}`];
-      if (!block || BLOCK_REGISTRY[block.typeId]?.solid === false) continue;
+      if (!block || block.typeId.startsWith('build_') || BLOCK_REGISTRY[block.typeId]?.solid === false) continue;
       const { width, bottom } = getRaftBlockDimensions(block.typeId, size);
       const gap = getRaftBlockGridOffsetY(gy, size, block) + bottom - y;
       if (gap <= .05 || gap >= headroom) continue; // A wall or the floor isn't a ceiling.
@@ -118,6 +126,15 @@ export function getRaftHeadroom(construct: ConstructData | null | undefined, fee
       const nx = distanceToInterval(x, gx * size - half, gx * size + half);
       const nz = distanceToInterval(z, gz * size - half, gz * size + half);
       if (nx * nx + nz * nz < radius * radius - CONTACT_EPSILON) headroom = gap;
+    }
+  }
+  for (const [key,block] of Object.entries(construct.blocks)) {
+    if(!block.typeId.startsWith('build_')) continue;
+    for (const v of getRaftStructureVolumes(key,block,size)??[]) {
+      const gap=v.minY-y;
+      if(gap<=.05||gap>=headroom) continue;
+      const a=distanceToInterval(x,v.minX,v.maxX),b=distanceToInterval(z,v.minZ,v.maxZ);
+      if(a*a+b*b<radius*radius-CONTACT_EPSILON) headroom=gap;
     }
   }
   return headroom;
@@ -159,6 +176,8 @@ export function resolveRaftMovement(
   let nextY = target.y - oy;
   const volumes = Object.entries(construct.blocks).flatMap(([key, block]) => {
     if (!block || typeof block.typeId !== 'string' || BLOCK_REGISTRY[block.typeId]?.solid === false) return [];
+    const modeled=getRaftStructureVolumes(key,block,size);
+    if (modeled) return modeled;
     const [gridX, gridY, gridZ] = key.split(',');
     const gx = Number(gridX);
     const gy = Number(gridY);
@@ -240,7 +259,7 @@ export function getRaftSpawnPoint(construct: ConstructData | null | undefined): 
     const gx = Number(parts[0]);
     const gy = Number(parts[1]);
     const gz = Number(parts[2]);
-    if (gy === 0 && Number.isFinite(gx) && Number.isFinite(gz)) {
+    if (parts.length===3 && gy === 0 && Number.isFinite(gx) && Number.isFinite(gz) && isRaftFoundation(construct.blocks[key]?.typeId??'')) {
       sumX += gx * size;
       sumZ += gz * size;
       count += 1;

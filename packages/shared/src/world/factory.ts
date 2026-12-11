@@ -5,7 +5,7 @@ import { isParcelResource, isWearableItem, ITEM_REGISTRY, LEGACY_RESOURCE_STACK_
 import type { ConstructData, Vec3, PlayerSaveData, WorldDropSaveData, WorldSnapshot } from '../types/world.js';
 
 import { getInitialRaftSpawnPoint } from './raft-stand.js';
-import { normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
+import { normalizePontoonSupport, normalizeShipCore, STARTER_SHIP_CORE } from './ship-core.js';
 import { getWorldDropBody, splitWorldDropCount } from './world-drop.js';
 import { FLOTSAM_SPAWN_CONFIG } from './flotsam-spawn.js';
 import { FLOTSAM_SEEDS, isFlotsamKind, STARTER_FLOTSAM_PENDING, type FlotsamSaveData } from './flotsam.js';
@@ -95,6 +95,7 @@ export function createStarterShipConstruct(): ConstructData {
     kind: 'ship',
     shipCore: { ...STARTER_SHIP_CORE },
     gridSize: 1,
+    pontoonSupportVersion: 1,
     name: '初始浮木',
     origin: { x: 0, y: GAME_CONFIG.SEA_LEVEL, z: 0 },
     yaw: 0,
@@ -102,8 +103,8 @@ export function createStarterShipConstruct(): ConstructData {
     blocks: {
       '0,0,0': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
       '1,0,0': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
-      '0,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
-      '1,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100 },
+      '0,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100, pontoons: 3 },
+      '1,0,1': { typeId: OLD_WOOD_DECK, rotation: 0, hp: 100, pontoons: 3 },
     },
   };
 }
@@ -194,9 +195,9 @@ export function migrateWorldSnapshot(raw: unknown): WorldSnapshot {
     dayTime: typeof data.dayTime === 'number' && Number.isFinite(data.dayTime) ? data.dayTime : 0.25,
     ...(typeof data.worldTimeMs === 'number' && Number.isFinite(data.worldTimeMs) && data.worldTimeMs >= 0
       ? { worldTimeMs: data.worldTimeMs } : {}),
-    constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizeShipCore({
+    constructs: Array.isArray(data.constructs) ? data.constructs.map(ship => ship ? normalizePontoonSupport(normalizeShipCore({
       ...ship, blocks: Object.fromEntries(Object.entries(ship.blocks ?? {}).filter(([, block]) => block?.typeId !== 'deck_lantern')),
-    }) : ship) : [createStarterShipConstruct()],
+    })) : ship) : [createStarterShipConstruct()],
     ...(drops ? { drops } : {}),
     ...(flotsam ? { flotsam } : {}),
     ...(typeof data.nextFlotsamEmergenceAt === 'number' && Number.isFinite(data.nextFlotsamEmergenceAt)

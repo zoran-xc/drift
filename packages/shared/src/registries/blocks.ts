@@ -1,3 +1,5 @@
+import { RAFT_BUILD_CATALOG, RAFT_BUILD_MATERIAL_STATS } from './raft-build-catalog.js';
+
 export interface BlockDef {
   id: string;
   name: string;
@@ -69,6 +71,15 @@ export const BLOCK_REGISTRY: Record<string, BlockDef> = {
     heightScale: 0.72,
   },
 };
+
+for (const entry of RAFT_BUILD_CATALOG) {
+  if (BLOCK_REGISTRY[entry.id]) continue;
+  const material = RAFT_BUILD_MATERIAL_STATS[entry.material];
+  BLOCK_REGISTRY[entry.id] = {
+    id:entry.id,name:entry.name,maxHp:material.hp,solid:true,colorHex:material.color,
+    heightScale:1,installedMassKg:Math.max(2,entry.costs.reduce((mass,c)=>mass+(c.item==='plank'?3:c.item==='nail'?.15:.5)*c.count,0)*material.weight),
+  };
+}
 
 export function getBlockDef(blockId: string): BlockDef | undefined {
   return BLOCK_REGISTRY[blockId];

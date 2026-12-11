@@ -1,3 +1,5 @@
+import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
+import { parseRaftConstructionKey, RAFT_CONSTRUCTION_MAX_LAYER } from './raft-construction-geometry.js';
 import { getBlockDef } from '../registries/blocks.js';
 import type { BlockData, ConstructData, ShipCoreData, Vec3 } from '../types/world.js';
 import { getConstructGridSize, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
@@ -76,12 +78,24 @@ export function setRaftBlockSafely(
   const core = getShipCoreAddress(ship);
   const onCoreColumn = core?.gx === gx && core.gz === gz;
   if (onCoreColumn) {
-    if (gy === 0 && (!next || !isRaftFoundation(next.typeId) || next.hp !== deckMaxHp(next.typeId))) return false;
+    if (gy === 0 && (!next || !isRaftFoundation(next.typeId) || next.hp !== Math.round(deckMaxHp(next.typeId) * (next.meta?.reinforced === true ? 1.3 : 1)))) return false;
     if (gy >= 1 && gy <= SHIP_FLAG_RESERVED_LAYERS && next) return false;
   }
   if (next) ship.blocks[key] = next;
   else delete ship.blocks[key];
   if (core && !ship.shipCore) ship.shipCore = core;
+  return true;
+}
+
+export function setRaftConstructionBlockSafely(ship: ConstructData,key:string,next:BlockData|null):boolean {
+  const address=parseRaftConstructionKey(key);
+  if (!address) return false;
+  const {gx,gy,gz,slot}=address;
+  if (!slot) return setRaftBlockSafely(ship,gx,gy,gz,next);
+  if (gy < 0 || gy > RAFT_CONSTRUCTION_MAX_LAYER || isShipFlagReservedCell(ship,gx,Math.max(1,gy),gz)) return false;
+  if (next && !getRaftBuildEntry(next.typeId)) return false;
+  if (next) ship.blocks[key] = next;
+  else delete ship.blocks[key];
   return true;
 }
 
@@ -93,6 +107,18 @@ export function normalizeShipCore(ship: ConstructData): ConstructData {
   const existing = ship.blocks[key];
   const deck = existing && isRaftFoundation(existing.typeId)
     ? existing : { typeId: 'foundation', rotation: 0 as const, hp: deckMaxHp('foundation') };
-  const hp = deckMaxHp(deck.typeId);
+  const hp = Math.round(deckMaxHp(deck.typeId) * (deck.meta?.reinforced === true ? 1.3 : 1));
   return { ...ship, shipCore: core, blocks: { ...ship.blocks, [key]: { ...deck, hp } } };
+}
+
+export function normalizePontoonSupport(ship:ConstructData):ConstructData {
+  if (ship.kind!=='ship'||ship.pontoonSupportVersion===1) return ship;
+  const blocks={...ship.blocks};
+  const deckKeys=Object.keys(blocks).filter(k=>parseRaftConstructionKey(k)?.gy===0&&isRaftFoundation(blocks[k]!.typeId));
+  if (!deckKeys.some(k=>!!blocks[k]!.pontoons)) {
+    const core=getShipCoreAddress(ship), coreKey=core?`${core.gx},0,${core.gz}`:'';
+    const order=deckKeys.sort((a,b)=>Number(a===coreKey)-Number(b===coreKey)||a.localeCompare(b,'en'));
+    for (const key of order.slice(0,2)) blocks[key]={...blocks[key]!,pontoons:3};
+  }
+  return {...ship,blocks,pontoonSupportVersion:1};
 }

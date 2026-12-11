@@ -2,6 +2,7 @@ import {
   getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY,
   isRaftFoundation, RAFT_DECK_TOP_Y,
 } from './raft-collision.js';
+import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
 import { getShipCoreAddress, getShipFlagLocal } from './ship-core.js';
 import { GAME_CONFIG } from '../config/game-config.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
@@ -19,10 +20,11 @@ export function findClearRaftStand(ship: ConstructData, near?: Vec3, occupants: 
     if (![gx, gy, gz].every(Number.isSafeInteger)) continue;
     if (gy === 0 && isRaftFoundation(block.typeId)) {
       const x = gx * grid, z = gz * grid;
+      if (getRaftBuildEntry(block.typeId)?.shape==='tri-deck') continue;
       tiles.push({ x, y: RAFT_DECK_TOP_Y, z });
       centerX += x;
       centerZ += z;
-    } else {
+    } else if (!cell.includes(',edge-') && !cell.endsWith(',post') && !cell.includes(',beam-') && !cell.endsWith(',roof')) {
       const base = getRaftBlockGridOffsetY(gy, grid, block);
       const { bottom, top } = getRaftBlockDimensions(block.typeId, grid);
       if (base + bottom < RAFT_DECK_TOP_Y + GAME_CONFIG.PLAYER_HEIGHT && base + top > RAFT_DECK_TOP_Y) occupied.add(`${gx},${gz}`);

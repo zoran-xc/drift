@@ -31,3 +31,5 @@ export * from './world/terrain.js';
 export * from './world/factory.js';
 export * from './world/raft-building.js';
 export * from './registries/crafting-recipes.js';
+export * from './registries/raft-build-catalog.js';
+export * from './world/raft-construction-geometry.js';

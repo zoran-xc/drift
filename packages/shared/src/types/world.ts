@@ -41,9 +41,11 @@ export interface ConstructData {
   radius: number;
   /** Absent on legacy saves: those worlds keep their original 1.5 m grid. */
   gridSize?: 1;
+  /** Marks a ship already migrated to independent pontoon support. */
+  pontoonSupportVersion?: 1;
   /** The flag-bearing deck remains at this address through every modification. */
   shipCore?: ShipCoreData;
-  /** key 格式为 "gx,gy,gz" 局部整数坐标 */
+  /** Raft-local integer cell; non-deck pieces append a canonical mount slot. */
   blocks: Record<string, BlockData>;
 }
 

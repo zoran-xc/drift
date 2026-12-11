@@ -5,11 +5,10 @@ import { isRaftFoundation } from './raft-collision.js';
 
 /** Tuning values, not real material specifications. */
 export const RAFT_WEIGHT = {
-  plankKg: 3, deckPlanks: 4, deckBuoyancyKg: 42,
+  plankKg: 3, deckPlanks: 4, deckBuoyancyKg: 0,
   pontoonKg: 4, pontoonBuoyancyKg: 50, riderKg: 75,
 } as const;
 const DECK_BOTTOM = -.09;
-const DECK_TOP = .11;
 export const PONTOON_CENTER_Y = -.29;
 export const PONTOON_RADIUS = .205;
 const SAFE_WATERLINE = .075;
@@ -19,8 +18,9 @@ export function getConstructBuoyancy(construct: ConstructData, riders = 0) {
   let decks = 0, pontoons = 0;
   for (const [key, block] of Object.entries(construct.blocks)) {
     if (!block) continue;
+    if (block.meta?.reinforced === true) massKg += 8;
     if (isRaftFoundation(block.typeId)) {
-      massKg += RAFT_WEIGHT.plankKg * RAFT_WEIGHT.deckPlanks;
+      massKg += BLOCK_REGISTRY[block.typeId]?.installedMassKg ?? RAFT_WEIGHT.plankKg * RAFT_WEIGHT.deckPlanks;
       if (construct.kind === 'ship' && Number(key.split(',')[1]) === 0) {
         decks += 1;
         const mask = pontoonMask(block);
@@ -33,8 +33,7 @@ export function getConstructBuoyancy(construct: ConstructData, riders = 0) {
   const at = (waterline: number) => {
     const t = fraction((waterline - PONTOON_CENTER_Y + PONTOON_RADIUS) / (2 * PONTOON_RADIUS));
     const round = t * t * (3 - 2 * t);
-    return decks * RAFT_WEIGHT.deckBuoyancyKg * fraction((waterline - DECK_BOTTOM) / (DECK_TOP - DECK_BOTTOM))
-      + pontoons * RAFT_WEIGHT.pontoonBuoyancyKg * round;
+    return pontoons * RAFT_WEIGHT.pontoonBuoyancyKg * round;
   };
   // Preserve a walkable deck on overload. Actual waves remain a visual transform.
   let lo = pontoons ? PONTOON_CENTER_Y - PONTOON_RADIUS : DECK_BOTTOM;
