@@ -36,7 +36,7 @@ export class FirstPersonBody {
   public hookCharge = 0;
   public hookActive = false;
 
-  public getHookRopeOrigin(out: Vector3): boolean { return getPlayerHookRopeOrigin(this.group, out); }
+  public getHookRopeOrigin(out: Vector3, direction?: Vector3): boolean { return getPlayerHookRopeOrigin(this.group, out, direction); }
 
   public constructor(private readonly camera: PerspectiveCamera) {
     this.group.name = 'first-person-body';
