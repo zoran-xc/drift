@@ -2,6 +2,8 @@ import { localizeServerText } from '../i18n/server-text.js';
 import { t } from '../i18n/language.js';
 import type {
   ApiErrorResponse,
+  AccountCharacterResponse,
+  AvatarDNA,
   AuthMeResponse,
   AuthResponse,
   RoomResolveResponse,
@@ -133,4 +135,19 @@ export async function resolveRoomCode(roomCode: string): Promise<RoomResolveResp
     `/api/rooms/${encodeURIComponent(normalized)}`,
     { method: 'GET' },
   );
+}
+
+export function fetchAccountCharacter(token: string): Promise<AccountCharacterResponse> {
+  return requestJson('/api/auth/character', {
+    method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(5500),
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function putAccountCharacter(token: string, character: AvatarDNA): Promise<AccountCharacterResponse> {
+  return requestJson('/api/auth/character', {
+    method: 'PUT', signal: AbortSignal.timeout(6500),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(character),
+  });
 }

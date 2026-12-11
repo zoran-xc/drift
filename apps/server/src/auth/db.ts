@@ -1,3 +1,4 @@
+import { sanitizeAccountCharacter, type AvatarDNA } from '@drift/shared';
 import { Pool } from 'pg';
 import { serverConfig } from '../config.js';
 
@@ -50,6 +51,7 @@ export async function initAuthDb(): Promise<void> {
     )
   `);
   await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT');
+  await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS character_appearance JSONB');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (email)');
 }
 
@@ -98,4 +100,19 @@ export async function closeAuthDb(): Promise<void> {
     await pool.end();
     pool = null;
   }
+}
+
+/** Undefined distinguishes a removed account from an existing account with no appearance. */
+export async function findAccountCharacter(id: string): Promise<AvatarDNA | null | undefined> {
+  const { rows } = await getPool().query<{ character_appearance: unknown }>(
+    'SELECT character_appearance FROM users WHERE id = $1 LIMIT 1', [id],
+  );
+  return rows.length ? sanitizeAccountCharacter(rows[0]!.character_appearance) : undefined;
+}
+
+export async function writeAccountCharacter(id: string, appearance: AvatarDNA): Promise<boolean> {
+  const result = await getPool().query(
+    'UPDATE users SET character_appearance = $2::JSONB WHERE id = $1', [id, JSON.stringify(appearance)],
+  );
+  return result.rowCount === 1;
 }

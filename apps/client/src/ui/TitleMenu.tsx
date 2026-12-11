@@ -4,7 +4,7 @@ import { clearStoredToken } from '../net/api.js';
 import { cancelRoomRecovery, createHostedRoom, joinRoomByCode } from '../net/room-client.js';
 import { readRecentPlay } from '../storage/recent-play.js';
 import { useAppStore } from '../stores/app-store.js';
-import { useAvatarStore } from '../stores/avatar-store.js';
+import { readSavedCharacterFor } from '../stores/account-character-store.js';
 import { formatTimestamp } from './format.js';
 import {
   CompassIcon,
@@ -38,14 +38,14 @@ export function TitleMenu() {
       return;
     }
     if (lastRoom) {
-      await joinRoomByCode(token, lastRoom.roomCode, useAvatarStore.getState().dna);
+      await joinRoomByCode(token, lastRoom.roomCode, readSavedCharacterFor(user.id));
       return;
     }
     if (!lastWorld) {
       setActiveModal('worlds');
       return;
     }
-    await createHostedRoom(token, lastWorld, useAvatarStore.getState().dna);
+    await createHostedRoom(token, lastWorld, readSavedCharacterFor(user.id));
   }
 
   function handleOpenWorlds(): void {
@@ -77,7 +77,10 @@ export function TitleMenu() {
         {user ? (
           <div className="dx-sailor">
             <UserIcon size={15} />
-            <span className="dx-sailor-name">{user.id === 'drift-local-developer' ? t('本地海员') : user.username}</span>
+            <button type="button" className="dx-sailor-name character-menu-entry"
+              title={t('我的角色')} onClick={() => setActiveModal('character')}>
+              {user.id === 'drift-local-developer' ? t('本地海员') : user.username}
+            </button>
             <span className="dx-sailor-sep" aria-hidden="true" />
             <button
               type="button"

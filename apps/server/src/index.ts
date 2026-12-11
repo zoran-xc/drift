@@ -23,6 +23,7 @@ async function bootstrap(): Promise<void> {
     origin: serverConfig.localDevLogin && !configuredOrigins.includes('*')
       ? [...configuredOrigins, LOOPBACK_ORIGIN]
       : serverConfig.corsOrigin,
+    methods: ['GET', 'HEAD', 'POST', 'PUT'],
     credentials: true,
   });
 

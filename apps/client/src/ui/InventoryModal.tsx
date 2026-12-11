@@ -3,7 +3,8 @@ import { EQUIPMENT_SLOTS, GAME_CONFIG, HOTBAR_ACTIONS, formatKeyCode, getItemDef
 import { t } from '../i18n/language.js';
 import { sendCraftRecipe, sendInventoryDrop, sendInventoryEquipmentMove, sendInventoryMove } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
-import { useAvatarStore } from '../stores/avatar-store.js';
+import { DEFAULT_AVATAR_DNA } from '@drift/shared';
+import { useAccountCharacterStore } from '../stores/account-character-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import { InventoryPortrait } from './InventoryPortrait.js';
 import { CraftingPanel } from './CraftingPanel.js';
@@ -26,7 +27,10 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
   const equipment = useAppStore((s) => s.equipment);
   const legacySlots = inventory.flatMap((item, slot) => item && slot >= GAME_CONFIG.INVENTORY_SIZE ? [slot] : []);
   const username = useAppStore((s) => s.user?.username);
-  const avatar = useAvatarStore((s) => s.dna);
+  const userId = useAppStore((s) => s.user?.id);
+  const roomAppearance = useAppStore((s) => s.players.find((p) => p.userId === userId)?.avatarDna);
+  const accountAppearance = useAccountCharacterStore((s) => s.userId === userId ? s.saved : null);
+  const avatar = roomAppearance ?? accountAppearance ?? DEFAULT_AVATAR_DNA;
   const selectedHotbar = useAppStore((s) => s.selectedHotbar);
   const keys = useSettingsStore((s) => s.settings.keyBindings);
 

@@ -15,7 +15,7 @@ import {
   saveWorld,
 } from '../storage/world-db.js';
 import { useAppStore } from '../stores/app-store.js';
-import { useAvatarStore } from '../stores/avatar-store.js';
+import { readSavedCharacterFor } from '../stores/account-character-store.js';
 import { formatError, formatTimestamp } from './format.js';
 import { DxSelect } from './kit/Select.js';
 import { MenuPage } from './MenuPage.js';
@@ -175,7 +175,7 @@ export function WorldsModal({ onClose, previewWorldId, onPreview }: ModalProps &
       setActiveModal('auth');
       return;
     }
-    await createHostedRoom(token, snapshot, useAvatarStore.getState().dna);
+    await createHostedRoom(token, snapshot, readSavedCharacterFor(useAppStore.getState().user?.id));
   }
 
   async function handleDelete(snapshot: WorldSnapshot): Promise<void> {
@@ -317,7 +317,7 @@ export function JoinRoomModal({ onClose }: ModalProps) {
       setActiveModal('auth');
       return;
     }
-    await joinRoomByCode(token, code, useAvatarStore.getState().dna);
+    await joinRoomByCode(token, code, readSavedCharacterFor(useAppStore.getState().user?.id));
   }
 
   return (

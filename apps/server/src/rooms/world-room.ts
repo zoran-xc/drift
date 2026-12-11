@@ -38,6 +38,7 @@ import {
   getWorldDropBody,
   migrateWorldSnapshot,
   sanitizeAvatarDNA,
+  type AvatarDNA,
   type ChatBroadcastPayload,
   type CraftRecipeRejection,
   type InventorySyncPayload,
@@ -60,6 +61,7 @@ import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { tryCraftInventoryRecipe } from '../systems/crafting-system.js';
 import { normalizeEquipment } from '../systems/inventory-equipment-system.js';
 import { getSafeItemDef, normalizeInventory, removeItemFromSlot } from '../systems/inventory-system.js';
+import { findAccountCharacter } from '../auth/db.js';
 import { LOCAL_DEV_USER } from '../auth/local-dev.js';
 import { serverConfig } from '../config.js';
 import { advancePlayerLife, assistPlayer, loadPlayerLife, respawnPlayer, savePlayerLife } from '../systems/player-life-system.js';
@@ -85,6 +87,8 @@ import {
 import { isRoomDrainActive, registerRoomCheckpoint, unregisterRoomCheckpoint } from './checkpoint-drain.js';
 import { FlotsamRoomState, PlayerRoomState, WorldRoomState, WorldDropState } from './world-state.js';
 
+type RoomIdentity = AuthTokenPayload & { accountCharacter?: AvatarDNA };
+
 const MAX_CHAT_LENGTH = 200;
 const hostedWorlds = new Map<string, string>();
 
@@ -103,11 +107,11 @@ export class WorldRoom extends Room<WorldRoomState> {
   private readonly disconnected = new Map<string, { readonly token: string; readonly until: number }>();
   private closingRoom = false;
   private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
-  private readonly sessionToUser = new Map<string, AuthTokenPayload>();
+  private readonly sessionToUser = new Map<string, RoomIdentity>();
   private readonly userToClient = new Map<string, Client>();
   private readonly lastMoveAt = new Map<string, number>();
 
-  override onAuth(_client: Client, options: unknown): AuthTokenPayload {
+  override async onAuth(_client: Client, options: unknown): Promise<RoomIdentity> {
     if (isRoomDrainActive()) throw new ServerError(503, '服务器正在更新，请稍后重试');
     assertCompatibleClient(options);
 
@@ -142,7 +146,10 @@ export class WorldRoom extends Room<WorldRoomState> {
       throw new ServerError(409, '该账号已在当前房间中');
     }
 
-    return auth;
+    if (!serverConfig.databaseUrl || auth.userId === LOCAL_DEV_USER.id) return auth;
+    const accountCharacter = await findAccountCharacter(auth.userId);
+    if (accountCharacter === undefined) throw new ServerError(401, '用户不存在或已失效');
+    return accountCharacter ? { ...auth, accountCharacter } : auth;
   }
 
   override onCreate(options: unknown): void {
@@ -597,7 +604,7 @@ export class WorldRoom extends Room<WorldRoomState> {
 
   private handleUpdateAvatarDna(client: Client, raw: unknown): void {
     const sender = this.sessionToUser.get(client.sessionId);
-    if (!sender) return;
+    if (!sender || sender.accountCharacter) return;
     const playerState = this.state.players.get(sender.userId);
     if (!playerState) return;
     if (!isRecord(raw) || !isRecord(raw.avatarDna)) return;
@@ -610,7 +617,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     }
   }
 
-  override onJoin(client: Client, options?: unknown, auth?: AuthTokenPayload): void {
+  override onJoin(client: Client, options?: unknown, auth?: RoomIdentity): void {
     if (!auth) {
       throw new ServerError(401, '缺少用户认证信息');
     }
@@ -643,12 +650,13 @@ export class WorldRoom extends Room<WorldRoomState> {
         ? playerSave.selectedHotbar
         : 0;
     playerSave.selectedHotbar = validHotbar;
-    const dna =
+    const dna = auth.accountCharacter ?? (
       isRecord(options) && isRecord(options.avatarDna)
         ? sanitizeAvatarDNA(options.avatarDna)
         : playerSave.avatarDna
           ? sanitizeAvatarDNA(playerSave.avatarDna)
-          : structuredClone(DEFAULT_AVATAR_DNA);
+          : structuredClone(DEFAULT_AVATAR_DNA)
+    );
     playerSave.avatarDna = dna;
 
     const playerState = new PlayerRoomState();

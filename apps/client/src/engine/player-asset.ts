@@ -1,3 +1,4 @@
+import { installWastelandFixture, localWastelandFixture, paintWastelandLook } from './wasteland-test-fixture.js';
 import * as THREE from 'three';
 import { DEFAULT_AVATAR_DNA, type AvatarDNA, type AvatarGender } from '@drift/shared';
 import { alignGripSocket, FirstPersonGrip, gripAnchorForItem, hasItemGrip } from './first-person-grip.js';
@@ -346,6 +347,9 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   root.userData['heldItemState'] = { itemId: null, dispose: null } satisfies HeldItemSlotState;
   PLAYER_RES_MAP.set(root, res);
   PLAYER_REFS_MAP.set(root, refs);
+  if (localWastelandFixture) {
+    installWastelandFixture(root, headPivot, maleMesh, femaleMesh, bodyMaterials, firstPerson, makeMat);
+  }
 
   applyGenderGeometry(root, gender, 1);
   if (avatarDna) {
@@ -356,6 +360,7 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
       gender,
       face: { ...DEFAULT_AVATAR_DNA.face, skinTone: `#${skinMat.color.getHexString()}` },
     });
+    if (localWastelandFixture) paintWastelandLook(root, { ...DEFAULT_AVATAR_DNA, gender });
   }
   if (heldItemId) {
     setPlayerHeldItem(root, heldItemId);
@@ -398,6 +403,10 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
 
   mesh.scale.setScalar(dna.proportions.heightScale);
   rig.headPivot.scale.setScalar(dna.proportions.headScale);
+  if (localWastelandFixture) {
+    refs.hatMount.visible = false;
+    paintWastelandLook(mesh, dna);
+  }
 }
 
 export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): void {

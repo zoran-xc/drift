@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   APP_VERSION,
+  sanitizeAccountCharacter,
+  type AccountCharacterResponse,
   ASSET_VERSION,
   PROTOCOL_VERSION,
   WORLD_SCHEMA_VERSION,
@@ -12,7 +14,7 @@ import {
   type ServerVersionInfo,
   type UserProfile,
 } from '@drift/shared';
-import { createUser, findUserById, findUserByEmail } from './db.js';
+import { createUser, findAccountCharacter, findUserById, findUserByEmail, writeAccountCharacter } from './db.js';
 import { serverConfig } from '../config.js';
 import { signAuthToken, signLocalDevToken, verifyAuthToken } from './jwt.js';
 import { isLocalDevRequest, LOCAL_DEV_USER } from './local-dev.js';
@@ -57,7 +59,9 @@ function extractBearerToken(authorization: string | undefined): string | null {
   return token && token.length > 0 ? token : null;
 }
 
-export function registerAuthRoutes(fastify: FastifyInstance): void {
+export function registerAuthRoutes(fastify: FastifyInstance, characterDb = {
+  find: findAccountCharacter, write: writeAccountCharacter,
+}): void {
   const localOnly = serverConfig.localDevLogin && !serverConfig.databaseUrl;
   if (serverConfig.localDevLogin) {
     fastify.post('/api/auth/local-dev', async (request, reply) => {
@@ -170,6 +174,33 @@ export function registerAuthRoutes(fastify: FastifyInstance): void {
     const token = signAuthToken({ userId: user.id, username: user.username });
     const response: AuthResponse = { token, user };
     return reply.code(200).send(response);
+  });
+
+  fastify.get('/api/auth/character', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const subject = verifyAuthToken(extractBearerToken(request.headers.authorization) ?? '');
+    if (!subject || subject.userId === LOCAL_DEV_USER.id || localOnly) {
+      return reply.code(401).send({ error: '认证令牌无效或已过期', code: 'UNAUTHORIZED' });
+    }
+    const character = await characterDb.find(subject.userId);
+    if (character === undefined) return reply.code(404).send({ error: '用户不存在或已失效' });
+    const response: AccountCharacterResponse = { character };
+    return reply.send(response);
+  });
+
+  fastify.put('/api/auth/character', { bodyLimit: 4096 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const subject = verifyAuthToken(extractBearerToken(request.headers.authorization) ?? '');
+    if (!subject || subject.userId === LOCAL_DEV_USER.id || localOnly) {
+      return reply.code(401).send({ error: '认证令牌无效或已过期', code: 'UNAUTHORIZED' });
+    }
+    const character = sanitizeAccountCharacter(request.body);
+    if (!character) return reply.code(400).send({ error: '角色外观无效', code: 'INVALID_CHARACTER' });
+    if (!(await characterDb.write(subject.userId, character))) {
+      return reply.code(404).send({ error: '用户不存在或已失效' });
+    }
+    const response: AccountCharacterResponse = { character };
+    return reply.send(response);
   });
 
   fastify.get('/api/auth/me', async (request, reply) => {

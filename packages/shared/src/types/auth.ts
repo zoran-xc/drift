@@ -1,3 +1,4 @@
+import type { AvatarDNA } from './avatar.js';
 import type { UserProfile } from './world.js';
 
 export interface AuthCredentials {
@@ -19,4 +20,8 @@ export interface AuthMeResponse {
 export interface ApiErrorResponse {
   error: string;
   code?: string;
+}
+
+export interface AccountCharacterResponse {
+  character: AvatarDNA | null;
 }

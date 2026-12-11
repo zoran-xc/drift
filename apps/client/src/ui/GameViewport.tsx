@@ -1,10 +1,11 @@
-import { isSurvivalWeakened, PLASTIC_HOOK_ID } from '@drift/shared';
+import { DEFAULT_AVATAR_DNA, isSurvivalWeakened, PLASTIC_HOOK_ID } from '@drift/shared';
 import { useRaftBuildStore } from '../stores/raft-build-store.js';
 import { getHudRaftBuildTarget } from './hud/raft-build-target.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GAME_CONFIG, type WorldSnapshot } from '@drift/shared';
 import type { DriftSceneManager } from '../engine/scene-manager.js';
 import { sendPlayerMove, sendWorldPaused } from '../net/room-client.js';
+import { readSavedCharacterFor, useAccountCharacterStore } from '../stores/account-character-store.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useAvatarStore } from '../stores/avatar-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
@@ -28,10 +29,6 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const managerRef = useRef<DriftSceneManager | null>(null);
   const debugRef = useRef({ avatarDebug, oceanDebug });
   const menuWorldRef = useRef(previewWorld);
-  useEffect(() => {
-    menuWorldRef.current = previewWorld;
-    managerRef.current?.setMenuWorld(previewWorld);
-  }, [previewWorld]);
   const lastDropRequest = useRef(0);
   const restoredPoseRoomRef = useRef<string | null>(null);
   const appliedLife = useRef<{ room: string; epoch: number; life: string } | null>(null);
@@ -48,7 +45,20 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
   const players = useAppStore((s) => s.players);
   const paused = useAppStore((s) => s.paused);
 
-  const avatarDna = useAvatarStore((s) => s.dna);
+  const studioAppearance = useAvatarStore((s) => s.dna);
+  const accountAppearance = useAccountCharacterStore((s) => s.userId === user?.id ? s.saved : null);
+  const roomAppearance = inRoom ? players.find((player) => player.userId === user?.id)?.avatarDna : null;
+  const avatarDna = avatarDebug ? studioAppearance : roomAppearance ?? accountAppearance ?? DEFAULT_AVATAR_DNA;
+  const menuWorld = useMemo(() => {
+    const id = user?.id;
+    const player = id ? previewWorld?.players[id] : undefined;
+    if (!id || !player || !previewWorld || !accountAppearance) return previewWorld;
+    return { ...previewWorld, players: { ...previewWorld.players, [id]: { ...player, avatarDna: accountAppearance } } };
+  }, [previewWorld, user?.id, accountAppearance]);
+  useEffect(() => {
+    menuWorldRef.current = menuWorld;
+    managerRef.current?.setMenuWorld(menuWorld);
+  }, [menuWorld]);
   const previewAction = useAvatarStore((s) => s.previewAction);
   const terrainMode = useAvatarStore((s) => s.terrainMode);
   const previewSpeed = useAvatarStore((s) => s.previewSpeed);
@@ -104,7 +114,9 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
       const avatarState = useAvatarStore.getState();
       mgr.applyUserSettings(currentSettings);
       mgr.setLocalUserId(state.user?.id ?? null);
-      mgr.setMenuAvatarDNA(avatarState.dna);
+      const appearance = state.players.find((player) => player.userId === state.user?.id)?.avatarDna;
+      mgr.setMenuAvatarDNA(debugRef.current.avatarDebug ? avatarState.dna
+        : appearance ?? readSavedCharacterFor(state.user?.id) ?? DEFAULT_AVATAR_DNA);
       mgr.setMenuWorld(menuWorldRef.current);
       mgr.setStudioConfig({
         action: avatarState.previewAction,

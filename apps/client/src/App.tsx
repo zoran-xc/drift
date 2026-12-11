@@ -8,6 +8,8 @@ import { listWorlds } from './storage/world-db.js';
 import { useAppStore } from './stores/app-store.js';
 import { ActionStudioDrawer, type DeveloperTab } from './ui/ActionStudioDrawer.js';
 import { DEFAULT_OCEAN_DEBUG, type OceanDebugState } from './ui/OceanDebugPanel.js';
+import { useAccountCharacterStore } from './stores/account-character-store.js';
+import { CharacterEditor } from './ui/CharacterEditor.js';
 import { GameHud } from './ui/GameHud.js';
 import { AuthModal, JoinRoomModal, WorldsModal } from './ui/GameModals.js';
 import { GameViewport } from './ui/GameViewport.js';
@@ -39,6 +41,10 @@ export function App() {
   const setNotice = useAppStore((s) => s.setNotice);
 
   useAuthSession();
+
+  useEffect(() => {
+    void useAccountCharacterStore.getState().load(userId ?? null, useAppStore.getState().token);
+  }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,6 +143,7 @@ export function App() {
       {inRoom ? <GameHud /> : activeModal === 'none' && <TitleMenu />}
 
       {/* 统一二级浮层弹窗 */}
+      {activeModal === 'character' && !inRoom && <CharacterEditor onClose={() => setActiveModal('none')} />}
       {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}
       {activeModal === 'worlds' && <WorldsModal previewWorldId={selectedWorld?.worldId ?? null} onPreview={setWorldPreviewId}
         onClose={() => { setWorldPreviewId(null); setActiveModal('none'); }} />}
