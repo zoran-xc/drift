@@ -4,6 +4,7 @@ type Point = readonly [number, number, number];
 type RimEdge = { a: Point; b: Point; first: Point; second?: Point };
 const MASK_REF = 1;
 const MASK_ORDER = 23;
+const HALO_RADIUS_PX = 8;
 
 function meshRim(source: THREE.BufferGeometry): RimEdge[] {
   const position = source.getAttribute('position');
@@ -170,8 +171,8 @@ export class PickupOutline {
   private readonly material = new THREE.ShaderMaterial({
     uniforms: {
       uViewport: { value: new THREE.Vector2(1, 1) },
-      uRadius: { value: 3.8 },
-      uOpacity: { value: .16 },
+      uRadius: { value: HALO_RADIUS_PX },
+      uOpacity: { value: .52 },
     },
     vertexShader, fragmentShader,
     transparent: true, side: THREE.DoubleSide, forceSinglePass: true,
@@ -198,7 +199,7 @@ export class PickupOutline {
     }
     if (!target) return;
     const distance = target.getWorldPosition(this.location).distanceTo(camera.getWorldPosition(this.eye));
-    this.material.uniforms.uOpacity!.value = THREE.MathUtils.lerp(.17, .04, THREE.MathUtils.smoothstep(distance, .85, 4.2));
+    this.material.uniforms.uOpacity!.value = THREE.MathUtils.lerp(.58, .31, THREE.MathUtils.smoothstep(distance, .85, 4.2));
     this.worldToTarget.copy(target.matrixWorld).invert();
     for (const { source, mask, glow } of this.parts) {
       source.updateWorldMatrix(false, false);
@@ -258,7 +259,7 @@ export class PickupOutline {
       glow.onBeforeRender = renderer => {
         const view = renderer.getCurrentViewport(this.viewport);
         this.material.uniforms.uViewport!.value.set(view.z, view.w);
-        this.material.uniforms.uRadius!.value = 3.8 * renderer.getPixelRatio();
+        this.material.uniforms.uRadius!.value = HALO_RADIUS_PX * renderer.getPixelRatio();
       };
       part.glow = glow;
       this.group.add(glow);

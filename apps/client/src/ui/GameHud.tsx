@@ -1,8 +1,9 @@
 import { t } from '../i18n/language.js';
-import { getItemDef, isResourceParcel } from '@drift/shared';
+import { getItemDef } from '@drift/shared';
 import { sendSelectHotbar } from '../net/room-client.js';
 import { useAppStore } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
+import { ItemBadge } from './ItemBadge.js';
 import { InventoryModal } from './InventoryModal.js';
 import { PauseMenu } from './PauseMenu.js';
 import { ChatFeed } from './hud/ChatFeed.js';
@@ -47,7 +48,7 @@ export function GameHud() {
   }
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
-  const parcelDef = focusedDrop && isResourceParcel(focusedDrop.itemId, focusedDrop.count) ? getItemDef(focusedDrop.itemId) : undefined;
+  const focusedItem = focusedDrop ? getItemDef(focusedDrop.itemId) : undefined;
 
   function selectSlot(index: number): void {
     setSelectedHotbar(index);
@@ -67,10 +68,11 @@ export function GameHud() {
         </div>
       )}
 
-      {playing && !rescue && focusedDrop && parcelDef && (
-        <div className="hud-prompt hud-parcel-list" role="status">
-          <span className="hud-prompt-name">{t(parcelDef.name)}</span>
-          <span className="hud-prompt-count">×{focusedDrop.count}</span>
+      {playing && pointerLocked && !chatOpen && !rescue && focusedDrop && focusedItem && (
+        <div className="hud-pickup-preview" role="status">
+          <span aria-hidden="true"><ItemBadge itemId={focusedItem.id} size={28} /></span>
+          <span className="hud-prompt-name">{t(focusedItem.name)}</span>
+          {focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
         </div>
       )}
 
