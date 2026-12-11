@@ -69,13 +69,11 @@ interface HookHands {
   end: THREE.Vector3;
   active: boolean;
   release: number;
-  gripRest: THREE.Quaternion;
   coilBasis: THREE.Matrix4;
   wristWorld: THREE.Quaternion;
   tangent: THREE.Vector3;
   across: THREE.Vector3;
   exit: THREE.Vector3;
-  tilt: THREE.Quaternion;
 }
 
 interface AvatarRigRefs {
@@ -411,7 +409,6 @@ function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderSc
   syncPivotsToAnatomy(refs, spec, shoulderScale);
   const state = mesh.userData['heldItemState'] as HeldItemSlotState;
   alignGripSocket(refs.handSocket, state.itemId, spec);
-  refs.hook?.gripRest.copy(refs.handSocket.quaternion);
 }
 
 /**
@@ -436,9 +433,20 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
   }
 }
 
-const WRIST_CURL_AXIS = new THREE.Vector3(0, 0, 1);
-
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const HOOK_DOWN_Y = Math.sqrt(3) / 2; // 30° from downwards vertical.
+
+function pointHeldHookDown(player: THREE.Group, hook: HookHands, socket: THREE.Group): void {
+  if (!socket.parent) return;
+  hook.end.set(0, 0, 1).transformDirection(player.matrixWorld).setY(0).normalize();
+  // Rotate around the existing palm contact, not around the hook's center.
+  hook.tangent.copy(hook.end).multiplyScalar(.5).setY(-HOOK_DOWN_Y);
+  hook.start.copy(hook.end).multiplyScalar(-HOOK_DOWN_Y).setY(-.5);
+  hook.across.crossVectors(hook.start, hook.tangent);
+  hook.coilBasis.makeBasis(hook.tangent, hook.across, hook.start);
+  socket.parent.getWorldQuaternion(hook.wristWorld).invert();
+  socket.quaternion.setFromRotationMatrix(hook.coilBasis).premultiply(hook.wristWorld);
+}
 
 function positionLeftCoil(player: THREE.Group, hook: HookHands, spec: GenderAnatomySpec): void {
   const { mount, tangent, across, wristWorld, coilBasis } = hook;
@@ -505,34 +513,18 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
       rig.rightArmPivot.rotation.x -= 1.17 * follow;
       rig.rightForearmPivot.rotation.x -= .21 * follow;
     } else if (!active) {
-      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.04, .18, pose);
+      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.27, .18, pose);
       rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
-      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.09, -.78, pose);
+      rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-1.18, -.78, pose);
     }
   }
   afterPose?.();
-  if (!swimming && !active && hook.release <= 0) {
-    // Raise a real forearm without letting elbow flexion flip the curved teeth upward.
-    const wristTrim = .18 - rig.rightArmPivot.rotation.x - rig.rightForearmPivot.rotation.x;
-    refs.handSocket.quaternion.copy(hook.gripRest).premultiply(hook.tilt.setFromAxisAngle(WRIST_CURL_AXIS, wristTrim));
-  }
   refs.fixture?.sync();
   const left = refs.fixture?.leftGripFrame() ?? refs.leftHand.group;
   if (hook.mount.parent !== left) left.add(hook.mount);
   positionLeftCoil(player, hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   refs.fixture?.leftCoilContact(hook.mount.position);
-  if (!active && !swimming && refs.fixture?.gripFrame() && refs.handSocket.parent) {
-    // The imported wrist basis differs from Drift's. Fix the model's world
-    // orientation around the same grip point without changing the new rig.
-    player.getWorldQuaternion(hook.wristWorld);
-    hook.end.set(0, 0, 1).applyQuaternion(hook.wristWorld).setY(0).normalize();
-    hook.tangent.copy(hook.end).multiplyScalar(.98).setY(-.199);
-    hook.start.copy(hook.end).multiplyScalar(-.199).setY(-.98);
-    hook.across.crossVectors(hook.start, hook.tangent);
-    hook.coilBasis.makeBasis(hook.tangent, hook.across, hook.start);
-    refs.handSocket.parent.getWorldQuaternion(hook.wristWorld).invert();
-    refs.handSocket.quaternion.setFromRotationMatrix(hook.coilBasis).premultiply(hook.wristWorld);
-  }
+  if (!swimming && !active) pointHeldHookDown(player, hook, refs.handSocket);
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');
@@ -570,13 +562,12 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
       refs.leftHand.group.add(mount);
       refs.leftHand.setHeldItem('rope');
       mesh.add(rope.mesh);
-      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0, gripRest: new THREE.Quaternion(), tilt: new THREE.Quaternion(),
+      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0,
         coilBasis: new THREE.Matrix4(), wristWorld: new THREE.Quaternion(),
         tangent: new THREE.Vector3(), across: new THREE.Vector3(), exit: new THREE.Vector3() };
     }
     refs.rightHand.setHeldItem(itemId);
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
-    refs.hook?.gripRest.copy(rig.handSocket.quaternion);
   }
 
   if (itemId && hasItemGrip(itemId)) {

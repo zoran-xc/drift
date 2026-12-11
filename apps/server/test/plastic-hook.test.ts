@@ -36,6 +36,15 @@ function rig(remaining = 40) {
   return { state, player, save, hooks, frames, cast, reel, changes: () => changes };
 }
 
+test('the base hook reels at 4.25 metres per second rather than 5', () => {
+  const r = rig();
+  r.cast();
+  const z = r.player.hookZ;
+  r.reel();
+  r.frames(4);
+  assert.ok(Math.abs(r.player.hookZ - z - .85) < 1e-6);
+});
+
 test('empty casts stay free; multiple catches delivered together consume a single use', () => {
   const r = rig();
   r.cast();
