@@ -83,7 +83,7 @@
 .hud-dock {
   --gap: 5px;
   --tray-pad: 6px;
-  --slot: min(clamp(48px, 3.5vw, 58px), calc((100vw - var(--hud-safe) * 2 - var(--gap) * 8 - var(--tray-pad) * 2 - 2px) / 9));
+  --slot: min(clamp(54px, 4.25vw, 65px), calc((100vw - var(--hud-safe) * 2 - var(--gap) * 8 - var(--tray-pad) * 2 - 2px) / 9));
   --dock-w: calc(var(--slot) * 9 + var(--gap) * 8 + var(--tray-pad) * 2 + 2px);
   position: fixed;
   left: 50%;
@@ -207,7 +207,7 @@
   position: absolute;
   right: 4px;
   bottom: 3px;
-  font: var(--ui-weight-strong) var(--ui-size-detail)/1 var(--hud-num);
+  font: var(--ui-weight-strong) var(--ui-size-body)/1 var(--hud-num);
   font-variant-numeric: tabular-nums;
   color: #ffffff;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.95), 0 0 4px rgb(0 0 0 / 0.85);
@@ -220,8 +220,8 @@
   transition: transform 0.16s var(--hud-ease), filter 0.16s;
 }
 
-.hud-slot .pixel-item-img[data-item-art='model'] { width: 90%; max-width: none; }
-.hud-slot:has(.hud-slot-count) .pixel-item-img[data-item-art='model'] { translate: -2.5% -2.5%; }
+.hud-slot .pixel-item-img[data-item-art='model'] { width: 96%; max-width: none; }
+.hud-slot:has(.hud-slot-count) .pixel-item-img[data-item-art='model'] { translate: -2% -2%; }
 
 /* 选中态：原位不变，高对比度高亮边框与底色，内部物品放大 */
 .hud-slot.is-active {

@@ -164,11 +164,11 @@
 .inventory-slot.is-active, .inventory-slot.is-target { border-color: var(--hud-accent); }
 .inventory-slot.is-target { background: rgb(224 184 101 / .20); }
 .inventory-slot img { width: min(72%, 55px); height: auto; pointer-events: none; }
-.inventory-slot img[data-item-art='model'] { width: 90%; }
-.inventory-slot:has(.inventory-count) img[data-item-art='model'] { translate: -2.5% -2.5%; }
+.inventory-slot img[data-item-art='model'] { width: 96%; }
+.inventory-slot:has(.inventory-count) img[data-item-art='model'] { translate: -2% -2%; }
 .inventory-slot-key, .inventory-count { position: absolute; font: var(--ui-weight-strong) clamp(var(--ui-size-count), 1vw, var(--ui-size-action))/1 var(--hud-num); font-variant-numeric: tabular-nums; pointer-events: none; }
 .inventory-slot-key { top: 6px; left: 6px; color: var(--hud-bone-faint); }
-.inventory-count { z-index: 1; right: 6px; bottom: 6px; text-shadow: var(--hud-text-shadow); }
+.inventory-count { z-index: 1; right: 4px; bottom: 4px; font-size: clamp(var(--ui-size-detail), 1.3vw, var(--ui-size-action)); text-shadow: var(--hud-text-shadow); }
 .inventory-footer {
   display: flex;
   align-items: center;

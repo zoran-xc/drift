@@ -42,6 +42,7 @@
 .crafting-category { display: grid; justify-items: center; align-content: center; gap: 2px; padding: 4px; font-size: var(--ui-size-caption); }
 .crafting-choice { display: flex; align-items: center; gap: 6px; padding: 5px 6px; text-align: start; font-size: var(--ui-size-label); }
 .crafting-choice > span { overflow-wrap: anywhere; }
+.crafting-choice > [data-item-art], .crafting-result > [data-item-art] { flex: none; }
 .crafting-category[aria-pressed="true"], .crafting-choice[aria-pressed="true"] {
   color: var(--hud-accent-hot);
   background: rgb(248 245 236 / .12);
@@ -70,7 +71,7 @@
 }
 .crafting-stock { display: grid; justify-items: end; gap: 2px; color: #b3ddc4; }
 .crafting-stock small { font-size: var(--ui-size-caption); white-space: nowrap; }
-.crafting-quantity { font-variant-numeric: tabular-nums; }
+.crafting-quantity { font-size: var(--ui-size-body); font-weight: var(--ui-weight-strong); font-variant-numeric: tabular-nums; }
 .crafting-ingredient.is-short .crafting-stock { color: #ffb4a6; }
 .crafting-footer { margin-top: auto; padding-top: 8px; }
 .crafting-output {

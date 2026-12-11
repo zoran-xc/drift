@@ -235,7 +235,7 @@ export function RaftBuildHud() {
     </div>}
     {!open && materialCounts.length > 0 && <div className="raft-build-material">
       {materialCounts.map(([id, have, need]) => <span className="raft-build-cost" data-short={Number(have) < Number(need)} key={id}>
-        <ItemBadge itemId={id!} size={21} />
+        <ItemBadge itemId={id!} size={25} />
         <span>{itemName(id!)}</span>
         <span className="raft-build-quantity">{have} / {need}</span>
       </span>)}
@@ -261,7 +261,7 @@ export function RaftBuildHud() {
             {costs?.map(({item, count}) => {
               const have = hud.inventory ? countBuildMaterial(hud.inventory, item) : 0;
               return <span className="raft-build-menu-cost" key={item} data-short={have < count} data-material={item}
-                aria-label={`${itemName(item)} ${have}/${count}`}><ItemBadge itemId={item} size={27} /><span>{have}/{count}</span></span>;
+                aria-label={`${itemName(item)} ${have}/${count}`}><ItemBadge itemId={item} size={31} /><span>{have}/{count}</span></span>;
             })}
           </div>
         </section>

@@ -193,7 +193,7 @@ export function InventoryModal({ onClose, vitals }: { onClose: () => void; vital
         </footer>
       </div>
       {ghost && <div className="inventory-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
-        <ItemBadge itemId={ghost.item.itemId} size={43} />
+        <ItemBadge itemId={ghost.item.itemId} size={52} />
         {ghost.item.count > 1 && <strong>×{ghost.item.count}</strong>}
         {ghost.outside && <span>{t('松开丢弃，Shift 丢出原物')}</span>}
       </div>}

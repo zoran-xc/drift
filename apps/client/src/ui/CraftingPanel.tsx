@@ -88,14 +88,14 @@ export function CraftingPanel({ inventory, recipes = CRAFTING_RECIPES, onCraft, 
             {filtered.map(entry => (
               <button type="button" className="crafting-choice" key={entry.id}
                 aria-pressed={entry.id === recipe.id} onClick={() => selectRecipe(entry.id)}>
-                <ItemBadge itemId={entry.output.itemId} size={22} />
+                <ItemBadge itemId={entry.output.itemId} size={28} />
                 <span>{itemName(entry.output.itemId)}</span>
               </button>
             ))}
           </div>
           <section className="crafting-detail" aria-label={name}>
             <div className="crafting-result">
-              <ItemBadge itemId={recipe.output.itemId} size={38} />
+              <ItemBadge itemId={recipe.output.itemId} size={46} />
               <div><h3>{name}</h3><span>{t('产出 {0} 件', recipe.output.count)}</span></div>
             </div>
             <div className="crafting-ingredients" role="group" aria-label={t('所需材料')}>
@@ -104,7 +104,7 @@ export function CraftingPanel({ inventory, recipes = CRAFTING_RECIPES, onCraft, 
                 const have = counts.get(id) ?? 0;
                 return (
                   <div key={id} className={'crafting-ingredient' + (have < required ? ' is-short' : '')}>
-                    <ItemBadge itemId={id} size={19} />
+                    <ItemBadge itemId={id} size={25} />
                     <span>{itemName(id)}</span>
                     <span className="crafting-stock">
                       <span className="crafting-quantity">{have}/{required}</span>

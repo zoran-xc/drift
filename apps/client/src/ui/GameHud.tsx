@@ -92,7 +92,7 @@ export function GameHud() {
 
       {playing && pointerLocked && !chatOpen && !rescue && focusedDrop && focusedTitle && (
         <div className="hud-pickup-preview" role="status">
-          {focusedItem ? <span aria-hidden="true"><ItemBadge itemId={focusedItem.id} size={28} /></span>
+          {focusedItem ? <span aria-hidden="true"><ItemBadge itemId={focusedItem.id} size={34} /></span>
             : <KeyCap code={keyBindings.interact} />}
           <span className="hud-prompt-name">{t(focusedTitle)}</span>
           {focusedItem && focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
