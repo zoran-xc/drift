@@ -891,7 +891,8 @@ export class DriftSceneManager {
     this.lastFrameMs = performance.now();
     const tick = (nowMs: number): void => {
       if (this.disposed) return;
-      const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) * 0.001));
+      const frameSec = Math.max(0, (nowMs - this.lastFrameMs) * 0.001);
+      const dtSec = Math.min(0.05, Math.max(0.001, frameSec));
       this.lastFrameMs = nowMs;
       this.rafId = window.requestAnimationFrame(tick);
       const sky = this.atmosphere;
@@ -921,9 +922,12 @@ export class DriftSceneManager {
         this.weatherEffects.update(visualDt, sky, this.camera, this.quality, this.underwater,
           this.sampleDebrisWater, waterVisible);
         this.stormLightning.update(visualDt, sky.sky.storm, sky.precipitation, this.camera, waterVisible && !this.underwater);
+        // Ballistic preview props use elapsed time, not the capped animation step.
+        // Bound a single stall and leave paused/hidden previews frozen.
+        const demoDt = sky.preview?.playing && document.visibilityState === 'visible' ? Math.min(frameSec, .5) : 0;
         this.contactEffects.update(visualDt, sky.waveTime, sky.sea, this.camera, this.raftRenderer,
           this.contactDrops, sky.daylight, this.mode === 'room' ? this.sampleDebrisWater : undefined,
-          this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight);
+          this.flotsamAmbience.group, worldTimeMs, this.container.clientHeight, demoDt);
         const flow = sky.preview?.currentSpeed != null
           ? { x: sky.previewCurrent.x, z: sky.previewCurrent.y }
           : this.mode === 'room' && sky.sea.chop > .30
