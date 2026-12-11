@@ -54,6 +54,15 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0x6ab04c,
     description: '从海上收集的植物纤维',
   },
+  rope: {
+    id: 'rope',
+    name: '绳子',
+    category: 'resource',
+    maxStack: RESOURCE_STACK_LIMIT,
+    colorHex: 0xc39b66,
+    description: '用植物纤维编成的一圈麻绳',
+    waterBody: { material: 'wood', massKg: .42, volumeM3: .0006 },
+  },
   tool_hammer: {
     id: 'tool_hammer',
     name: '木工锤',

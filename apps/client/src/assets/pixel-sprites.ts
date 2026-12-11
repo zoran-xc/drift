@@ -309,6 +309,22 @@ export function drawBackpackCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function drawRopeItemCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = createPixelCanvas(16, 16);
+  for (let y = 2; y < 14; y++) {
+    for (let x = 1; x < 15; x++) {
+      const distance = Math.hypot((x - 7.5) / 6.5, (y - 7.5) / 5.5);
+      if (distance > 1 || distance < .43) continue;
+      const color = distance > .87 || distance < .53 ? '#805b39'
+        : (x + 2 * y) % 4 === 0 ? '#ebc38c' : '#bf925e';
+      px(ctx, x, y, color, 1, 1);
+    }
+  }
+  px(ctx, 10, 12, '#bf925e', 4, 2);
+  px(ctx, 13, 13, '#ebc38c', 2, 1);
+  return canvas;
+}
+
 const cachedItemDataUrls = new Map<string, string>();
 
 export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
@@ -317,6 +333,8 @@ export function getItemPixelCanvas(itemId: string): HTMLCanvasElement {
       return drawPlankItemCanvas();
     case 'plastic':
       return drawPlasticCanvas();
+    case 'rope':
+      return drawRopeItemCanvas();
     case 'tool_hammer':
       return drawHammerItemCanvas();
     case 'palm_leaf':

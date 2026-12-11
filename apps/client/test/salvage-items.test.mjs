@@ -222,3 +222,27 @@ test('approved broad leaf is hand-sized and pins at the existing stem grip', asy
   for (let i = 0; i < points.count; i++) reach = Math.max(reach, point.fromBufferAttribute(points, i).distanceTo(grip));
   assert.ok(reach > .36 && reach < .42, 'leaf stays hand-sized after centering its face');
 });
+
+test('crafted rope is one open braided coil, shared by the dropped and held models', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { createResourceDropModel } = await vite.ssrLoadModule('/src/engine/resource-drop-model.ts');
+  const { createHeldItemVisual } = await vite.ssrLoadModule('/src/engine/player-gear.ts');
+  const { hasItemGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const { hasItemThumbnailModel } = await vite.ssrLoadModule('/src/assets/item-thumbnail.ts');
+  assert.ok(hasItemGrip('rope'));
+  assert.ok(hasItemThumbnailModel('rope'));
+  for (const rope of [createResourceDropModel('rope', 1), createHeldItemVisual('rope', false)]) {
+    t.after(rope.dispose);
+    assert.equal(rope.group.name, 'rope-coil');
+    assert.equal(rope.group.children.length, 1);
+    const box = new THREE.Box3().setFromObject(rope.group, true);
+    const size = box.getSize(new THREE.Vector3());
+    assert.ok(size.x > .19 && size.x < .28 && size.y < .07 && size.z > .17);
+    const positions = rope.group.children[0].geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) assert.ok(Math.hypot(positions.getX(i), positions.getZ(i)) > .04);
+  }
+});

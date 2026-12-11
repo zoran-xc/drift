@@ -57,6 +57,11 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
     thumb: [10, -25, 57, 17],
   },
+  rope: {
+    pose: 'power',
+    modelContact: [-.114, .013, 0], handContact: [-.081, .002, .047],
+    modelToHand: axisRotation(Y_AXIS, Math.PI),
+  },
   palm_leaf: {
     pose: 'pinch',
     // The visible first row of the existing leaf is the pinched, thin stem.

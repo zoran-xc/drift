@@ -95,3 +95,12 @@ test('a new hotbar stack takes priority over merging with a stack in the backpac
   assert.deepEqual(inventory[3], { itemId: 'plastic', count: 2 });
   assert.equal(inventory[GAME_CONFIG.HOTBAR_SIZE]?.count, 10);
 });
+
+test('one coil consumes three plant fibers across stacks; insufficient material leaves inventory alone', () => {
+  const slots = [{ itemId: 'palm_leaf', count: 2 }, { itemId: 'palm_leaf', count: 3 }, null];
+  assert.equal(tryCraftInventoryRecipe(slots, 'rope'), null);
+  assert.deepEqual(slots, [{ itemId: 'rope', count: 1 }, { itemId: 'palm_leaf', count: 2 }, null]);
+  const before = structuredClone(slots);
+  assert.equal(tryCraftInventoryRecipe(slots, 'rope'), 'materials');
+  assert.deepEqual(slots, before);
+});

@@ -65,6 +65,8 @@ export const english: Readonly<Record<string, string>> = {
   "选择空格放入一半": "Choose an empty slot to place half",
   "关闭合成": "Close crafting",
   "船旗": "Ship flag",
+  "绳子": "Rope",
+  "用植物纤维编成的一圈麻绳": "A coil of rope braided from plant fibers",
   "木工锤": "Wooden mallet",
   "方木锤头与木柄制成的木工锤": "A wooden mallet with a square head and wooden handle",
   "背包没有空位": "No room in inventory",

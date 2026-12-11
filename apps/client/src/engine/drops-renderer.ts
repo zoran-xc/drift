@@ -92,7 +92,7 @@ export class DropsRenderer {
       const look = shape >= RESOURCE_PARCEL_MIN ? 0 : Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return isSalvageItem(drop.itemId) ? drop.itemId : null;
+    return drop.itemId === 'rope' || isSalvageItem(drop.itemId) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {

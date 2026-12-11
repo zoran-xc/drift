@@ -27,5 +27,5 @@ jobs:
       - run: pnpm typecheck
       - run: bash deploy/test/install-release.test.sh
       - run: node --test packages/shared/test/*.test.mjs apps/server/test/{local-dev-auth,solo-room-pause,world-drop-system,player-swim-movement,inventory-equipment}.test.mjs
-      - run: pnpm --filter @drift/server exec tsx --test test/flotsam-system.test.ts test/player-survival-system.test.ts ../client/test/{raft-waterline,hotbar-wheel}.test.ts
+      - run: pnpm --filter @drift/server exec tsx --test test/flotsam-system.test.ts test/player-survival-system.test.ts test/crafting-system.test.ts ../client/test/{raft-waterline,hotbar-wheel}.test.ts
       - run: node --test apps/client/test/{grounded-motion,first-person-body,first-person-hand,floating-pose,prop-lod,salvage-items}.test.mjs

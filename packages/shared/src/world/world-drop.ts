@@ -26,8 +26,8 @@ export function getWorldDropBody(itemId: string, count: number) {
   const parcel = isResourceParcel(itemId, count);
   const quantity = Math.max(1, count);
   return {
-    radius: parcel ? RESOURCE_PARCEL_RADIUS : .20,
-    halfHeight: parcel ? RESOURCE_PARCEL_HALF_HEIGHT : WORLD_DROP_HALF_HEIGHT,
+    radius: parcel ? RESOURCE_PARCEL_RADIUS : itemId === 'rope' ? .16 : .20,
+    halfHeight: parcel ? RESOURCE_PARCEL_HALF_HEIGHT : itemId === 'rope' ? .036 : WORLD_DROP_HALF_HEIGHT,
     waterBody: {
       material: item.material,
       // The carton adds a little wrapping mass and traps air, but its cargo still defines the load.
