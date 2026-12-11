@@ -24,7 +24,7 @@ pnpm dev
 | 目录 | 用途 |
 | --- | --- |
 | `apps/client` | Three.js 渲染、React 界面、IndexedDB 世界存档 |
-| `apps/server` | Fastify 认证与 Colyseus 房间；正常账号注册登录使用 PostgreSQL |
+| `apps/server` | Fastify 认证与 Colyseus 房间；正式账号使用邮箱和密码注册、登录，账号存于 PostgreSQL（不发验证邮件） |
 | `packages/shared` | 物品、建造、坐标、碰撞及联机协议的共享契约 |
 | `deploy` | 容器与部署脚本；工作流不会自动部署 |
 

@@ -18,7 +18,7 @@ export function signAuthToken(payload: AuthTokenPayload): string {
       username: payload.username,
     },
     serverConfig.jwtSecret,
-    { expiresIn: TOKEN_EXPIRES_IN },
+    { expiresIn: TOKEN_EXPIRES_IN, audience: 'drift-email-account' },
   );
 }
 
@@ -37,7 +37,7 @@ export function verifyAuthToken(token: string): AuthTokenPayload | null {
   }
 
   try {
-    const decoded = jwt.verify(token, serverConfig.jwtSecret);
+    const decoded = jwt.verify(token, serverConfig.jwtSecret, { audience: 'drift-email-account' });
     if (typeof decoded !== 'object' || decoded === null) {
       return null;
     }

@@ -36,7 +36,7 @@ interface ModalProps {
 
 export function AuthModal({ onClose }: ModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -47,11 +47,7 @@ export function AuthModal({ onClose }: ModalProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const trimmed = username.trim();
-    if (trimmed.length < 2 || trimmed.length > 24) {
-      setLocalError(t("用户名需为 2–24 个字符"));
-      return;
-    }
+    const trimmed = email.trim();
     if (password.length < 6) {
       setLocalError(t("密码至少 6 位"));
       return;
@@ -85,16 +81,16 @@ export function AuthModal({ onClose }: ModalProps) {
     <MenuPage title={mode === 'login' ? t('登录') : t('注册')} onBack={onClose}>
       <form className="game-form dx-auth-form" onSubmit={(event) => void handleSubmit(event)}>
         <label className="game-field">
-          <span>{t('用户名')}</span>
-          <input type="text" className="game-input" value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoComplete="username" autoFocus required maxLength={24} />
+          <span>{t('邮箱')}</span>
+          <input type="email" className="game-input" value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoComplete="username" autoFocus required maxLength={254} />
         </label>
         <label className="game-field">
           <span>{t('密码')}</span>
           <input type="password" className="game-input" value={password}
             onChange={(event) => setPassword(event.target.value)}
-            autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required />
+            autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required maxLength={128} />
         </label>
         {localError && <p className="dx-auth-error" role="alert">{localError}</p>}
         <div className="dx-auth-actions">

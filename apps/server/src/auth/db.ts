@@ -44,17 +44,20 @@ export async function initAuthDb(): Promise<void> {
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
+      email TEXT,
       password_hash TEXT NOT NULL,
       created_at BIGINT NOT NULL
     )
   `);
+  await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT');
+  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (email)');
 }
 
-export async function findUserByUsername(username: string): Promise<UserRecord | null> {
+export async function findUserByEmail(email: string): Promise<UserRecord | null> {
   const db = getPool();
   const result = await db.query<RawUserRow>(
-    'SELECT id, username, password_hash, created_at FROM users WHERE username = $1 LIMIT 1',
-    [username],
+    'SELECT id, username, password_hash, created_at FROM users WHERE email = $1 LIMIT 1',
+    [email],
   );
   const row = result.rows[0];
   return row ? mapUserRow(row) : null;
@@ -73,13 +76,14 @@ export async function findUserById(id: string): Promise<UserRecord | null> {
 export async function createUser(
   id: string,
   username: string,
+  email: string,
   passwordHash: string,
   createdAt: number,
 ): Promise<UserRecord> {
   const db = getPool();
   await db.query(
-    'INSERT INTO users (id, username, password_hash, created_at) VALUES ($1, $2, $3, $4)',
-    [id, username, passwordHash, createdAt],
+    'INSERT INTO users (id, username, email, password_hash, created_at) VALUES ($1, $2, $3, $4, $5)',
+    [id, username, email, passwordHash, createdAt],
   );
   return {
     id,

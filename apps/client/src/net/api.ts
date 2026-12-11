@@ -80,19 +80,19 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return parsed as T;
 }
 
-export async function register(username: string, password: string): Promise<AuthResponse> {
+export async function register(email: string, password: string): Promise<AuthResponse> {
   return requestJson<AuthResponse>('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: username.trim(), password }),
+    body: JSON.stringify({ email: email.trim(), password }),
   });
 }
 
-export async function login(username: string, password: string): Promise<AuthResponse> {
+export async function login(email: string, password: string): Promise<AuthResponse> {
   return requestJson<AuthResponse>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: username.trim(), password }),
+    body: JSON.stringify({ email: email.trim(), password }),
   });
 }
 
