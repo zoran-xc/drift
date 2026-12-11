@@ -177,7 +177,7 @@ test('solid block volumes respect the raft transform and match their narrow geom
     blocks: { '1,0,0': { typeId: 'pillar', rotation: 0, hp: 100 } },
   };
   const from = { x: 4, y: 0.2, z: 8 - GAME_CONFIG.BLOCK_SIZE };
-  assert.ok(Math.abs(resolveRaftMovement(rotated, from, { ...from, x: 6 }).x - 4.54) < 1e-8);
+  assert.ok(Math.abs(resolveRaftMovement(rotated, from, { ...from, x: 6 }).x - (5 - .28 / 2 - GAME_CONFIG.PLAYER_RADIUS)) < 1e-8);
   const outside = { ...from, z: from.z - .55 };
   assert.equal(resolveRaftMovement(rotated, outside, { ...outside, x: 6 }).x, 6);
 });

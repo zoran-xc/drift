@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   createInitialWorldSnapshot, createStarterShipConstruct, getFloatingCenterOffset, ITEM_REGISTRY, solidWaterBody,
-  getItemWaterBody, getTerrainHeight, getWorldDropBody, migrateWorldSnapshot, RAFT_DECK_TOP_Y, WORLD_DROP_HALF_HEIGHT,
+  getItemWaterBody, getPlayerEyeHeight, getTerrainHeight, getWorldDropBody, migrateWorldSnapshot, RAFT_DECK_TOP_Y, WORLD_DROP_HALF_HEIGHT,
 } from '@drift/shared';
 import {
   releaseWorldDrop, sampleDropDeckWave, saveWorldDrop, stepWorldDrop,
@@ -126,7 +126,7 @@ test('four toss tiers release from the right shoulder and travel progressively f
   for (const tier of [1, 2, 3, 4]) {
     const body = releaseWorldDrop('plank', player, undefined, 1, tier);
     near(body.x, player.x + .26);
-    near(body.y, player.y + 1.37);
+    near(body.y, player.y + getPlayerEyeHeight(player.posture) - .25);
     const fromZ = body.z;
     for (let i = 1; i < 30 && body.phase === 'air'; i++) stepWorldDrop(body, undefined, seed, dt, i * 50);
     assert.equal(body.phase, 'floating');

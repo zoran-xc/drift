@@ -8,18 +8,18 @@ export interface FlotsamPosition {
 const leafBody = (count: number): MaterialWaterBody => ({ material: 'wood', massKg: .14 * count, volumeM3: .0014 * count });
 
 export const FLOTSAM_VARIANTS = {
-  plank: { name: '漂流木板', itemId: 'plank', count: 1, radius: .39, waterBody: solidWaterBody('wood', .025) },
-  'plank-pair': { name: '两块漂流木板', itemId: 'plank', count: 2, radius: .42, waterBody: solidWaterBody('wood', .05) },
-  'plank-bundle': { name: '三块漂流木板', itemId: 'plank', count: 3, radius: .47, waterBody: solidWaterBody('wood', .075) },
+  plank: { name: '漂流木板', itemId: 'plank', count: 1, radius: .53, waterBody: solidWaterBody('wood', .025) },
+  'plank-pair': { name: '两块漂流木板', itemId: 'plank', count: 2, radius: .55, waterBody: solidWaterBody('wood', .05) },
+  'plank-bundle': { name: '三块漂流木板', itemId: 'plank', count: 3, radius: .59, waterBody: solidWaterBody('wood', .075) },
   log: { name: '小原木', itemId: 'plank', count: 2, radius: .48, waterBody: solidWaterBody('wood', .065) },
   'heavy-log': { name: '大原木', itemId: 'plank', count: 4, radius: .62, waterBody: solidWaterBody('wood', .15) },
-  leaf: { name: '植物纤维', itemId: 'palm_leaf', count: 1, radius: .23, waterBody: leafBody(1) },
-  'leaf-pair': { name: '两份植物纤维', itemId: 'palm_leaf', count: 2, radius: .27, waterBody: leafBody(2) },
-  'leaf-bundle': { name: '三份植物纤维', itemId: 'palm_leaf', count: 3, radius: .30, waterBody: leafBody(3) },
+  leaf: { name: '植物纤维', itemId: 'palm_leaf', count: 1, radius: .44, waterBody: leafBody(1) },
+  'leaf-pair': { name: '两份植物纤维', itemId: 'palm_leaf', count: 2, radius: .48, waterBody: leafBody(2) },
+  'leaf-bundle': { name: '三份植物纤维', itemId: 'palm_leaf', count: 3, radius: .50, waterBody: leafBody(3) },
   'plastic-shard': { name: '蓝色塑料块', itemId: 'plastic', count: 1, radius: .17, waterBody: solidWaterBody('plastic', .003) },
-  'plastic-bottle': { name: '塑料瓶', itemId: 'plastic', count: 1, radius: .22, waterBody: { material: 'plastic', massKg: .17, volumeM3: .0012 } },
+  'plastic-bottle': { name: '塑料瓶', itemId: 'plastic', count: 1, radius: .34, waterBody: { material: 'plastic', massKg: .17, volumeM3: .0012 } },
   'plastic-jug': { name: '洗涤剂壶', itemId: 'plastic', count: 2, radius: .28, waterBody: { material: 'plastic', massKg: .37, volumeM3: .004 } },
-  'plastic-can': { name: '塑料罐', itemId: 'plastic', count: 2, radius: .22, waterBody: { material: 'plastic', massKg: .24, volumeM3: .002 } },
+  'plastic-can': { name: '塑料罐', itemId: 'plastic', count: 2, radius: .13, waterBody: { material: 'plastic', massKg: .24, volumeM3: .002 } },
 } as const satisfies Record<string, { name: string; itemId: string; count: number; radius: number; waterBody: MaterialWaterBody }>;
 
 export type FlotsamKind = keyof typeof FLOTSAM_VARIANTS;

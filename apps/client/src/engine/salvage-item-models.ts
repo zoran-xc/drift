@@ -119,7 +119,7 @@ export function createSalvageItemModel(
       [-.074, -.199], [.048, -.204], [.082, -.186], [.077, .194],
       [.034, .204], [.025, .194], [-.071, .201], [-.080, .176],
     ], .036, .005);
-    if (pose === 'drop') board.scale(1.2, .70 / .418, 1);
+    if (pose === 'drop') board.scale(1.2, .98 / .418, 1);
     add(board, wood);
     grip.set(.065, -.102, .012);
     hand.set(.057, -.116, -.117);

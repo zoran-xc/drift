@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStarterShipConstruct, RAFT_DECK_TOP_Y } from '@drift/shared';
+import { createStarterShipConstruct, GAME_CONFIG, RAFT_DECK_TOP_Y } from '@drift/shared';
 import { detectRaftImpact, RaftReaction } from '../dist/systems/raft-reaction-system.js';
 
 const requested = (p, hit) => ({ ...p, yaw: 0, pitch: 0, moving: true, sprinting: false, seq: 1, raftContact: hit });
@@ -45,7 +45,7 @@ test('a light raft moves centimeters, carries riders, and does not sail into ano
   rigid.hit(large,swimmer,hit,0);
   assert.equal(rigid.step(large,[],.05).dx,0);
   const blocked=createStarterShipConstruct();
-  const other={...swimmer,x:1.826};
+  const other={...swimmer,x:1.5 + GAME_CONFIG.PLAYER_RADIUS + .006};
   const small=new RaftReaction();
   small.hit(blocked,swimmer,hit,0);
   assert.equal(small.step(blocked,[other],.05).dx,0);

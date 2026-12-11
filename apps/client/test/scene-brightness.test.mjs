@@ -27,7 +27,7 @@ test('brightness adjusts ACES exposure with extra night visibility and scopes th
   // Exercise the manager's actual settings and preview paths without requiring a GPU.
   const mgr = Object.assign(Object.create(DriftSceneManager.prototype), {
     mode: 'menu', renderer: { shadowMap: {} }, brightness: standard, atmosphere: { daylight: 0 },
-    quality: 'medium', camera: { fov: 75 }, disposed: false, worldClock: { pausedAtMs: 0 },
+    quality: 'medium', camera: { fov: DEFAULT_USER_SETTINGS.graphics.fov, updateProjectionMatrix() {} }, disposed: false, worldClock: { pausedAtMs: 0 },
     previewNightBrightnessFloor: null, frozenSceneNeedsDraw: false, restoreRoomViewAfterDebug: false,
     casterShadows: { configure() {} }, sunLight: { castShadow: true },
     weatherEffects: { setCloudShadowsEnabled() {} }, skyDome: { setIndirectLighting() {} },

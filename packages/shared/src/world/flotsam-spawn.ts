@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from '../config/game-config.js';
+import { DEFAULT_USER_SETTINGS } from '../config/settings.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import type { FlotsamPosition } from './flotsam.js';
 import { getConstructGridSize, isRaftFoundation } from './raft-collision.js';
@@ -81,7 +82,7 @@ function distanceSquared(a: FlotsamPosition, b: FlotsamPosition): number {
 function watchFrustum(observer: FlotsamObserver): (point: FlotsamPosition) => boolean {
   const cos = Math.cos(observer.yaw), sin = Math.sin(observer.yaw);
   const cp = Math.cos(observer.pitch), sp = Math.sin(observer.pitch);
-  const tanY = Math.tan((observer.fov ?? 75) * Math.PI / 360);
+  const tanY = Math.tan((observer.fov ?? DEFAULT_USER_SETTINGS.graphics.fov) * Math.PI / 360);
   const tanX = tanY * (observer.aspect ?? 16 / 9);
   const y = GAME_CONFIG.SEA_LEVEL - observer.y - (observer.eyeHeight ?? GAME_CONFIG.PLAYER_EYE_HEIGHT);
   const radiusSq = FLOTSAM_SPAWN_CONFIG.visibleRadius ** 2;

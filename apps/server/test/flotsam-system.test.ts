@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, getFlotsamCellKey,
+import { createStarterShipConstruct, createFlotsamSpawnRules, FLOTSAM_SPAWN_CONFIG, GAME_CONFIG, getFlotsamCellKey,
   createInitialWorldSnapshot, getShipFlagAnchor, getShipFlagLocal, migrateWorldSnapshot, sampleDebrisDrift, isPositionOverRaft, getFlotsamPickupId, type FlotsamObserver, type FlotsamSaveData } from '@drift/shared';
 import { parsePlayerMovePayload } from '../src/systems/movement-system.js';
 import { createFlotsamSpawnMemory, findFlotsamForPickup, refreshNaturalFlotsam, retireFlotsam, seedStarterFlotsam, stepEmergingFlotsam, stepFloatingBody } from '../src/systems/flotsam-system.js';
@@ -14,7 +14,7 @@ test('surface current moves debris, near-surface swimmers shove it aside, and th
 
   const swimmer = { x: 4.9, y: -0.5, z: 0, posture: 'swim' };
   stepFloatingBody(body, radius, [swimmer], undefined, current, 0.05);
-  assert.ok(Math.hypot(body.x - swimmer.x, body.z - swimmer.z) >= 0.62 - 1e-8);
+  assert.ok(Math.hypot(body.x - swimmer.x, body.z - swimmer.z) >= radius + GAME_CONFIG.PLAYER_RADIUS - 1e-8);
   assert.ok(body.vx > current.x);
 
   const submerged = { ...body, vx: 0, vz: 0 };
@@ -28,7 +28,7 @@ test('surface current moves debris, near-surface swimmers shove it aside, and th
   const pushing = { ...swimmer, x: -1.2, z: 0.75 };
   stepFloatingBody(pinned, radius, [pushing], raft, current, 0.05);
   assert.ok(!isPositionOverRaft(raft, pinned.x, pinned.z, radius));
-  assert.ok(Math.hypot(pinned.x - pushing.x, pinned.z - pushing.z) >= 0.62 - 1e-8);
+  assert.ok(Math.hypot(pinned.x - pushing.x, pinned.z - pushing.z) >= radius + GAME_CONFIG.PLAYER_RADIUS - 1e-8);
   assert.ok(Math.abs(pinned.z - 0.75) > 0.1);
 });
 
@@ -77,7 +77,7 @@ test('spawn union rejects proximity to any hull or player and factors eye height
   const high = observed(330, 0, 50, 0, -Math.PI / 2);
   assert.equal(createFlotsamSpawnRules({ ships: [], observers: [high] }).zone({ x: 330, z: -33 }), 'candidate');
   const down = observed(330, 0, 28, 0, -Math.PI / 2);
-  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [down] }).zone({ x: 330, z: -20 }), 'visible');
+  assert.equal(createFlotsamSpawnRules({ ships: [], observers: [down] }).zone({ x: 330, z: -18 }), 'visible');
   assert.equal(createFlotsamSpawnRules({ ships: [], observers: [guest], radius: 65 }).zone({ x: 405, z: 0 }), 'outside');
 });
 

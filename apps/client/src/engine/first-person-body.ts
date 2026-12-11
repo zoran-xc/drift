@@ -13,7 +13,6 @@ import {
 } from './player-asset.js';
 import { BodyHandMotion, type BodyHandAction } from './body-hand-motion.js';
 
-const SWIM_EYE_HEIGHT = 1.22;
 const NECK_PITCH_AXIS = new Vector3(1, 0, 0);
 
 export class FirstPersonBody {
@@ -88,7 +87,7 @@ export class FirstPersonBody {
     if (this.swimBlend > 0.001) {
       // Align the neutral swim pose to the waterline without cancelling the neck's movement.
       this.neutralEye.set(0, 0.132, 0.098).applyMatrix4(this.head.matrixWorld);
-      this.rootOffset.set(feet.x, feet.y + SWIM_EYE_HEIGHT, feet.z)
+      this.rootOffset.set(feet.x, feet.y + getPlayerEyeHeight('swim'), feet.z)
         .sub(this.neutralEye).multiplyScalar(this.swimBlend);
       this.group.position.add(this.rootOffset);
       this.eye.add(this.rootOffset);

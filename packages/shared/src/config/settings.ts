@@ -194,7 +194,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   graphics: {
     brightness: GRAPHICS_BRIGHTNESS.standard,
     renderScale: GRAPHICS_RENDER_SCALE.standard,
-    fov: 75,
+    fov: 68,
     quality: 'medium',
     showFps: false,
     lighting: {},

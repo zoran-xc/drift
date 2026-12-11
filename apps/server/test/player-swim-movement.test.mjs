@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createStarterShipConstruct, getRaftHeadroom, PLAYER_SWIM_SURFACE_Y, RAFT_DECK_TOP_Y, stepPlayerPhysics,
+  createStarterShipConstruct, GAME_CONFIG, getRaftBlockDimensions, getRaftHeadroom, PLAYER_SWIM_SURFACE_Y, RAFT_DECK_TOP_Y, stepPlayerPhysics,
 } from '@drift/shared';
 import { applyValidatedMovement } from '../dist/systems/movement-system.js';
 import { PlayerRoomState } from '../dist/rooms/world-state.js';
@@ -70,7 +70,7 @@ test('network and local players both duck under a one-metre opening, stay low on
   const move = { forward: 0, strafe: 1, jumpHeld: false, crouchActive: false, sprintRequested: false };
   const standing = makeClient();
   for (let i = 0; i < 150; i++) stepPlayerPhysics(standing, move, 1 / 60, raft);
-  assert.ok(standing.x < -.6 && standing.x > -.7, 'walking stays blocked by the roof');
+  assert.ok(Math.abs(standing.x + getRaftBlockDimensions('crate').width / 2 + GAME_CONFIG.PLAYER_RADIUS) < .01, 'walking stays blocked by the roof');
   assert.ok(Math.abs(getRaftHeadroom(raft, { ...feet, x: 0 }) - 1) < 1e-8);
   const client = makeClient();
   const server = Object.assign(new PlayerRoomState(), feet);
@@ -102,5 +102,5 @@ test('network and local players both duck under a one-metre opening, stay low on
   raft.blocks['0,1,0'].typeId = 'foundation';
   const tooLow = makeClient();
   for (let i = 0; i < 160; i++) stepPlayerPhysics(tooLow, { ...move, crouchActive: true }, 1 / 60, raft);
-  assert.ok(tooLow.x <= -.8, 'the .8 m gap is below minimum even while ducking');
+  assert.ok(tooLow.x <= -GAME_CONFIG.BLOCK_SIZE / 2 - GAME_CONFIG.PLAYER_RADIUS + 1e-6, 'the .8 m gap is below minimum even while ducking');
 });

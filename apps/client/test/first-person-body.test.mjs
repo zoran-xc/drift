@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Euler, PerspectiveCamera, Quaternion, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { createServer } from 'vite';
-import { createStarterShipConstruct, DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS, RAFT_DECK_TOP_Y } from '@drift/shared';
+import { createStarterShipConstruct, DEFAULT_AVATAR_DNA, DEFAULT_USER_SETTINGS, getPlayerEyeHeight, RAFT_DECK_TOP_Y } from '@drift/shared';
 
 test('the local body uses player DNA and locomotion without head geometry or camera intersections', async (t) => {
   const vite = await createServer({
@@ -74,7 +74,7 @@ test('the local body uses player DNA and locomotion without head geometry or cam
     if (posture === 'crouch-low') assert.ok(Math.abs(camera.position.y - feet.y - .81) < .01);
     if (posture === 'swim') {
       assert.equal(getPlayerAnimDebug(body.group).state, 'swim_move');
-      assert.ok(Math.abs(camera.position.y - (feet.y + 1.22)) < 1e-5);
+      assert.ok(Math.abs(camera.position.y - (feet.y + getPlayerEyeHeight('swim'))) < 1e-5);
       const behind = body.group.userData.playerRig.posePivot.getWorldPosition(new Vector3()).sub(camera.position);
       assert.ok(behind.dot(new Vector3(Math.sin(0.7), 0, Math.cos(0.7))) > 0.45);
     }

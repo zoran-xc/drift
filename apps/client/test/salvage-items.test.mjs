@@ -58,7 +58,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     assert.ok(size.y < size.z * .4, 'drop must lie flat');
     const heldRadius = new THREE.Box3().setFromObject(held.group, true).getBoundingSphere(new THREE.Sphere()).radius;
     if (itemId === 'plank') {
-      assert.ok(Math.abs(size.z - .70) < .01, 'loose board uses the world scale');
+      assert.ok(Math.abs(size.z - .98) < .01, 'loose board uses the world scale');
       assert.ok(heldRadius < .27, 'board stays hand-sized');
     }
     assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-6);
@@ -101,7 +101,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
   const leaf = createPlantFiberModel();
   const leafGeometry = leaf.group.children[0].geometry;
   leafGeometry.computeBoundingBox();
-  assert.ok(Math.abs(leafGeometry.boundingBox.getSize(new THREE.Vector3()).z - .75) < .01);
+  assert.ok(Math.abs(leafGeometry.boundingBox.getSize(new THREE.Vector3()).z - .92) < .01);
   leaf.dispose();
   const wood = new THREE.Texture();
   const variants = Object.keys(FLOTSAM_VARIANTS);
@@ -153,6 +153,18 @@ test('floating salvage variants and parcel labels keep their stable true geometr
   assert.equal(sample('plank-bundle', 3).children.length, 3, 'no rope geometry around three pieces');
   assert.deepEqual(transforms(sample('plank-bundle', 2)), transforms(sample('plank-bundle', 8)));
   assert.notDeepEqual(transforms(sample('plank-bundle', 1)), transforms(sample('plank-bundle', 2)));
+
+  const longSide = (group) => {
+    const size = new THREE.Box3().setFromObject(group, true).getSize(new THREE.Vector3());
+    return Math.max(size.x, size.z);
+  };
+  for (let variant = 0; variant < 8; variant++) {
+    assert.ok(longSide(sample('plank', variant)) >= .8, 'every floating plank spans at least 80 cm');
+    assert.ok(longSide(sample('leaf', variant)) >= .8, 'every floating leaf spans at least 80 cm');
+    assert.ok(longSide(sample('plastic-bottle', variant)) >= .5, 'even crushed bottles span at least 50 cm');
+  }
+  const can = longSide(sample('plastic-can', 0));
+  assert.ok(FLOTSAM_VARIANTS['plastic-can'].radius * 2 - can < .1, 'can collision keeps a small allowance');
 
   const body = (group) => group.children[0];
   const bottles = Array.from({ length: 8 }, (_, i) => sample('plastic-bottle', i));

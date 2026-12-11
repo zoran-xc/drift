@@ -50,6 +50,20 @@ test('a submerged head gets one minute; resurfacing refills in four seconds', ()
   assert.ok(Math.abs(player.hp - 97) < 1e-8);
 });
 
+test('surfacing and oxygen use the authoritative swim eye rather than the taller standing eye', () => {
+  const player = new PlayerRoomState();
+  player.posture = 'swim';
+  player.y = -1.42;
+  player.eyeHeight = 1.62;
+  advancePlayerSurvival(player, 'standard', 1, 0);
+  assert.ok(player.headUnderwater);
+  assert.ok(player.oxygen < 100);
+  player.y = -1.12;
+  advancePlayerSurvival(player, 'standard', 1, 0);
+  assert.equal(player.headUnderwater, false);
+  assert.equal(player.oxygen, 100);
+});
+
 test('15% blocks sprint and caps reported movement, while death uses the existing respawn and save path', () => {
   const player = new PlayerRoomState();
   player.userId = 'survivor';

@@ -27,7 +27,13 @@ function builder(name: string) {
     return mesh;
   }
   const cleanups: (() => void)[] = [];
-  function finish(): Model {
+  function finish(scale = 1): Model {
+    if (scale !== 1) {
+      for (const child of group.children) {
+        child.position.multiplyScalar(scale);
+        child.scale.multiplyScalar(scale);
+      }
+    }
     group.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(group, true);
     const center = bounds.getCenter(new THREE.Vector3());
@@ -79,7 +85,7 @@ function plantSheet(): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
-  geo.scale(.75 / .385, 1.25, .75 / .385);
+  geo.scale(.92 / .385, 1.25, .92 / .385);
   geo.computeVertexNormals();
   return geo;
 }
@@ -294,5 +300,5 @@ export function createFlotsamModel(kind: FlotsamKind, woodTexture: THREE.Texture
       lip.position.x = offset;
     }
   }
-  return model.finish();
+  return model.finish(kind === 'plastic-bottle' ? 1.9 : 1);
 }

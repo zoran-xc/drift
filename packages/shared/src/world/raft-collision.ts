@@ -15,7 +15,8 @@ export const isCrouching = (p: PlayerPosture | undefined): p is 'crouch' | 'crou
 export const getPlayerCollisionHeight = (p?: PlayerPosture) =>
   p === 'crouch-low' ? LOW_CROUCH_HEIGHT : p === 'crouch' ? CROUCH_HEIGHT : GAME_CONFIG.PLAYER_HEIGHT;
 export const getPlayerEyeHeight = (p?: PlayerPosture) =>
-  p === 'crouch-low' ? .81 : p === 'crouch' ? 1.15 : GAME_CONFIG.PLAYER_EYE_HEIGHT;
+  p === 'swim' ? GAME_CONFIG.PLAYER_SWIM_EYE_HEIGHT
+    : p === 'crouch-low' ? .81 : p === 'crouch' ? 1.15 : GAME_CONFIG.PLAYER_EYE_HEIGHT;
 
 export function isRaftFoundation(typeId: string): boolean {
   return typeId === OLD_WOOD_DECK || typeId === 'wood_foundation' || typeId === 'foundation';
