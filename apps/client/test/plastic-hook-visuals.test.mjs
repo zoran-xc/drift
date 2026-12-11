@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { Camera, Scene, Vector3 } from 'three';
+
+function center(position, row) {
+  const point = new Vector3();
+  for (let i = 0; i < 6; i++) {
+    const v = row * 7 + i;
+    point.x += position.getX(v);
+    point.y += position.getY(v);
+    point.z += position.getZ(v);
+  }
+  return point.divideScalar(6);
+}
+
+test('hook tips down in flight and its thick sagging rope follows both exact anchors', async t => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { PlasticHookVisuals } = await vite.ssrLoadModule('/src/engine/plastic-hook-visuals.ts');
+  const scene = new Scene(), camera = new Camera();
+  const visuals = new PlasticHookVisuals(scene);
+  t.after(() => visuals.dispose());
+  const anchor = new Vector3(0, 1.6, 0);
+  const player = { userId: 'player', hookPhase: 'air', hookX: 3, hookY: 2, hookZ: -4 };
+  const update = () => visuals.update([player], 'player', camera, .05, () => 0, (id, out) => {
+    assert.equal(id, 'player');
+    out.copy(anchor);
+    return true;
+  });
+
+  update();
+  const hook = scene.getObjectByName('plastic-hook');
+  const rope = scene.getObjectByName('hook-rope');
+  const shaft = new Vector3(1, 0, 0).applyQuaternion(hook.quaternion);
+  const clawCurve = new Vector3(0, 0, 1).applyQuaternion(hook.quaternion);
+  assert(shaft.y < -.5 && clawCurve.y < -.5);
+  const positions = rope.geometry.getAttribute('position');
+  const normals = rope.geometry.getAttribute('normal'), indices = rope.geometry.getIndex();
+  const a = new Vector3().fromBufferAttribute(positions, indices.getX(0));
+  const b = new Vector3().fromBufferAttribute(positions, indices.getX(1)).sub(a);
+  const c = new Vector3().fromBufferAttribute(positions, indices.getX(2)).sub(a);
+  assert(b.cross(c).dot(new Vector3().fromBufferAttribute(normals, indices.getX(0))) > 0);
+  assert(Math.abs(a.distanceTo(anchor) - .012) < 1e-5);
+  assert(center(positions, 0).distanceTo(anchor) < 1e-5);
+
+  anchor.x = -.4;
+  player.hookY = 1.6;
+  update();
+  assert.equal(rope.geometry.getAttribute('position'), positions);
+  assert(center(positions, 0).distanceTo(anchor) < 1e-5);
+  const tail = hook.getObjectByName('hook-rope-tail');
+  const end = tail ? tail.getWorldPosition(new Vector3()) : hook.localToWorld(new Vector3(-.194, 0, -.05));
+  assert(center(positions, 28).distanceTo(end) < 1e-5);
+  assert(center(positions, 14).y < (anchor.y + end.y) / 2 - .1);
+
+  player.hookPhase = 'water';
+  for (let frame = 0; frame < 12; frame++) update();
+  assert(Math.abs(hook.position.y - .055) < 1e-3);
+  visuals.update([], 'player', camera, .05, () => 0);
+  assert.equal(scene.children.length, 0);
+});
