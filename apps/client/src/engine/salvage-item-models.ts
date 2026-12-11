@@ -3,7 +3,7 @@ import type { WaterImpactMaterial } from '@drift/shared';
 import { getSalvageSurface } from './salvage-surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const SALVAGE_ITEMS = ['plank', 'plastic', 'tool_hammer', 'scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth'] as const;
+const SALVAGE_ITEMS = ['plank', 'plastic', 'tool_hammer', 'scrap', 'nail', 'stone', 'raw_potato', 'raw_beet', 'cloth'] as const;
 export type SalvageItemId = typeof SALVAGE_ITEMS[number];
 
 export function isSalvageItem(itemId: string): itemId is SalvageItemId {
@@ -239,6 +239,15 @@ export function createSalvageItemModel(
       if (pose !== 'drop') pile.scale(.20, .20, .35);
       add(pile, material('metal', { vertexColors: true, map: getSalvageSurface('metal'),
         bumpMap: getSalvageSurface('metal'), bumpScale: .008, roughness: .82, metalness: .34 }));
+    } else if (item === 'nail') {
+      // A single closed profile forms the point, shank and bevelled struck head.
+      const nail = new THREE.LatheGeometry([
+        [0, -.088], [.008, -.062], [.008, .061], [.011, .065],
+        [.025, .065], [.027, .068], [.027, .075], [.023, .079], [0, .079],
+      ].map(([r, y]) => new THREE.Vector2(r!, y!)), 12);
+      nail.rotateZ(-.32);
+      add(nail, material('metal', { color: 0xb3c2c9, map: getSalvageSurface('metal'),
+        bumpMap: getSalvageSurface('metal'), bumpScale: .0007, roughness: .48, metalness: .38 }));
     } else if (item === 'stone') {
       const rock = lumpyBody([.20, .154, .092], 1.25, 1);
       if (pose !== 'drop') rock.scale(.45, .45, .45);

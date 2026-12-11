@@ -58,6 +58,7 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
     thumb: [10, -25, 57, 17],
   },
   scrap: { pose: 'support', modelContact: [0, -.031, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  nail: { pose: 'pinch', modelContact: [.020, 0, -.056], handContact: [-.100, .025, .048], modelToHand: cradle },
   stone: { pose: 'support', modelContact: [0, -.04, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   raw_potato: { pose: 'support', modelContact: [0, -.053, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   raw_beet: { pose: 'support', modelContact: [0, -.060, 0], handContact: [-.083, .004, .034], modelToHand: cradle },

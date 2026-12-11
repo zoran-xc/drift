@@ -11,8 +11,8 @@ test('starter deck is scenery, with only material inventory and finished gamepla
   const world = createInitialWorldSnapshot({ name: 'Starter' });
   assert(Object.values(world.constructs[0].blocks).every(block => isRaftFoundation(block.typeId)));
   assert.deepEqual(new Set(Object.values(FLOTSAM_VARIANTS).map(variant => variant.itemId)), new Set(['plank', 'plastic', 'palm_leaf']));
-  assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer', 'rope', 'tool_plastic_hook']);
-  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'palm_leaf', 'plank', 'plastic', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'stone', 'tool_hammer', 'tool_plastic_hook']);
+  assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer', 'rope', 'nail', 'tool_plastic_hook']);
+  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'nail', 'palm_leaf', 'plank', 'plastic', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'stone', 'tool_hammer', 'tool_plastic_hook']);
   assert.equal(getItemDef('foundation_block'), undefined);
   world.players.test = player;
   player.inventory.push({itemId:'gear_sailor_hood', count:1}, {itemId:'tool_hammer', count:1}, {itemId:'rope', count:2});
@@ -26,7 +26,7 @@ test('starter deck is scenery, with only material inventory and finished gamepla
 });
 
 
-test('stone and scrap are dense solids, and both raw crops restore ten hunger', () => {
-  for (const id of ['stone', 'scrap']) assert.equal(floatsInSeawater(getItemWaterBody(id)), false, id);
+test('stone, scrap and nails are dense solids, and both raw crops restore ten hunger', () => {
+  for (const id of ['stone', 'scrap', 'nail']) assert.equal(floatsInSeawater(getItemWaterBody(id)), false, id);
   for (const id of ['raw_potato', 'raw_beet']) assert.equal(getItemDef(id).hungerRestore, 10, id);
 });

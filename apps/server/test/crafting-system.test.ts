@@ -104,3 +104,17 @@ test('one coil consumes three plant fibers across stacks; insufficient material 
   assert.equal(tryCraftInventoryRecipe(slots, 'rope'), 'materials');
   assert.deepEqual(slots, before);
 });
+
+test('the production nail recipe consumes two scrap for three nails, or changes nothing', () => {
+  const slots = [{ itemId: 'scrap', count: 5 }, null];
+  assert.equal(tryCraftInventoryRecipe(slots, 'nail'), null);
+  assert.equal(tryCraftInventoryRecipe(slots, 'nail'), null);
+  assert.deepEqual(slots, [{ itemId: 'scrap', count: 1 }, { itemId: 'nail', count: 6 }]);
+  assert.equal(tryCraftInventoryRecipe(slots, 'nail'), 'materials');
+  assert.deepEqual(slots, [{ itemId: 'scrap', count: 1 }, { itemId: 'nail', count: 6 }]);
+
+  const full = [{ itemId: 'scrap', count: 3 }, { itemId: 'nail', count: 18 }];
+  const before = structuredClone(full);
+  assert.equal(tryCraftInventoryRecipe(full, 'nail'), 'space');
+  assert.deepEqual(full, before);
+});

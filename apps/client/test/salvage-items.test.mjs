@@ -57,7 +57,7 @@ test('drift salvage uses model thumbnails and textured held/dropped geometry', a
     drop.dispose();
   }
   const { hasItemGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
-  for (const itemId of ['scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth']) {
+  for (const itemId of ['scrap', 'nail', 'stone', 'raw_potato', 'raw_beet', 'cloth']) {
     assert.ok(isSalvageItem(itemId) && hasItemGrip(itemId) && hasItemThumbnailModel(itemId));
     const drop = createSalvageItemModel(itemId, null, 'drop', true);
     const held = createSalvageItemModel(itemId, null, 'grip', false);

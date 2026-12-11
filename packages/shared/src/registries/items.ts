@@ -73,6 +73,11 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
     colorHex: 0x7c7771, description: '打捞来的破旧金属碎块，不是金属锭',
     waterBody: solidWaterBody('metal', .003),
   },
+  nail: {
+    id: 'nail', name: '钉子', category: 'resource', maxStack: RESOURCE_STACK_LIMIT,
+    colorHex: 0x889398, description: '用金属碎片制成的钢钉',
+    waterBody: solidWaterBody('metal', .000017),
+  },
   stone: {
     id: 'stone', name: '石头', category: 'resource', maxStack: RESOURCE_STACK_LIMIT,
     colorHex: 0x7a807b, description: '从漂流容器中翻出的石块',

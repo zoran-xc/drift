@@ -26,6 +26,11 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [{
   output: { itemId: 'rope', count: 1 },
   ingredients: [{ itemId: 'palm_leaf', count: 3 }],
 }, {
+  id: 'nail',
+  category: 'resource',
+  output: { itemId: 'nail', count: 3 },
+  ingredients: [{ itemId: 'scrap', count: 2 }],
+}, {
   id: PLASTIC_HOOK_ID,
   category: 'tool',
   output: { itemId: PLASTIC_HOOK_ID, count: 1 },

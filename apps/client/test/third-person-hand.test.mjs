@@ -110,7 +110,7 @@ test('full-body avatar uses two independent authored hands mounted on the forear
   setPlayerHeldItem(player, null);
   assert.ok(rightThumb.quaternion.equals(rightRest));
 
-  for (const id of ['plank', 'plastic', 'palm_leaf', 'tool_hammer', 'stone', 'scrap', 'raw_potato', 'raw_beet', 'cloth']) {
+  for (const id of ['plank', 'plastic', 'palm_leaf', 'tool_hammer', 'stone', 'scrap', 'nail', 'raw_potato', 'raw_beet', 'cloth']) {
     setPlayerHeldItem(player, id);
     assert.equal(socket.children.length, 1, id);
     assert.ok(rightThumb.quaternion.angleTo(rightRest) > .1, id);

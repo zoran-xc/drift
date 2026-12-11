@@ -70,6 +70,8 @@ export const english: Readonly<Record<string, string>> = {
   "选择空格放入一半": "Choose an empty slot to place half",
   "关闭合成": "Close crafting",
   "船旗": "Ship flag",
+  "钉子": "Nails",
+  "用金属碎片制成的钢钉": "Steel nails made from scrap metal",
   "金属碎片": "Scrap",
   "打捞来的破旧金属碎块，不是金属锭": "Jagged salvaged metal, not a refined ingot",
   "石头": "Stone",

@@ -31,8 +31,8 @@ export function getWorldDropBody(itemId: string, count: number, boxed?: boolean)
   const quantity = Math.max(1, count);
   const massKg = item.massKg * quantity + (parcel ? .25 : 0);
   return {
-    radius: parcel ? RESOURCE_PARCEL_RADIUS : itemId === 'scrap' ? .40 : itemId === 'rope' ? .16 : .20,
-    halfHeight: parcel ? RESOURCE_PARCEL_HALF_HEIGHT : itemId === 'rope' ? .036 : WORLD_DROP_HALF_HEIGHT,
+    radius: parcel ? RESOURCE_PARCEL_RADIUS : itemId === 'scrap' ? .40 : itemId === 'rope' ? .16 : itemId === 'nail' ? .09 : .20,
+    halfHeight: parcel ? RESOURCE_PARCEL_HALF_HEIGHT : itemId === 'rope' ? .036 : itemId === 'nail' ? .027 : WORLD_DROP_HALF_HEIGHT,
     waterBody: {
       material: boxed === true ? 'wood' as const : item.material,
       massKg,
