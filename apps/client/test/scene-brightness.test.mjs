@@ -26,11 +26,12 @@ test('brightness adjusts ACES exposure with extra night visibility and scopes th
 
   // Exercise the manager's actual settings and preview paths without requiring a GPU.
   const mgr = Object.assign(Object.create(DriftSceneManager.prototype), {
-    mode: 'menu', renderer: { shadowMap: {} }, brightness: standard, atmosphere: { daylight: 0 },
+    mode: 'menu', renderer: { shadowMap: {}, extensions: { has: () => false } }, brightness: standard, atmosphere: { daylight: 0 },
+    activeOceanMode: 'smooth_analytic', activeWaterOptics: false, capturesOpaqueWater: false,
     quality: 'medium', camera: { fov: 75 }, disposed: false, worldClock: { pausedAtMs: 0 },
     previewNightBrightnessFloor: null, frozenSceneNeedsDraw: false, restoreRoomViewAfterDebug: false,
     casterShadows: { configure() {} }, sunLight: { castShadow: true },
-    weatherEffects: { setCloudShadowsEnabled() {} }, skyDome: { setIndirectLighting() {} },
+    weatherEffects: { setCloudShadowsEnabled() {} }, skyDome: { setIndirectLighting() {}, setCloudProfile() {} },
   });
   mgr.setPreviewNightBrightnessFloor(1.35);
   assert.ok(mgr.renderer.toneMappingExposure > 1.08);
@@ -46,6 +47,31 @@ test('brightness adjusts ACES exposure with extra night visibility and scopes th
   assert.equal(normalizeGraphicsBrightness(Infinity), standard);
   assert.equal(normalizeGraphicsBrightness(0), min);
   assert.equal(normalizeGraphicsBrightness(5), max);
+});
+
+test('changing ocean mode in a paused scene requests a refresh without changing the room clock', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
+    optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null },
+  });
+  t.after(() => vite.close());
+  const { DriftSceneManager } = await vite.ssrLoadModule('/src/engine/scene-manager.ts');
+  const worldClock = { pausedAtMs: 20 };
+  let replacements = 0;
+  const mgr = Object.assign(Object.create(DriftSceneManager.prototype), {
+    mode: 'room', renderer: { shadowMap: {}, extensions: { has: () => true } },
+    quality: 'medium', camera: { fov: 75 }, disposed: false, worldClock,
+    activeOceanMode: 'fft_medium', activeWaterOptics: true, capturesOpaqueWater: true,
+    frozenSceneNeedsDraw: false, restoreRoomViewAfterDebug: false,
+    casterShadows: { configure() {} }, sunLight: { castShadow: true },
+    weatherEffects: { setCloudShadowsEnabled() {} }, skyDome: { setIndirectLighting() {}, setCloudProfile() {} },
+    replaceOceanSurface(factory) { assert.equal(factory, null); replacements++; },
+  });
+  mgr.applyGraphics({ quality: 'medium', fov: 75, advanced: { oceanMode: 'smooth_analytic' } });
+  assert.equal(replacements, 1);
+  assert.equal(mgr.activeOceanMode, 'smooth_analytic');
+  assert.equal(mgr.restoreRoomViewAfterDebug, true);
+  assert.equal(worldClock.pausedAtMs, 20);
 });
 
 test('older settings retain their preferences, brightness persists, and reset restores 100%', async (t) => {

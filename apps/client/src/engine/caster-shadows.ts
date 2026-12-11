@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '@drift/shared';
+import type { GraphicsQuality, ResolvedGraphicsProfile } from '@drift/shared';
 
 interface CasterShadowOptions {
   quality: GraphicsQuality;
+  shadowQuality: ResolvedGraphicsProfile['shadowQuality'];
   raftShadows: boolean;
   entityShadows: boolean;
 }
@@ -72,11 +73,12 @@ export class CasterShadows {
     this.mergeScene.add(triangle);
   }
 
-  public configure({ quality, raftShadows, entityShadows }: CasterShadowOptions): void {
-    this.raft = quality !== 'low' && raftShadows;
-    this.entity = quality !== 'low' && entityShadows;
+  public configure({ quality, shadowQuality, raftShadows, entityShadows }: CasterShadowOptions): void {
+    this.raft = shadowQuality !== 'off' && raftShadows;
+    this.entity = shadowQuality !== 'off' && entityShadows;
     this.both = this.raft && this.entity;
-    this.size = Math.min(this.renderer.capabilities.maxTextureSize, quality === 'high' ? 1024 : 768);
+    const resolution = { off: 1, low: 512, medium: 1024, high: quality === 'ultra' ? 2048 : 1536 }[shadowQuality];
+    this.size = Math.min(this.renderer.capabilities.maxTextureSize, resolution);
     this.sun.castShadow = this.raft || this.entity;
     this.sun.shadow.mapSize.set(this.size, this.size);
     this.sun.shadow.needsUpdate = this.sun.castShadow;

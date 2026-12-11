@@ -56,9 +56,11 @@ export const CONVECTIVE_GLSL = /* glsl */ `
         if (weight < .003) return distant;
       }
       #if DRIFT_CLOUD_QUALITY == 1
-        const int STEPS = 9;
+        const int STEPS = 12;
+      #elif DRIFT_CLOUD_QUALITY == 2
+        const int STEPS = 20;
       #else
-        const int STEPS = 14;
+        const int STEPS = 32;
       #endif
       float stepSize = 1.14 / float(STEPS);
       float path = min(1.8, .86 + .27 / (dir.y+.13)) * sqrt(uCloudAltitudes.y);

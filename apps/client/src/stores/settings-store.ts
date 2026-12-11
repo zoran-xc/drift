@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import {
   DEFAULT_KEY_BINDINGS,
   DEFAULT_USER_SETTINGS,
+  GRAPHICS_QUALITIES,
+  normalizeGraphicsAdvancedOverrides,
   normalizeGraphicsBrightness,
   normalizeGraphicsRenderScale,
   normalizeLightingOverrides,
@@ -40,7 +42,7 @@ function loadSettings(): UserSettings {
       }
     }
 
-    return {
+    const settings: UserSettings = {
       controls: {
         mouseSensitivity: clampNumber(
           controls?.mouseSensitivity,
@@ -81,11 +83,11 @@ function loadSettings(): UserSettings {
         brightness: normalizeGraphicsBrightness(graphics?.brightness),
         renderScale: normalizeGraphicsRenderScale(graphics?.renderScale),
         fov: clampNumber(graphics?.fov, 55, 110, DEFAULT_USER_SETTINGS.graphics.fov),
-        quality:
-          graphics?.quality === 'low' || graphics?.quality === 'medium' || graphics?.quality === 'high'
-            ? graphics.quality
-            : DEFAULT_USER_SETTINGS.graphics.quality,
-        lighting: normalizeLightingOverrides(graphics?.lighting),
+        quality: GRAPHICS_QUALITIES.find((quality) => quality === graphics?.quality) ?? DEFAULT_USER_SETTINGS.graphics.quality,
+        advanced: {
+          ...normalizeLightingOverrides(graphics?.lighting),
+          ...normalizeGraphicsAdvancedOverrides(graphics?.advanced),
+        },
         showFps:
           typeof graphics?.showFps === 'boolean'
             ? graphics.showFps
@@ -98,6 +100,8 @@ function loadSettings(): UserSettings {
       },
       keyBindings: mergedKeys,
     };
+    if (graphics?.lighting !== undefined) persistSettings(settings);
+    return settings;
   } catch {
     return cloneDefaultSettings();
   }
@@ -106,7 +110,7 @@ function loadSettings(): UserSettings {
 function cloneDefaultSettings(): UserSettings {
   return {
     controls: { ...DEFAULT_USER_SETTINGS.controls },
-    graphics: { ...DEFAULT_USER_SETTINGS.graphics, lighting: {} },
+    graphics: { ...DEFAULT_USER_SETTINGS.graphics, advanced: {} },
     audio: { ...DEFAULT_USER_SETTINGS.audio },
     keyBindings: { ...DEFAULT_KEY_BINDINGS },
   };
@@ -143,14 +147,16 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
       return { settings: next };
     }),
 
-  updateGraphics: (patch) =>
+  updateGraphics: ({ lighting, advanced, ...patch }) =>
     set((state) => {
       const next: UserSettings = {
         ...state.settings,
         graphics: {
           ...state.settings.graphics,
           ...patch,
-          lighting: normalizeLightingOverrides(patch.lighting ?? state.settings.graphics.lighting),
+          advanced: advanced === undefined
+            ? { ...state.settings.graphics.advanced, ...normalizeLightingOverrides(lighting) }
+            : { ...normalizeLightingOverrides(lighting), ...normalizeGraphicsAdvancedOverrides(advanced) },
           brightness: normalizeGraphicsBrightness(patch.brightness ?? state.settings.graphics.brightness),
           renderScale: normalizeGraphicsRenderScale(patch.renderScale ?? state.settings.graphics.renderScale),
         },

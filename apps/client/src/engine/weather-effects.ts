@@ -4,8 +4,8 @@ import type { OceanAtmosphere } from './ocean-atmosphere.js';
 import { CLOUD_SHADOW_RECEIVER_GLSL, createCloudShadowUniforms, type CloudShadowUniforms } from './cloud-shadows.js';
 import { RainImpacts, rainRandom } from './rain-impacts.js';
 
-const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
-const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250 };
+const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590, ultra: 590 };
+const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250, ultra: 2250 };
 const RAIN_WIDTH = 27;
 const RESERVE_WIDTH_SCALE = .69;
 const RAIN_HEIGHT = 19;

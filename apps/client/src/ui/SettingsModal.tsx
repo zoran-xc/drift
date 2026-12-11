@@ -1,7 +1,7 @@
 import { prepareRoomForReload } from '../net/room-client.js';
 import { showLoadingScreen } from './loading-screen.js';
 import { formatTimestamp } from './format.js';
-import { LightingSettings } from './LightingSettings.js';
+import { GraphicsSettingsPanel } from './GraphicsSettingsPanel.js';
 import { MenuPage } from './MenuPage.js';
 import { DxMenuTabs } from './kit/MenuTabs.js';
 import { DxSelect } from './kit/Select.js';
@@ -9,13 +9,10 @@ import { getLanguage, setLanguage, t } from '../i18n/language.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   APP_VERSION,
-  GRAPHICS_BRIGHTNESS,
-  GRAPHICS_RENDER_SCALE,
   KEY_ACTION_META,
   PROTOCOL_VERSION,
   WORLD_SCHEMA_VERSION,
   formatKeyCode,
-  type GraphicsQuality,
   type KeyAction,
   type KeyBindingGroup,
 } from '@drift/shared';
@@ -389,94 +386,7 @@ export function SettingsModal({ onClose, onOpenDeveloper }: SettingsModalProps) 
 
           {tab === 'graphics' && (
             <div className="settings-section">
-              <div className="setting-row">
-                <div className="setting-label">
-                  <label htmlFor="graphics-brightness">{t('画面亮度')}</label>
-                  <small id="graphics-brightness-hint">{t('只调整游戏画面；高亮度可让夜间更清楚。')}</small>
-                </div>
-                <div className="setting-control">
-                  <input
-                    id="graphics-brightness"
-                    type="range"
-                    min={GRAPHICS_BRIGHTNESS.min}
-                    max={GRAPHICS_BRIGHTNESS.max}
-                    step={GRAPHICS_BRIGHTNESS.step}
-                    value={settings.graphics.brightness}
-                    aria-describedby="graphics-brightness-hint"
-                    aria-valuetext={`${Math.round(settings.graphics.brightness * 100)}%`}
-                    onChange={(event) => updateGraphics({ brightness: event.currentTarget.valueAsNumber })}
-                  />
-                  <span className="setting-val" aria-hidden="true">{Math.round(settings.graphics.brightness * 100)}%</span>
-                </div>
-              </div>
-
-              <div className="setting-row">
-                <div className="setting-label">
-                  <span>{t("视野角度 (FOV)")}</span>
-                  <small>{t("调整第一人称广角，减少海上晕动感")}</small>
-                </div>
-                <div className="setting-control">
-                  <input
-                    type="range"
-                    aria-label={t("视野角度 (FOV)")}
-                    min={55}
-                    max={110}
-                    step={1}
-                    value={settings.graphics.fov}
-                    onChange={(e) => updateGraphics({ fov: Number(e.target.value) })}
-                  />
-                  <span className="setting-val">{settings.graphics.fov}°</span>
-                </div>
-              </div>
-
-              <div className="setting-row">
-                <div className="setting-label">
-                  <span>{t("整体画质")}</span>
-                  <small>{t("影响海面细节、阴影和画面精度。")}</small>
-                </div>
-                <div className="setting-control">
-                  <DxSelect<GraphicsQuality> label={t("整体画质")} value={settings.graphics.quality}
-                    onChange={(quality) => updateGraphics({ quality })} options={[
-                      { value: 'low', label: t("流畅") },
-                      { value: 'medium', label: t("标准") },
-                      { value: 'high', label: t("高画质") },
-                    ]} />
-                </div>
-              </div>
-
-              <div className="setting-row">
-                <div className="setting-label">
-                  <label htmlFor="render-scale">{t('渲染比例')}</label>
-                  <small>{t('调低比例可减轻显卡负担，界面文字不受影响。')}</small>
-                </div>
-                <div className="setting-control">
-                  <input id="render-scale" type="range" min={GRAPHICS_RENDER_SCALE.min} max={GRAPHICS_RENDER_SCALE.max}
-                    step={GRAPHICS_RENDER_SCALE.step} value={settings.graphics.renderScale}
-                    aria-valuetext={`${Math.round(settings.graphics.renderScale * 100)}%`}
-                    onChange={(event) => updateGraphics({ renderScale: event.currentTarget.valueAsNumber })} />
-                  <span className="setting-val" aria-hidden="true">{Math.round(settings.graphics.renderScale * 100)}%</span>
-                </div>
-              </div>
-
-              <div className="setting-row">
-                <div className="setting-label">
-                  <span>{t("显示帧率 (FPS)")}</span>
-                  <small>{t("在屏幕右上角显示实时渲染帧率")}</small>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.graphics.showFps}
-                  className={`toggle-btn ${settings.graphics.showFps ? 'is-on' : ''}`}
-                  onClick={() =>
-                    updateGraphics({ showFps: !settings.graphics.showFps })
-                  }
-                >
-                  {settings.graphics.showFps ? t("开启") : t("关闭")}
-                </button>
-              </div>
-
-              <LightingSettings graphics={settings.graphics} updateGraphics={updateGraphics} />
+              <GraphicsSettingsPanel graphics={settings.graphics} updateGraphics={updateGraphics} />
 
               <div className="setting-divider" />
 

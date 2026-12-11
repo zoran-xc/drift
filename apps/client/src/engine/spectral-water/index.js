@@ -28,7 +28,7 @@ function makeGeometry() {
   return geometry;
 }
 
-export function createFftWater(renderer, withOptics = false, quality = 'high') {
+export function createFftWater(renderer, withOptics = false, quality = 'high', captureForIndirect = false) {
   if (!renderer.extensions.has('EXT_color_buffer_float')) {
     throw new Error('FFT ocean needs WebGL2 EXT_color_buffer_float');
   }
@@ -93,7 +93,8 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   mesh.frustumCulled = false;
   const spray = new OceanSpray(VERTEX, u, quality === 'medium' ? 2 : 3);
   mesh.add(spray);
-  const optics = withOptics ? attachWaterOptics(mesh, renderer, COLOR_STAGE, OPTICAL_COLOR, quality === 'medium' ? .48 : .70) : null;
+  const optics = withOptics || captureForIndirect
+    ? attachWaterOptics(mesh, renderer, COLOR_STAGE, OPTICAL_COLOR, quality === 'medium' ? .48 : .70, withOptics) : null;
   const center = new THREE.Vector3();
   let prevTime = Number.NaN;
   let foamEpoch;

@@ -50,6 +50,8 @@ test('analytic ocean preserves its dense center and reuses a seamless mipmapped 
   assert.equal(noiseDisposed, false);
   ocean.setQuality('high');
   assert.equal(ocean.mesh.geometry.parameters.widthSegments, 160);
+  ocean.setQuality('ultra');
+  assert.equal(ocean.mesh.geometry.parameters.widthSegments, 184);
   ocean.dispose();
   assert.equal(noiseDisposed, true);
 });

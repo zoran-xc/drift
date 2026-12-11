@@ -10,6 +10,7 @@ const QUALITY_SEGMENTS = {
   low: 88,
   medium: 112,
   high: 160,
+  ultra: 184,
 };
 
 function createGeometry(quality: GraphicsQuality): THREE.PlaneGeometry {

@@ -127,6 +127,10 @@ export class CloudShadows {
     this.draw.frustumCulled = false;
   }
 
+  public invalidate(): void {
+    this.nextUpdate = 0;
+  }
+
   public update(renderer: THREE.WebGLRenderer, eye: THREE.Vector3, enabled: boolean, quality: GraphicsQuality): void {
     const cover = this.field.uCloudCover.value;
     const ceiling = this.field.uStormCeiling.value;

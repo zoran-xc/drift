@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
+import { GAME_CONFIG, type GraphicsQuality, type ResolvedGraphicsProfile } from '@drift/shared';
 import { createCloudNoise } from './cloud-noise.js';
 import { CLOUD_GLSL, CLOUD_PARAMS_GLSL } from './cloud-shader.js';
 import { CloudShadows } from './cloud-shadows.js';
@@ -177,14 +177,15 @@ export interface SkyAtmosphere {
   stormCeiling?: number;
 }
 
-const CLOUD_QUALITY: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2 };
+const CLOUD_QUALITY: Record<ResolvedGraphicsProfile['cloudQuality'], number> = { off: 0, fast: 0, medium: 1, high: 2, ultra: 3 };
 
 export class SkyDome {
   public readonly group = new THREE.Group();
   public readonly sunDirection = new THREE.Vector3(0.55, 0.42, -0.72).normalize();
 
   private readonly cloudNoise = createCloudNoise();
-  private quality: GraphicsQuality = 'medium';
+  private quality: ResolvedGraphicsProfile['cloudQuality'] = 'medium';
+  private layers: ResolvedGraphicsProfile['cloudLayers'] = 'multi';
   private readonly uniforms = {
     uSunDirection: { value: this.sunDirection },
     uCloudNoise: { value: this.cloudNoise },
@@ -238,11 +239,15 @@ export class SkyDome {
     this.uniforms.uCloudIndirect.value = enabled ? 1 : 0;
   }
 
-  public setQuality(quality: GraphicsQuality): void {
-    if (quality === this.quality) return;
+  public setCloudProfile(quality: ResolvedGraphicsProfile['cloudQuality'], layers: ResolvedGraphicsProfile['cloudLayers']): void {
+    if (quality === this.quality && layers === this.layers) return;
+    this.layers = layers;
     this.quality = quality;
-    this.domeMesh.material.defines['DRIFT_CLOUD_QUALITY'] = CLOUD_QUALITY[quality];
-    this.domeMesh.material.needsUpdate = true;
+    this.cloudShadows.invalidate();
+    if (this.domeMesh.material.defines['DRIFT_CLOUD_QUALITY'] !== CLOUD_QUALITY[quality]) {
+      this.domeMesh.material.defines['DRIFT_CLOUD_QUALITY'] = CLOUD_QUALITY[quality];
+      this.domeMesh.material.needsUpdate = true;
+    }
   }
 
   public setAtmosphere(state: SkyAtmosphere): void {
@@ -250,8 +255,8 @@ export class SkyDome {
     this.uniforms.uMoonDirection.value.copy(state.moonDirection);
     this.uniforms.uDaylight.value = state.daylight;
     this.uniforms.uTwilight.value = state.twilight ?? 0;
-    this.uniforms.uCloudCover.value = state.cloudCover;
-    this.uniforms.uCloudLayers.value = state.cloudLayers;
+    this.uniforms.uCloudCover.value = this.quality === 'off' ? 0 : state.cloudCover;
+    this.uniforms.uCloudLayers.value = this.layers === 'single' ? 0 : state.cloudLayers;
     this.uniforms.uStorm.value = state.storm;
     this.uniforms.uUseHorizonColor.value = state.horizonColor ? 1 : 0;
     if (state.horizonColor) this.uniforms.uHorizonColor.value.copy(state.horizonColor);
@@ -267,7 +272,7 @@ export class SkyDome {
     if (state.cloudFront) this.uniforms.uCloudFront.value.copy(state.cloudFront);
     else this.uniforms.uCloudFront.value.set(0, 0, 0, 0);
     this.uniforms.uCloudLight.value = state.cloudLight ?? 1;
-    this.uniforms.uStormCeiling.value = state.stormCeiling ?? 0;
+    this.uniforms.uStormCeiling.value = this.quality === 'off' ? 0 : state.stormCeiling ?? 0;
     if (state.highCloudDrift) this.uniforms.uHighCloudDrift.value.copy(state.highCloudDrift);
   }
 

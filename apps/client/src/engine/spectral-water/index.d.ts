@@ -3,7 +3,7 @@ import type { GraphicsQuality, SeaState } from '@drift/shared';
 import type { OceanAtmosphere } from '../ocean-atmosphere.js';
 import type { OpaqueWaterCapture } from '../water-optics-pass.js';
 
-export function createFftWater(renderer: WebGLRenderer, withOptics?: boolean, quality?: GraphicsQuality): {
+export function createFftWater(renderer: WebGLRenderer, withOptics?: boolean, quality?: GraphicsQuality, captureForIndirect?: boolean): {
   mesh: Mesh;
   renderOpaque?: (scene: Scene, camera: Camera, omit?: readonly Object3D[]) => OpaqueWaterCapture | undefined;
   setCurrent(x: number, z: number): void;

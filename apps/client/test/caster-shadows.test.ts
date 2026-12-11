@@ -33,27 +33,33 @@ test('caster toggles partition nested entities without disabling shadow receiver
     render: () => finished.push('merge'),
   } as unknown as THREE.WebGLRenderer;
   const controller = new CasterShadows(renderer, scene, sun, [raft], [passengers]);
-  controller.configure({ quality: 'high', raftShadows: true, entityShadows: true });
+  controller.configure({ quality: 'high', shadowQuality: 'high', raftShadows: true, entityShadows: true });
   map.render([sun], scene, camera);
   assert.deepEqual(passes.splice(0), [[true, false], [false, true]]);
   assert.equal(finished.length, 1);
-  assert.equal(depths[0]?.width, 1024);
+  assert.equal(depths[0]?.width, 1536);
   assert.notEqual(depths[0], depths[1]);
   assert.ok(!depths.includes(sun.shadow.map));
   assert.ok(deck.castShadow && player.castShadow && deck.receiveShadow && player.receiveShadow);
 
   for (const [raftShadows, entityShadows] of [[true, false], [false, true]] as const) {
-    controller.configure({ quality: 'medium', raftShadows, entityShadows });
+    controller.configure({ quality: 'medium', shadowQuality: 'medium', raftShadows, entityShadows });
     map.render([sun], scene, camera);
     assert.deepEqual(passes.splice(0), [[raftShadows, entityShadows]]);
-    assert.equal(sun.shadow.map?.width, 768);
+    assert.equal(sun.shadow.map?.width, 1024);
   }
   player.visible = false;
-  controller.configure({ quality: 'medium', raftShadows: true, entityShadows: true });
+  controller.configure({ quality: 'ultra', shadowQuality: 'high', raftShadows: true, entityShadows: true });
   map.render([sun], scene, camera);
   assert.equal(passes.splice(0).length, 1);
   assert.equal(finished.length, 1);
-  controller.configure({ quality: 'low', raftShadows: true, entityShadows: true });
+  assert.equal(sun.shadow.map?.width, 2048);
+  player.visible = true;
+  controller.configure({ quality: 'low', shadowQuality: 'low', raftShadows: true, entityShadows: false });
+  map.render([sun], scene, camera);
+  assert.deepEqual(passes.splice(0), [[true, false]]);
+  assert.equal(sun.shadow.map?.width, 512);
+  controller.configure({ quality: 'low', shadowQuality: 'off', raftShadows: true, entityShadows: true });
   assert.equal(sun.castShadow, false);
   controller.dispose();
   assert.equal(map.render, render);
