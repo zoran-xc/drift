@@ -530,9 +530,9 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
     rig.rightArmPivot.rotation.x -= 1.52 * follow;
     rig.rightForearmPivot.rotation.x -= .18 * follow;
   } else if (!active) {
-    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.43, .04, pose) - .42 * catchWeight;
+    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.31, .04, pose) - .42 * catchWeight;
     rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.17, -.39, pose) + .17 * catchWeight;
-    rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.76, -1.85, pose) - .20 * catchWeight;
+    rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.63, -1.85, pose) - .20 * catchWeight;
   }
   afterPose?.();
   positionLeftCoil(player, hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
