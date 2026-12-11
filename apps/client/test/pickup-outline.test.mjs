@@ -42,7 +42,13 @@ test('pickup feathers only the selected silhouette, keeps depth, and releases it
   camera.position.z = 1.6;
   outline.update(model, camera);
   assert.ok(rim.material.uniforms.uOpacity.value > faint);
-  assert.ok(rim.material.uniforms.uOpacity.value <= .17);
+  assert.ok(faint >= .30, 'the rim remains visible near the edge of pickup range');
+  assert.ok(rim.material.uniforms.uOpacity.value >= .55);
+  assert.ok(rim.material.uniforms.uRadius.value >= 7, 'allow a broad feather, not a thin line');
+  const renderer = { getCurrentViewport: (view) => view.set(0, 0, 1200, 800), getPixelRatio: () => 2 };
+  const cssRadius = rim.material.uniforms.uRadius.value;
+  rim.onBeforeRender(renderer);
+  assert.equal(rim.material.uniforms.uRadius.value, cssRadius * 2, 'keeps the same visible radius on Retina');
   body.visible = false;
   outline.update(model, camera);
   assert.equal(rim.visible, false);

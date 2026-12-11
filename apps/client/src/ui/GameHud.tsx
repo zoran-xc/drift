@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { t } from '../i18n/language.js';
-import { getItemDef, isWorldDropBoxed } from '@drift/shared';
+import { getItemDef } from '@drift/shared';
 import { sendEatHeldItem, sendSelectHotbar } from '../net/room-client.js';
 import { useAppStore, type AppState } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
+import { ItemBadge } from './ItemBadge.js';
 import { InventoryModal } from './InventoryModal.js';
 import { PauseMenu } from './PauseMenu.js';
 import { ChatFeed } from './hud/ChatFeed.js';
@@ -68,7 +69,8 @@ export function GameHud() {
   }
 
   const playing = !paused && !inventoryOpen && activeModal === 'none';
-  const parcelDef = focusedDrop && isWorldDropBoxed(focusedDrop.itemId, focusedDrop.count, focusedDrop.boxed) ? getItemDef(focusedDrop.itemId) : undefined;
+  const focusedItem = focusedDrop && !focusedDrop.salvageName ? getItemDef(focusedDrop.itemId) : undefined;
+  const focusedTitle = focusedDrop?.salvageName ?? focusedItem?.name;
 
   function selectSlot(index: number): void {
     setSelectedHotbar(index);
@@ -88,20 +90,16 @@ export function GameHud() {
         </div>
       )}
 
-      {playing && !rescue && focusedDrop?.salvageName && (
-        <div className="hud-prompt" role="status">
-          <KeyCap code={keyBindings.interact} />
-          <span>{t(focusedDrop.salvageName)}</span>
-        </div>
-      )}
-      {playing && !rescue && focusedDrop && parcelDef && (
-        <div className="hud-prompt hud-parcel-list" role="status">
-          <span className="hud-prompt-name">{t(parcelDef.name)}</span>
-          <span className="hud-prompt-count">×{focusedDrop.count}</span>
+      {playing && pointerLocked && !chatOpen && !rescue && focusedDrop && focusedTitle && (
+        <div className="hud-pickup-preview" role="status">
+          {focusedItem ? <span aria-hidden="true"><ItemBadge itemId={focusedItem.id} size={28} /></span>
+            : <KeyCap code={keyBindings.interact} />}
+          <span className="hud-prompt-name">{t(focusedTitle)}</span>
+          {focusedItem && focusedDrop.count > 1 && <span className="hud-prompt-count">×{focusedDrop.count}</span>}
         </div>
       )}
 
-      {food && !rescue && !parcelDef && !focusedDrop?.salvageName && (
+      {food && !rescue && !focusedTitle && (
         <div className="hud-prompt"><KeyCap code="Mouse0" /><span>{t('食用')}</span></div>
       )}
 

@@ -47,7 +47,21 @@
   white-space: nowrap;
   animation: hud-rise 0.18s var(--hud-ease);
 }
-.hud-parcel-list { gap: 10px; padding: 6px 10px; border-radius: 4px; background: rgba(12, 18, 22, .48); }
+.hud-pickup-preview {
+  position: fixed;
+  top: 50%;
+  left: calc(50% + 24px);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 5px;
+  border-radius: 5px;
+  background: var(--hud-ink-glass);
+  white-space: nowrap;
+}
+.hud-pickup-preview img { display: block; }
+.hud-pickup-preview .hud-prompt-count { opacity: .8; }
 .hud-prompt-name { font: 600 13px/1 var(--hud-sans); color: #fff; }
 .hud-prompt-count { font: 700 13px/1 var(--hud-num); color: #fff; }
 
