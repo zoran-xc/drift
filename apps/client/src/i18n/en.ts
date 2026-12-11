@@ -573,6 +573,8 @@ export const english: Readonly<Record<string, string>> = {
   "默认装箱；Shift 丢出原物": "Drop in a crate by default; hold Shift to drop unpacked",
   "旋转建筑": "Rotate build",
   "镜像翻转": "Mirror",
+  "长按收起": "Hold to pick up",
+  "收起进度": "Pickup progress",
   "移除 / 拆除": "Remove / dismantle",
   "物品栏 1": "Hotbar 1",
   "物品栏 2": "Hotbar 2",

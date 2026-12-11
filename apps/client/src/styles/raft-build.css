@@ -123,3 +123,5 @@
 .raft-build-quantity { color: #b0e4ba; }
 .raft-build-cost[data-short='true'] .raft-build-quantity { color: #ffb1a4; }
 .raft-build-warning { color: #ffb1a4; }
+
+.raft-recovery-progress { width: 3.5rem; height: .45rem; accent-color: var(--brass, #e5bc77); }

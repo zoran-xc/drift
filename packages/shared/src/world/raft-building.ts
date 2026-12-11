@@ -3,7 +3,7 @@ import { getBlockDef, OLD_WOOD_DECK } from '../registries/blocks.js';
 import { canMirrorRaftBuild, getRaftBuildEntry, RAFT_BUILD_CATALOG, RAFT_REINFORCEMENT_COSTS, type RaftBuildCost } from '../registries/raft-build-catalog.js';
 import { getRaftConstructionKey, getRaftConstructionPose, getRaftStructureVolumes, isDeckShape, parseRaftConstructionKey,
   RAFT_CONSTRUCTION_MAX_LAYER, type RaftSolidVolume } from './raft-construction-geometry.js';
-import { getItemDef } from '../registries/items.js';
+import { getItemDef, ITEM_REGISTRY } from '../registries/items.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { BlockData, ConstructData, Vec3 } from '../types/world.js';
 import { getPlayerEyeHeight, getConstructGridSize, getRaftBlockDimensions, getRaftBlockGridOffsetY, isRaftFoundation, RAFT_DECK_TOP_Y } from './raft-collision.js';
@@ -18,7 +18,7 @@ export const RAFT_BUILD_RECIPES = {
   upgrade: { item: 'plastic', cost: 2 },
 } as const;
 
-export type RaftBuildKind = keyof typeof RAFT_BUILD_RECIPES | 'place' | 'construct' | 'refit' | 'reinforce' | 'toggle';
+export type RaftBuildKind = keyof typeof RAFT_BUILD_RECIPES | 'place' | 'construct' | 'refit' | 'reinforce' | 'toggle' | 'recover';
 export type RaftBuildRotation = BlockData['rotation'];
 export interface RaftBuildTarget {
   kind: RaftBuildKind;
@@ -175,6 +175,7 @@ export function getRaftBuildPlan(
   occupants: readonly Vec3[] = [player],
 ): RaftBuildPlan | null {
   const { kind, gx, gz, rotation } = target;
+  if (kind === 'recover') return null; // Pickup is validated by exact aim, not the build grid.
   if (raft.kind !== 'ship' || !Number.isSafeInteger(gx) || !Number.isSafeInteger(gz)
     || ![0, 1, 2, 3].includes(rotation) || ![player.x, player.y, player.z].every(Number.isFinite)) return null;
   const size = getConstructGridSize(raft);
@@ -330,11 +331,22 @@ export function getAimedRaftBlock(
   return result;
 }
 
+export function getRecoverableRaftItem(key: string, block: BlockData, size: number): string | undefined {
+  if (!mountedFurniture(key, block, size)) return;
+  return Object.values(ITEM_REGISTRY).find(item => item.placeBlockId === block.typeId
+    && getPlaceableRaftBlock(item.id))?.id;
+}
+
 /** Geometric aim stays available when the action fails, for the invalid silhouette. */
 export function getAimedRaftBuildTarget(
   raft: ConstructData, player: Vec3 & { yaw: number; pitch: number; posture?: PlayerPosture }, kind: RaftBuildKind,
   rotation: RaftBuildRotation = 0, blockId?:string, mirrored = false, angle = 0,
 ): RaftBuildTarget | null {
+  if (kind === 'recover') {
+    const hit = getAimedRaftBlock(raft, player);
+    if (!hit || hit.distance > 3.5 || !getRecoverableRaftItem(hit.key, hit.block, getConstructGridSize(raft))) return null;
+    return { kind, gx: hit.gx, gy: hit.gy, gz: hit.gz, key: hit.key, rotation: 0 };
+  }
   if (kind==='repair'||kind==='upgrade'||kind==='refit'||kind==='reinforce'||kind==='toggle') {
     const hit=getAimedRaftBlock(raft,player);
     if (hit) return {kind,gx:hit.gx,gy:kind==='upgrade'?0:hit.gy,gz:hit.gz,rotation,

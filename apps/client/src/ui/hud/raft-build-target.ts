@@ -83,3 +83,8 @@ export function getAimedDurability(s: AimState): number | null {
   const max = getRaftBlockMaxHp(hit.block);
   return hit.block.hp < max ? Math.max(0, Math.floor(100 * hit.block.hp / max)) : null;
 }
+
+export function getAimedRaftRecovery(s: AimState) {
+  const view = sight(s);
+  return view && getAimedRaftBuildTarget(view.raft, view.player, 'recover');
+}

@@ -359,3 +359,26 @@ test('furniture freely shares a cell, saves angle/mirror and rejects overlap and
   const beside = resolveRaftMovement(restored, {x:1.95,y:.11,z:1.85}, {x:1.95,y:.11,z:.8},.12);
   assert(Math.abs(beside.z-.8) < 1e-6);
 });
+
+test('recover returns a placed facility and its food atomically, without dismantling the raft', () => {
+  const ship = fresh().constructs[0];
+  const key = '1,1,1,object-0';
+  ship.blocks[key] = { typeId: 'simple_grill', rotation: 0, hp: 80,
+    meta: { deckMounted: true, placement: { x: 1.3, y: .11, z: 1, angle: .45 }, food: 'raw_beet' } };
+  const player = { x: 1.3, y: .11, z: 2, yaw: 0, pitch: -1 };
+  const target = getAimedRaftBuildTarget(ship, player, 'recover');
+  assert.equal(target?.key, key);
+  const full = [null, ...Array.from({ length: 26 }, () => stack('plank', 20))];
+  const original = structuredClone({ ship, full });
+  assert.equal(applyRaftBuild(ship, full, 0, player, target), false, 'room for the grill but not the food');
+  assert.deepEqual({ ship, full }, original);
+  const bag = [null, null];
+  assert.equal(applyRaftBuild(ship, bag, 0, { ...player, yaw: Math.PI }, target), false);
+  assert.equal(applyRaftBuild(ship, bag, 0, { ...player, z: 7 }, target), false);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...build('recover', 1, 0), key: '1,0,0' }), false);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, target), true);
+  assert.deepEqual(bag, [stack('simple_grill', 1), stack('raw_beet', 1)]);
+  assert.equal(ship.blocks[key], undefined);
+  assert(ship.blocks['1,0,0']);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, target), false, 'duplicate does not grant another item');
+});

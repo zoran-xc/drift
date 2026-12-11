@@ -14,7 +14,7 @@ import { KeyCap } from './KeyCap.js';
 import { RaftBuildIcon, RAFT_BUILD_GROUP_ICONS } from './RaftBuildIcons.js';
 import { getRescuePrompt } from './PlayerLifeHud.js';
 import {
-  countBuildMaterial, getAimedDurability, getAimedRaftSample, getAimedRaftToggle, getHudRaftBuildTarget, heldBuildingItem,
+  countBuildMaterial, getAimedDurability, getAimedRaftRecovery, getAimedRaftSample, getAimedRaftToggle, getHudRaftBuildTarget, heldBuildingItem,
   REFIT_MATERIALS,
 } from './raft-build-target.js';
 import '../../styles/raft-build.css';
@@ -63,6 +63,7 @@ const itemName = (id: string) => t(getItemDef(id)?.name ?? id);
 const cursorTransform = ({ x, y }: { x: number; y: number }) =>
   `translate(calc(${x}px / var(--gui-scale)), calc(${y}px / var(--gui-scale)))`;
 
+const RECOVER_HOLD_MS = 850;
 const available = (s: AppState) => s.inRoom && s.pointerLocked && !s.paused && !s.inventoryOpen && !s.chatOpen
   && !s.roomRecovery && s.activeModal === 'none';
 const cancel = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
@@ -71,6 +72,9 @@ export function RaftBuildHud() {
   const { open, mode, rotation, mirrored, furnitureAngle, furnitureMirrored } = useRaftBuildStore(useShallow(s => ({
     open: s.open, mode: s.mode, rotation: s.rotation, mirrored: s.mirrored, furnitureAngle: s.furnitureAngle, furnitureMirrored: s.furnitureMirrored,
   })));
+  const remove = useSettingsStore(s => s.settings.keyBindings.remove);
+  const [holdingRecovery, setHoldingRecovery] = useState(false);
+  const recoveryProgress = useRef<HTMLProgressElement>(null);
   const interact = useSettingsStore(s => s.settings.keyBindings.interact);
   const hud = useAppStore(useShallow(s => {
     if (!available(s)) return null;
@@ -78,7 +82,7 @@ export function RaftBuildHud() {
     const build = !open && item ? getHudRaftBuildTarget(s, mode, rotation, mirrored, furnitureAngle, furnitureMirrored) : null;
     const toggle = !open && !s.focusedDrop && !getRescuePrompt(s) ? getAimedRaftToggle(s) : null;
     // Telemetry updates every frame: do not hand fresh arrays back to the React selector.
-    return { item, wear: getAimedDurability(s), reason: build?.reason, toggle: toggle ? toggle.open ? 'close' : 'open' : null,
+    return { item, recover: !open && !!getAimedRaftRecovery(s), wear: getAimedDurability(s), reason: build?.reason, toggle: toggle ? toggle.open ? 'close' : 'open' : null,
       materialCounts: build?.materials.map(cost => `${cost.itemId}:${cost.available}:${cost.required}`).join(','),
       inventory: open ? s.inventory : null };
   }));
@@ -173,11 +177,44 @@ export function RaftBuildHud() {
       rail.scrollLeft += (e.deltaX || e.deltaY) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rail.clientWidth : 1);
       updateHover();
     }
+    let recoveryFrame = 0;
+    let recoveryKey = '';
+    function cancelRecovery() {
+      if (!recoveryKey) return;
+      cancelAnimationFrame(recoveryFrame);
+      recoveryKey = '';
+      setHoldingRecovery(false);
+    }
     function keydown(e: KeyboardEvent) {
       const selection = state();
       if (e.code === 'Escape' && selection.open) { cancel(e); close(); return; }
       const s = app();
       if (!available(s) || selection.open || e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented) return;
+      if (e.code === useSettingsStore.getState().settings.keyBindings.remove) {
+        const target = getAimedRaftRecovery(s);
+        if (!target) return;
+        cancel(e);
+        if (e.repeat || recoveryKey) return;
+        recoveryKey = e.code;
+        const start = performance.now();
+        setHoldingRecovery(true);
+        const update = (now: number) => {
+          const current = app();
+          if (!available(current) || state().open || getAimedRaftRecovery(current)?.key !== target.key) {
+            cancelRecovery();
+            return;
+          }
+          if (now - start >= RECOVER_HOLD_MS) {
+            cancelRecovery();
+            sendRaftBuild(target);
+            return;
+          }
+          if (recoveryProgress.current) recoveryProgress.current.value = (now - start) / RECOVER_HOLD_MS;
+          recoveryFrame = requestAnimationFrame(update);
+        };
+        recoveryFrame = requestAnimationFrame(update);
+        return;
+      }
       if (e.code === useSettingsStore.getState().settings.keyBindings.interact) {
         if (s.focusedDrop || getRescuePrompt(s) || survivalHint(s)?.action || e.repeat) return;
         const toggle = getAimedRaftToggle(s);
@@ -199,8 +236,8 @@ export function RaftBuildHud() {
         if (!e.repeat) (e.code === 'KeyR' ? selection.turn : selection.mirror)();
       }
     }
-    const release = (e: KeyboardEvent) => { if (e.code === 'KeyR') rotating = false; };
-    const blur = () => { rotating = false; close(); };
+    const release = (e: KeyboardEvent) => { if (e.code === 'KeyR') rotating = false; if (e.code === recoveryKey) cancelRecovery(); };
+    const blur = () => { rotating = false; cancelRecovery(); close(); };
     const up = (e: MouseEvent) => { if (e.button === 2 && state().open) close(); };
     const context = (e: MouseEvent) => { if (available(app()) && heldBuildingItem(app()) === 'tool_hammer') e.preventDefault(); };
     const unsubscribe = useAppStore.subscribe(s => {
@@ -216,7 +253,7 @@ export function RaftBuildHud() {
     window.addEventListener('keyup', release, true);
     window.addEventListener('blur', blur);
     return () => {
-      unsubscribe(); close();
+      unsubscribe(); cancelRecovery(); close();
       window.removeEventListener('mousedown', down, true);
       window.removeEventListener('mouseup', up, true);
       window.removeEventListener('mousemove', move, true);
@@ -269,8 +306,11 @@ export function RaftBuildHud() {
       </span>)}
       {hud.reason === 'materials' && <span className="raft-build-warning">{t('材料不足')}</span>}
     </div>}
-    {!open && (hud.item || hud.toggle) && <div className="hud-prompt raft-build-hint">
+    {!open && (hud.item || hud.toggle || hud.recover) && <div className="hud-prompt raft-build-hint">
       {hud.reason === 'position' && <span className="raft-build-warning">{t('此处无法执行')}</span>}
+      {hud.recover && <span><KeyCap code={remove} size="sm" />{t('长按收起')}
+        {holdingRecovery && <progress className="raft-recovery-progress" ref={recoveryProgress} max={1} value={0} aria-label={t('收起进度')} />}
+      </span>}
       {hud.toggle && <span><KeyCap code={interact} size="sm" />{t(hud.toggle === 'open' ? '打开' : '关闭')}</span>}
       {hud.item && <span><KeyCap code="Mouse0" size="sm" />{hammer ? modeName(mode) : t('放置')}</span>}
       {hud.item && (!hammer || getRaftBuildEntry(mode)) && <span><KeyCap code="KeyR" size="sm" />{t(hammer ? '转向' : '按住并拖动旋转')}</span>}

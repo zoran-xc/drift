@@ -1,14 +1,15 @@
 import {
-  GAME_CONFIG, furniturePose, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftConstructionBlockSafely,
-  type BlockData, type ConstructData, type InventorySlot, type RaftBuildKind, type RaftBuildTarget, type Vec3,
+  GAME_CONFIG, furniturePose, getAimedRaftBuildTarget, getConstructGridSize, getRecoverableRaftItem, getStationState, isStation, getRaftBuildPlan, getRaftBlockMaxHp, parseRaftConstructionKey, setRaftConstructionBlockSafely,
+  type BlockData, type ConstructData, type InventorySlot, type RaftBuildKind, type RaftBuildTarget, type SalvageStack, type SurvivalAim, type Vec3,
 } from '@drift/shared';
+import { planPickupInventory } from './inventory-system.js';
 
 const kinds: readonly RaftBuildKind[] = [
-  'deck', 'deck_standard', 'repair', 'upgrade', 'place', 'construct', 'refit', 'reinforce', 'toggle',
+  'deck', 'deck_standard', 'repair', 'upgrade', 'place', 'construct', 'refit', 'reinforce', 'toggle', 'recover',
 ];
 
 export function applyRaftBuild(
-  raft: ConstructData, inventory: (InventorySlot | null)[], slot: number, player: Vec3, raw: unknown,
+  raft: ConstructData, inventory: (InventorySlot | null)[], slot: number, player: Vec3 & Partial<SurvivalAim>, raw: unknown,
   occupants: readonly Vec3[] = [player],
 ): boolean {
   if (!raw || typeof raw !== 'object' || !Number.isInteger(slot) || slot < 0 || slot >= GAME_CONFIG.HOTBAR_SIZE) return false;
@@ -25,6 +26,21 @@ export function applyRaftBuild(
     const address = parseRaftConstructionKey(key);
     if (!address || (kind !== 'construct' && (address.gx !== gx || address.gz !== gz
       || (gy !== undefined && address.gy !== gy)))) return false;
+  }
+  if (kind === 'recover') {
+    if (!key || typeof player.yaw !== 'number' || typeof player.pitch !== 'number') return false;
+    const aimed = getAimedRaftBuildTarget(raft, { ...player, yaw: player.yaw, pitch: player.pitch }, 'recover');
+    const block = raft.blocks[key];
+    if (aimed?.key !== key || !block) return false;
+    const itemId = getRecoverableRaftItem(key, block, getConstructGridSize(raft));
+    if (!itemId) return false;
+    const loot: SalvageStack[] = [{ itemId, count: 1 }];
+    const food = isStation(block.typeId) ? getStationState(block).food : null;
+    if (food) loot.push({ itemId: food, count: 1 });
+    const next = planPickupInventory(inventory, loot);
+    if (!next || !setRaftConstructionBlockSafely(raft, key, null)) return false;
+    for (let i = 0; i < next.length; i++) inventory[i] = next[i] ?? null;
+    return true;
   }
   const held = inventory[slot];
   if ((!held || held.count < 1) && kind !== 'toggle') return false;
