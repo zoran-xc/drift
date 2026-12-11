@@ -201,6 +201,7 @@ export const english: Readonly<Record<string, string>> = {
   "当前未连接到任何房间": "Not connected to a room",
   "无法解析存档 JSON 文件，请确认文件内容格式正确": "Cannot read the save file. Check that it contains valid JSON.",
   "拾取": "Pick up",
+  "食用": "Eat",
   "点击画面继续": "Click to continue",
   "海员昵称需为 2~24 个字符": "Sailor names must be 2–24 characters",
   "密码至少 6 位": "Passwords must be at least 6 characters",

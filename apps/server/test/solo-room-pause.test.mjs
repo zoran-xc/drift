@@ -291,3 +291,58 @@ test('authoritative survival replicates to a real client, pauses, then respawns 
   assert.ok(checkpoint.players[id].hunger > 99 && checkpoint.players[id].thirst > 99);
   assert.equal(checkpoint.players[id].oxygen, 100);
 });
+
+test('eating the held potato or beet updates the real room and host save exactly once', { timeout: 12000 }, async t => {
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const secret = 'isolated-room-food-fixture';
+  const server = spawn(process.execPath, ['dist/index.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'development', DRIFT_LOCAL_DEV_LOGIN: '1', JWT_SECRET: secret, DATABASE_URL: '' },
+    stdio: 'ignore',
+  });
+  t.after(() => server.kill());
+  await waitFor(async () => {
+    try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; }
+  }, 'test server never started');
+  const id = 'food-room-host';
+  const snapshot = createInitialWorldSnapshot({ name: '[TEST] Food handling', worldSeed: 42 });
+  const save = createInitialPlayerSave(id, id, snapshot.constructs[0]);
+  snapshot.players[id] = { ...save, mode: 'creative', hunger: 87, thirst: 64 };
+  save.inventory[0] = { itemId: 'raw_potato', count: 1 };
+  save.inventory[1] = { itemId: 'raw_beet', count: 2 };
+  const host = await new Client(`ws://127.0.0.1:${port}`).create(WORLD_ROOM_NAME, {
+    token: jwt.sign({ userId: id, username: id }, secret, { audience: 'drift-email-account', expiresIn: '2m' }), action: 'create',
+    protocolVersion: PROTOCOL_VERSION, clientVersion: APP_VERSION, snapshot,
+  });
+  t.after(() => { try { host.connection.close(); } catch {} });
+  let latestInventory, checkpoint;
+  host.onMessage(ServerMessage.INVENTORY_SYNC, payload => { latestInventory = payload.slots; });
+  host.onMessage(ServerMessage.SNAPSHOT_SYNC, msg => { if (msg.requestId) checkpoint = msg; });
+  host.onMessage(ServerMessage.RAFT_MOTION, () => {});
+  const readSave = async requestId => {
+    host.send(ClientMessage.REQUEST_SNAPSHOT, { requestId });
+    return waitFor(() => checkpoint?.requestId === requestId && checkpoint.snapshot.players[id], `no checkpoint: ${requestId}`);
+  };
+  const player = await waitFor(() => host.state.players?.get(id), 'missing player state');
+  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet'); // Not selected.
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 2 });
+  host.send(ClientMessage.EAT_HELD_ITEM, 'palm_leaf'); // Selected, not food.
+  assert.equal((await readSave('reject')).hunger, 87);
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 0 });
+  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_potato');
+  await waitFor(() => player.hunger === 97 && latestInventory?.[0] === null, 'potato did not consume');
+  host.send(ClientMessage.SELECT_HOTBAR, { slot: 1 });
+  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet');
+  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet'); // Already full; leave the second beet.
+  await waitFor(() => player.hunger === 100 && latestInventory?.[1]?.count === 1, 'beet did not consume');
+  assert.equal(player.thirst, 64);
+  const stored = await readSave('food-complete');
+  assert.equal(stored.hunger, 100);
+  assert.equal(stored.thirst, 64);
+  assert.equal(stored.inventory[0], null);
+  assert.deepEqual(stored.inventory[1], { itemId: 'raw_beet', count: 1 });
+  assert.deepEqual(stored.inventory[2], { itemId: 'palm_leaf', count: 8 });
+});

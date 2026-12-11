@@ -1,7 +1,8 @@
+import { useEffect } from 'react';
 import { t } from '../i18n/language.js';
 import { getItemDef, isResourceParcel } from '@drift/shared';
-import { sendSelectHotbar } from '../net/room-client.js';
-import { useAppStore } from '../stores/app-store.js';
+import { sendEatHeldItem, sendSelectHotbar } from '../net/room-client.js';
+import { useAppStore, type AppState } from '../stores/app-store.js';
 import { useSettingsStore } from '../stores/settings-store.js';
 import { InventoryModal } from './InventoryModal.js';
 import { PauseMenu } from './PauseMenu.js';
@@ -12,6 +13,13 @@ import { PlasticHookHud } from './hud/PlasticHookHud.js';
 import { RaftBuildHud } from './hud/RaftBuildHud.js';
 import { PlayerLifeHud, getRescuePrompt } from './hud/PlayerLifeHud.js';
 import { useHudHotkeys } from './hud/use-hud-hotkeys.js';
+
+function edibleHeldItem(s: AppState): string | undefined {
+  if (!s.inRoom || !s.pointerLocked || s.paused || s.roomRecovery || s.inventoryOpen || s.chatOpen || s.activeModal !== 'none') return;
+  const player = s.players.find(p => p.userId === s.user?.id);
+  const item = s.inventory[s.selectedHotbar]?.itemId;
+  if (player?.life === 'alive' && player.hunger < 100 && item && getItemDef(item)?.hungerRestore) return item;
+}
 
 /**
  * 减法 HUD：常驻只有「状态条 + 快捷栏」；
@@ -40,7 +48,20 @@ export function GameHud() {
   };
   const keyBindings = useSettingsStore((s) => s.settings.keyBindings);
 
+  const food = useAppStore(edibleHeldItem);
   useHudHotkeys();
+
+  useEffect(() => {
+    function eat(event: MouseEvent) {
+      if (event.button !== 0) return;
+      const item = edibleHeldItem(useAppStore.getState());
+      if (!item) return;
+      event.preventDefault();
+      sendEatHeldItem(item);
+    }
+    window.addEventListener('mousedown', eat, true);
+    return () => window.removeEventListener('mousedown', eat, true);
+  }, []);
 
   if (player && player.life !== 'alive') {
     return <PlayerLifeHud downed={player.life === 'downed'} carried={!!player.carriedBy} />;
@@ -72,6 +93,10 @@ export function GameHud() {
           <span className="hud-prompt-name">{t(parcelDef.name)}</span>
           <span className="hud-prompt-count">×{focusedDrop.count}</span>
         </div>
+      )}
+
+      {food && !rescue && !parcelDef && (
+        <div className="hud-prompt"><KeyCap code="Mouse0" /><span>{t('食用')}</span></div>
       )}
 
       <RaftBuildHud />

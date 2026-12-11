@@ -745,6 +745,10 @@ function sendAtHandContact(action: 'pickup' | 'interact', send: () => void): voi
       window.dispatchEvent(new CustomEvent(`drift:hand-${action}`, { detail: send, cancelable: true }))) send();
 }
 
+export function sendEatHeldItem(itemId: string): void {
+  activeRoom?.send(ClientMessage.EAT_HELD_ITEM, itemId);
+}
+
 export function sendPlasticHook(input: PlasticHookInput): void {
   activeRoom?.send(ClientMessage.PLASTIC_HOOK, input);
 }

@@ -59,7 +59,7 @@ import { detectRaftImpact, RaftReaction } from '../systems/raft-reaction-system.
 import { applyRaftBuild } from '../systems/raft-build-system.js';
 import { tryCraftInventoryRecipe } from '../systems/crafting-system.js';
 import { normalizeEquipment } from '../systems/inventory-equipment-system.js';
-import { normalizeInventory } from '../systems/inventory-system.js';
+import { getSafeItemDef, normalizeInventory, removeItemFromSlot } from '../systems/inventory-system.js';
 import { LOCAL_DEV_USER } from '../auth/local-dev.js';
 import { serverConfig } from '../config.js';
 import { advancePlayerLife, assistPlayer, loadPlayerLife, respawnPlayer, savePlayerLife } from '../systems/player-life-system.js';
@@ -447,6 +447,23 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (sender && this.canPlay(sender.userId) && this.worldClock.pausedAtMs === null) {
         processInventoryEquipmentMove(this.getInventoryContext(), client, sender.userId, raw);
       }
+    });
+
+    this.onMessage(ClientMessage.EAT_HELD_ITEM, (client, expectedItem: unknown) => {
+      const id = this.sessionToUser.get(client.sessionId)?.userId;
+      if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
+      const player = this.state.players.get(id);
+      const save = this.snapshot.players[id];
+      if (!player || !save || player.hunger >= 100 || typeof expectedItem !== 'string') return;
+      const slot = player.selectedHotbar;
+      if (save.inventory[slot]?.itemId !== expectedItem) return;
+      const amount = getSafeItemDef(expectedItem)?.hungerRestore;
+      if (!amount || !removeItemFromSlot(save.inventory, slot, 1)) return;
+      player.hunger = Math.min(100, player.hunger + amount);
+      savePlayerLife(player, save);
+      this.snapshot.updatedAt = Date.now();
+      this.sendInventoryToClient(client, id);
+      this.sendSnapshotToHost('player_change');
     });
 
     this.onMessage(ClientMessage.CRAFT_RECIPE, (client, raw: unknown) => {

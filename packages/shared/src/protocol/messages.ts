@@ -23,6 +23,7 @@ export const ClientMessage = {
   INVENTORY_MOVE: 'inventory_move',
   INVENTORY_EQUIPMENT_MOVE: 'inventory_equipment_move',
   CRAFT_RECIPE: 'craft_recipe',
+  EAT_HELD_ITEM: 'eat_held_item',
   /** 丢弃背包某格物品到世界中 */
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
