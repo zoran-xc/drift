@@ -124,7 +124,18 @@ export class BodyHandMotion {
 
   private get holdsHook(): boolean { return this.current === PLASTIC_HOOK_ID; }
 
-  public lowerRaisedArms(lookDown: number, hookActive: boolean, hookCharge: number): void {
+  public settleRaisedArms(lookDown: number, hookActive: boolean, hookCharge: number, crouchHold: number): void {
+    if (this.holdsHook && crouchHold > 0) {
+      // The folded torso pitches the arms toward the deck. Lift the elbows
+      // into a close carry before applying the same look-down follow.
+      this.rig.leftArmPivot.rotation.x -= .38 * crouchHold;
+      this.rig.leftForearmPivot.rotation.x -= .10 * crouchHold;
+      if (!hookActive) {
+        const ready = crouchHold * (1 - Math.min(1, hookCharge));
+        this.rig.rightArmPivot.rotation.x -= .50 * ready;
+        this.rig.rightForearmPivot.rotation.x -= .12 * ready;
+      }
+    }
     if (lookDown <= 0) return;
     // Cancel the torso/camera lift in screen space without folding the elbow backwards.
     const lower = (left: boolean, weight: number) => {

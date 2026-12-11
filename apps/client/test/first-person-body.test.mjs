@@ -203,6 +203,24 @@ test('looking down bends at the waist and lowers the raised hook and rope hands 
   }
   assert.ok(Math.abs(sample(0).waist - forward.waist) < 1e-6, 'look must not accumulate in the rig');
 
+  const crouchForward = sample(0, 'crouch');
+  const crouchDown = sample(-.38, 'crouch');
+  assert.ok(crouchDown.right < crouchForward.right && crouchDown.left < crouchForward.left);
+  let visibleHook = false;
+  const vertex = new Vector3();
+  body.group.getObjectByName('plastic-hook').traverse((mesh) => {
+    if (!mesh.isMesh || visibleHook) return;
+    const points = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < points.count; i++) {
+      mesh.localToWorld(vertex.fromBufferAttribute(points, i)).project(camera);
+      if (Math.abs(vertex.x) < 1 && Math.abs(vertex.y) < 1 && Math.abs(vertex.z) < 1) {
+        visibleHook = true;
+        break;
+      }
+    }
+  });
+  assert.ok(visibleHook, 'the crouched hook remains in the view at a moderate downward angle');
+
   body.hookCharge = 1;
   assert.equal(sample(0).arm, sample(-Math.PI / 4).arm, 'full backswing keeps its authored joint angle');
   body.hookCharge = 0;
