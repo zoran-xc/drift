@@ -137,6 +137,7 @@ export function OceanDebugPanel({ state, onChange }: {
                 { value: 'low', label: t("流畅") },
                 { value: 'medium', label: t("标准") },
                 { value: 'high', label: t("高画质") },
+                { value: 'ultra', label: t("极致") },
               ]} />
           </div>
         </div>

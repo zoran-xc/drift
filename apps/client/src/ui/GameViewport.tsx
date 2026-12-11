@@ -105,10 +105,7 @@ export function GameViewport({ avatarDebug, oceanDebug, developerTab, previewWor
     void import('../engine/scene-manager.js').then(({ DriftSceneManager: SceneMgr }) => {
       if (disposed || !containerRef.current) return;
       const currentSettings = useSettingsStore.getState().settings;
-      const mgr = new SceneMgr(containerRef.current, {
-        fov: currentSettings.graphics.fov,
-        quality: currentSettings.graphics.quality,
-      });
+      const mgr = new SceneMgr(containerRef.current, currentSettings.graphics);
       managerRef.current = mgr;
 
       const state = useAppStore.getState();

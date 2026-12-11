@@ -778,3 +778,18 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+.graphics-settings-group { border-top: 1px solid rgb(255 255 255 / .13); }
+.graphics-settings-group > .setting-row { margin: 4px 0 12px; }
+.graphics-select-row .dx-select-trigger > span { white-space: normal; }
+@media (max-width: 520px) {
+  .dx-page-settings .graphics-select-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .dx-page-settings .graphics-select-row .setting-control { width: 100%; }
+}
+.graphics-customization { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.graphics-customization-badge {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(206 232 245 / .2);
+  color: #ecf8ff;
+  font-size: 12px;
+}

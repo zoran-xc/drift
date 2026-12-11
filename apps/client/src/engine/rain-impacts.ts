@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
 
-const LIMIT: Record<GraphicsQuality, number> = { low: 28, medium: 60, high: 96 };
+const LIMIT: Record<GraphicsQuality, number> = { low: 28, medium: 60, high: 96, ultra: 96 };
 const LIFETIME = 0.5;
 const RADIUS = 13;
 const STRIDE = 5;

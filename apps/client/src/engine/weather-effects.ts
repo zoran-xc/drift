@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
 import type { OceanAtmosphere } from './ocean-atmosphere.js';
-import { CLOUD_SHADOW_RECEIVER_GLSL, createCloudShadowUniforms, type CloudShadowUniforms } from './cloud-shadows.js';
+import { ATMOSPHERE_VIEW_GLSL, type AtmosphereViewUniforms } from './atmosphere-scattering.js';
+import { CLOUD_SHADOW_RECEIVER_GLSL } from './cloud-shadows.js';
 import { RainImpacts, rainRandom } from './rain-impacts.js';
 
-const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590 };
-const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250 };
+const RAIN_LIMIT: Record<GraphicsQuality, number> = { low: 140, medium: 360, high: 590, ultra: 590 };
+const DOWNPOUR_LIMIT: Record<GraphicsQuality, number> = { low: 430, medium: 1250, high: 2250, ultra: 2250 };
 const RAIN_WIDTH = 27;
 const RESERVE_WIDTH_SCALE = .69;
 const RAIN_HEIGHT = 19;
@@ -72,14 +73,14 @@ const rainFragment = /* glsl */ `
   }
 `;
 
-const cloudDeclarations = CLOUD_SHADOW_RECEIVER_GLSL + 'varying vec3 vDriftCloudWorld;\n';
+const worldVarying = 'varying vec3 vDriftAtmosphereWorld;\n';
 // Three sorts the shadow-casting sun before its non-shadow-casting fill light.
 // Inject before direct lighting accumulation; ambient, point lights, fill and emissives stay intact.
 const cloudLightChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
   /* glsl */ `getDirectionalLightInfo( directionalLight, directLight );
     #if UNROLLED_LOOP_INDEX == 0
-      directLight.color *= driftCloudReceiver(vDriftCloudWorld);
+      directLight.color *= driftCloudReceiver(vDriftAtmosphereWorld);
     #endif`,
 );
 
@@ -96,7 +97,7 @@ export class WeatherEffects {
   private readonly roots = new Set<THREE.Object3D>();
   private readonly patched = new Map<THREE.Material, MaterialPatch>();
   private readonly scanned = new Set<THREE.Material>();
-  private cloudUniforms = createCloudShadowUniforms();
+  private atmosphereUniforms: AtmosphereViewUniforms | null = null;
   private readonly receiverUniforms = { uDriftCloudReceiverEnabled: { value: 1 } };
   private readonly rainColor = new THREE.Color(0xc1dbf3);
   private readonly rainNightColor = new THREE.Color(0x758cba);
@@ -148,8 +149,8 @@ export class WeatherEffects {
     this.rain.visible = false;
   }
 
-  public setCloudShadows(uniforms: CloudShadowUniforms): void {
-    this.cloudUniforms = uniforms;
+  public setAtmosphereUniforms(uniforms: AtmosphereViewUniforms): void {
+    this.atmosphereUniforms = uniforms;
     this.scanCooldown = 0;
   }
 
@@ -200,7 +201,7 @@ export class WeatherEffects {
       this.rain.geometry.setDrawRange(0, Math.ceil(count) * 2);
     }
 
-    if (!this.cloudUniforms.uDriftCloudMap.value) return;
+    if (!this.atmosphereUniforms) return;
     this.scanCooldown -= dt;
     if (this.scanCooldown > 0) return;
     this.scanCooldown = 0.6;
@@ -216,7 +217,8 @@ export class WeatherEffects {
     const materials: THREE.Material[] = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       if (!(material instanceof THREE.MeshStandardMaterial
-        || material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshPhongMaterial)) continue;
+        || material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshPhongMaterial
+        || (material instanceof THREE.MeshBasicMaterial && material.fog))) continue;
       this.scanned.add(material);
       if (!this.patched.has(material)) this.patchMaterial(material);
     }
@@ -227,10 +229,15 @@ export class WeatherEffects {
     const cacheKey = material.customProgramCacheKey;
     const compile: THREE.Material['onBeforeCompile'] = (shader, renderer) => {
       before.call(material, shader, renderer);
-      if (!shader.vertexShader.includes('#include <worldpos_vertex>')
-        || !shader.fragmentShader.includes('#include <lights_fragment_begin>')) return;
-      Object.assign(shader.uniforms, this.cloudUniforms, this.receiverUniforms);
-      shader.vertexShader = 'varying vec3 vDriftCloudWorld;\n' + shader.vertexShader.replace(
+      const lightMarker = '#include <lights_fragment_begin>';
+      const fogMarker = '#include <fog_fragment>';
+      const toneMarker = '#include <tonemapping_fragment>';
+      const clouds = shader.fragmentShader.includes(lightMarker);
+      const aerial = 'fog' in material && material.fog && shader.fragmentShader.includes(fogMarker)
+        && shader.fragmentShader.includes(toneMarker);
+      if (!(clouds || aerial) || !shader.vertexShader.includes('#include <worldpos_vertex>')) return;
+      Object.assign(shader.uniforms, this.atmosphereUniforms, this.receiverUniforms);
+      shader.vertexShader = worldVarying + shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         /* glsl */ `#include <worldpos_vertex>
         vec4 driftWorld = vec4(transformed, 1.0);
@@ -240,13 +247,15 @@ export class WeatherEffects {
         #ifdef USE_INSTANCING
           driftWorld = instanceMatrix * driftWorld;
         #endif
-        vDriftCloudWorld = (modelMatrix * driftWorld).xyz;`,
+        vDriftAtmosphereWorld = (modelMatrix * driftWorld).xyz;`,
       );
-      shader.fragmentShader = cloudDeclarations +
-        shader.fragmentShader.replace('#include <lights_fragment_begin>', cloudLightChunk);
+      if (clouds) shader.fragmentShader = CLOUD_SHADOW_RECEIVER_GLSL + shader.fragmentShader.replace(lightMarker, cloudLightChunk);
+      if (aerial) shader.fragmentShader = shader.fragmentShader.replace(fogMarker, '').replace(toneMarker,
+        `gl_FragColor.rgb = applyAerialPerspective(gl_FragColor.rgb, cameraPosition, vDriftAtmosphereWorld, 1.0);\n${toneMarker}`);
+      shader.fragmentShader = worldVarying + ATMOSPHERE_VIEW_GLSL + shader.fragmentShader;
     };
     material.onBeforeCompile = compile;
-    material.customProgramCacheKey = () => `${cacheKey.call(material)}|drift-cloud-visibility`;
+    material.customProgramCacheKey = () => `${cacheKey.call(material)}|drift-atmosphere`;
     material.needsUpdate = true;
     this.patched.set(material, { before, cacheKey, compile });
   }

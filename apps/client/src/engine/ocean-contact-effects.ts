@@ -12,10 +12,12 @@ import { CONTACT_FRAGMENT, CONTACT_VERTEX, DROPLET_FRAGMENT, DROPLET_VERTEX } fr
 
 type RaftContact = Pick<RaftRenderer, 'group' | 'getWaterlineProbes'>;
 type SampleSurface = (x: number, z: number) => number;
+const HIGH_BUDGET = { droplets: 180, crowns: 6, rings: 20, edges: 38, flotsam: 16, burst: 36, range: 52 };
 const BUDGET = {
   low: { droplets: 45, crowns: 2, rings: 6, edges: 12, flotsam: 5, burst: 12, range: 25 },
   medium: { droplets: 100, crowns: 4, rings: 12, edges: 24, flotsam: 10, burst: 22, range: 39 },
-  high: { droplets: 180, crowns: 6, rings: 20, edges: 38, flotsam: 16, burst: 36, range: 52 },
+  high: HIGH_BUDGET,
+  ultra: HIGH_BUDGET,
 } as const;
 const PARTICLE_COUNT = BUDGET.high.droplets;
 const RING_COUNT = BUDGET.high.rings;

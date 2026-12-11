@@ -17,7 +17,8 @@ import {
   isPositionOverRaft,
   normalizeGraphicsBrightness,
   normalizeGraphicsRenderScale,
-  resolveLighting,
+  PIXEL_RATIO_CAP,
+  resolveGraphicsProfile,
   RUNNING_ROOM_CLOCK,
   sampleOceanCurrent,
   getOceanTimeSec,
@@ -25,9 +26,10 @@ import {
   type ConstructData,
   type FlotsamBody,
   type FlotsamObserver,
+  type GraphicsAdvancedOverrides,
   type GraphicsQuality,
   type LightingOverrides,
-  type ResolvedLighting,
+  type ResolvedGraphicsProfile,
   type SeaState,
   type PlayerMovePayload,
   type RoomClockState,
@@ -38,7 +40,10 @@ import {
 } from '@drift/shared';
 import { CameraRig } from './camera-rig.js';
 import { DebugCamera, type DebugDragMode } from './debug-camera.js';
-import { getSceneExposure } from './scene-exposure.js';
+import { getSceneExposure, SCENE_TONE } from './scene-exposure.js';
+import { createAtmosphereUniforms, syncAtmosphereWeather, volumetricFogSteps,
+  type AtmosphereViewUniforms } from './atmosphere-scattering.js';
+import { DynamicSkyIbl } from './dynamic-sky-ibl.js';
 import { DropsRenderer } from './drops-renderer.js';
 import { FirstPersonBody } from './first-person-body.js';
 import type { StudioGripAngle } from './first-person-grip.js';
@@ -83,6 +88,7 @@ export type { AnimDebugSnapshot, PreviewActionId, RoomPlayerVisual, TerrainTestM
 export type SceneMode = 'menu' | 'studio' | 'room';
 
 export interface GraphicsApplyOptions {
+  advanced?: GraphicsAdvancedOverrides;
   brightness?: number;
   renderScale?: number;
   lighting?: LightingOverrides;
@@ -115,12 +121,6 @@ type OceanExperimentFactory = (
   original: OceanRenderer, renderer: THREE.WebGLRenderer,
 ) => OceanExperiment;
 
-const PIXEL_RATIO_CAP: Record<GraphicsQuality, number> = {
-  low: 1,
-  medium: 1.5,
-  high: 2,
-};
-
 const SKY_FOG_COLOR_HEX = 0xbfe7f5;
 const SKY_FOG_DENSITY = 0.0048;
 const SKY_BG_COLOR_HEX = 0x9bd7f0;
@@ -144,6 +144,9 @@ export class DriftSceneManager {
 
   private readonly cameraRig = new CameraRig();
   private readonly atmosphere = new OceanAtmosphere();
+  private readonly atmosphereUniforms = createAtmosphereUniforms(this.atmosphere);
+  private readonly atmosphereViewUniforms: AtmosphereViewUniforms;
+  private readonly dynamicSkyIbl: DynamicSkyIbl;
   private readonly controller: FirstPersonController;
   private readonly firstPersonBody: FirstPersonBody;
   private readonly remotePlayers: RemotePlayerManager;
@@ -165,7 +168,9 @@ export class DriftSceneManager {
   private hasDived = false;
   private wetLensRemaining = 0;
   private splashCloseup = false;
-  private advancedQuality: GraphicsQuality = 'low';
+  private activeOceanMode: ResolvedGraphicsProfile['oceanMode'] = 'smooth_analytic';
+  private capturesOpaqueWater = false;
+  private activeWaterOptics = false;
   private contactDrops: readonly WorldDropData[] = [];
   private oceanExperiment: OceanExperiment | null = null;
   private oceanProbe: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null;
@@ -181,8 +186,8 @@ export class DriftSceneManager {
   private readonly flagThroughWater = new FlagThroughWater();
   private readonly screenGi: ScreenGi;
   private readonly glareOccluders: THREE.Object3D[];
-  private lighting: ResolvedLighting;
-  private lightingOverrides: LightingOverrides;
+  private graphics: ResolvedGraphicsProfile;
+  private graphicsOverrides: GraphicsAdvancedOverrides;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -255,8 +260,8 @@ export class DriftSceneManager {
   public constructor(container: HTMLElement, options?: Partial<GraphicsApplyOptions>) {
     this.container = container;
     this.quality = options?.quality ?? DEFAULT_USER_SETTINGS.graphics.quality;
-    this.lightingOverrides = options?.lighting ?? DEFAULT_USER_SETTINGS.graphics.lighting;
-    this.lighting = resolveLighting(this.quality, this.lightingOverrides);
+    this.graphicsOverrides = { ...options?.lighting, ...options?.advanced };
+    this.graphics = resolveGraphicsProfile(this.quality, this.graphicsOverrides);
     this.brightness = normalizeGraphicsBrightness(options?.brightness);
     this.renderScale = normalizeGraphicsRenderScale(options?.renderScale);
     const initialFov = clampFov(options?.fov ?? DEFAULT_USER_SETTINGS.graphics.fov);
@@ -287,7 +292,6 @@ export class DriftSceneManager {
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[this.quality]) * this.renderScale,
     );
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.updateExposure();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = this.quality !== 'low';
@@ -304,11 +308,12 @@ export class DriftSceneManager {
       DEFAULT_USER_SETTINGS,
     );
 
-    this.skyDome = new SkyDome();
-    this.skyDome.setQuality(this.quality);
+    this.skyDome = new SkyDome(this.atmosphereUniforms);
+    this.atmosphereViewUniforms = { ...this.atmosphereUniforms, ...this.skyDome.cloudShadows.uniforms };
+    this.dynamicSkyIbl = new DynamicSkyIbl(this.renderer, this.scene, this.atmosphereUniforms);
     this.solarGlare = new SolarGlare({ uniforms: this.skyDome.cloudShadows.uniforms, glsl: CLOUD_SHADOW_SAMPLE_GLSL });
     this.scene.add(this.skyDome.group, this.solarGlare.mesh);
-    this.weatherEffects.setCloudShadows(this.skyDome.cloudShadows.uniforms);
+    this.weatherEffects.setAtmosphereUniforms(this.atmosphereViewUniforms);
 
     this.hemiLight = new THREE.HemisphereLight(0x8fd3ff, 0x1d5a73, 1.15);
     this.scene.add(this.hemiLight);
@@ -334,7 +339,8 @@ export class DriftSceneManager {
       quality: this.quality,
       sunDirection: this.skyDome.sunDirection,
       fogColor: this.skyFogColor,
-      fogDensity: SKY_FOG_DENSITY,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
+      atmosphere: this.atmosphereViewUniforms,
     });
     this.flotsamSpawnOverlay.bind(this.oceanRenderer.mesh.material);
     this.flagThroughWater.attach(this.oceanRenderer.mesh);
@@ -372,7 +378,7 @@ export class DriftSceneManager {
     this.glareOccluders = [this.raftRenderer.group, this.studioTerrainStage.root];
     this.casterShadows = new CasterShadows(this.renderer, this.scene, this.sunLight,
       this.glareOccluders, [this.raftRenderer.playerMountGroup]);
-    this.applyLighting(this.quality);
+    this.applyGraphicsProfile();
 
     this.onWindowResizeBound = () => this.handleResize();
     window.addEventListener('resize', this.onWindowResizeBound);
@@ -400,11 +406,16 @@ export class DriftSceneManager {
   }
 
   private syncOceanQuality(): void {
-    const quality = this.renderer.extensions.has('EXT_color_buffer_float') ? this.quality : 'low';
-    if (quality === this.advancedQuality) return;
-    this.advancedQuality = quality;
-    this.replaceOceanSurface(quality === 'low' ? null : (_ocean, renderer) => {
-      const surface = createFftWater(renderer, true, quality);
+    const mode = this.renderer.extensions.has('EXT_color_buffer_float') ? this.graphics.oceanMode : 'smooth_analytic';
+    const optics = mode !== 'smooth_analytic' && this.graphics.waterOptics;
+    const capture = mode !== 'smooth_analytic' && (optics || this.graphics.indirect);
+    if (mode === this.activeOceanMode && optics === this.activeWaterOptics && capture === this.capturesOpaqueWater) return;
+    if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
+    this.activeOceanMode = mode;
+    this.activeWaterOptics = optics;
+    this.capturesOpaqueWater = capture;
+    this.replaceOceanSurface(mode === 'smooth_analytic' ? null : (_ocean, renderer) => {
+      const surface = createFftWater(renderer, optics, mode === 'fft_medium' ? 'medium' : 'high', capture, this.atmosphereViewUniforms);
       if (surface.mesh.material instanceof THREE.ShaderMaterial) this.flotsamSpawnOverlay.bind(surface.mesh.material);
       return surface;
     });
@@ -813,19 +824,23 @@ export class DriftSceneManager {
 
   private updateExposure(): void {
     const previewFloor = this.mode === 'menu' ? this.previewNightBrightnessFloor : null;
-    this.renderer.toneMappingExposure = getSceneExposure(this.brightness, this.atmosphere.daylight, previewFloor);
+    this.renderer.toneMappingExposure = getSceneExposure(this.brightness, this.atmosphere.daylight, previewFloor, this.graphics.toneProfile);
   }
 
-  private applyLighting(quality: GraphicsQuality): void {
-    this.lighting = resolveLighting(quality, this.lightingOverrides);
-    this.casterShadows.configure({
-      quality, raftShadows: this.lighting.raftShadows, entityShadows: this.lighting.entityShadows,
-    });
-    this.weatherEffects.setCloudShadowsEnabled(this.lighting.cloudShadows);
-    this.skyDome.setIndirectLighting(this.lighting.indirect);
-    // Local lights at high quality can still cast their own shadows if the
-    // two directional-caster groups are disabled.
+  private applyGraphicsProfile(): void {
+    this.casterShadows.configure({ quality: this.quality, ...this.graphics });
+    this.weatherEffects.setCloudShadowsEnabled(this.graphics.cloudShadows);
+    this.skyDome.setIndirectLighting(this.graphics.indirect);
+    this.skyDome.setCloudProfile(this.graphics.cloudQuality, this.graphics.cloudLayers);
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
+    const tone = SCENE_TONE[this.graphics.toneProfile];
+    const [red, green, blue] = tone.skyTint;
+    this.renderer.toneMapping = tone.mapping;
+    this.atmosphereUniforms.uDriftSkyTone.value.setRGB(red, green, blue);
+    this.atmosphereUniforms.uDriftAtmosphereFog.value.z = this.graphics.aerialPerspective ? 1 : 0;
+    this.atmosphereUniforms.uDriftAtmosphereFog.value.w = volumetricFogSteps(this.quality, this.graphics.volumetricFog);
+    this.dynamicSkyIbl.configure(this.quality, this.graphics.skyIbl, this.graphics.toneProfile);
+    this.updateExposure();
   }
 
   public applyGraphics(settings: GraphicsApplyOptions): void {
@@ -846,15 +861,17 @@ export class DriftSceneManager {
       this.renderScale = scale;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP[settings.quality]) * scale);
     }
-    if (settings.lighting !== undefined) this.lightingOverrides = settings.lighting;
-    this.applyLighting(settings.quality);
-    if (this.quality === settings.quality) return;
-    if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
-    this.quality = settings.quality;
-
-    this.oceanRenderer.setQuality(settings.quality);
-    this.skyDome.setQuality(settings.quality);
-    this.contactEffects.setQuality(settings.quality);
+    if (settings.advanced !== undefined || settings.lighting !== undefined) {
+      this.graphicsOverrides = { ...settings.lighting, ...settings.advanced };
+    }
+    if (this.quality !== settings.quality) {
+      if (this.worldClock.pausedAtMs !== null) this.restoreRoomViewAfterDebug = true;
+      this.quality = settings.quality;
+      this.oceanRenderer.setQuality(this.quality);
+      this.contactEffects.setQuality(this.quality);
+    }
+    this.graphics = resolveGraphicsProfile(this.quality, this.graphicsOverrides);
+    this.applyGraphicsProfile();
     this.syncOceanQuality();
   }
 
@@ -938,7 +955,7 @@ export class DriftSceneManager {
       const worldFrozen = this.mode === 'room' && this.worldClock.pausedAtMs !== null;
       const running = !worldFrozen || sky.preview !== null;
       const refresh = this.restoreRoomViewAfterDebug;
-      if (!running && !refresh && !this.frozenSceneNeedsDraw) return;
+      if (!running && !refresh && !this.frozenSceneNeedsDraw && !this.dynamicSkyIbl.needsBake(nowMs)) return;
       this.frozenSceneNeedsDraw = false;
       this.restoreRoomViewAfterDebug = false;
 
@@ -993,15 +1010,20 @@ export class DriftSceneManager {
         this.updateAtmosphere(0, worldTimeMs);
       }
       this.raftRenderer.updateBuildPreviewOcclusion(this.camera.position);
+      this.dynamicSkyIbl.update(nowMs, sky.environmentIntensity);
+      const ibl = this.scene.environment !== null;
+      this.hemiLight.intensity = sky.hemiIntensity * (ibl ? .45 : 1);
+      this.fillLight.intensity = sky.fillIntensity * (ibl ? .35 : 1);
       const surface = this.oceanExperiment;
       const shadow = this.renderer.shadowMap;
       const previousAutoUpdate = shadow.autoUpdate;
       try {
-        const lighting = this.lighting;
+        const lighting = this.graphics;
         this.skyDome.updateCloudShadows(this.renderer, this.camera.position,
-          lighting.cloudShadows || lighting.solarGlare, this.quality);
+          lighting.cloudShadows || lighting.solarGlare || lighting.volumetricFog !== 'off', this.quality);
         this.flagThroughWater.update(this.camera.position, this.raftRenderer, this.sampleDebrisWater);
-        const bounceQuality = lighting.indirect && surface?.renderOpaque && this.quality !== 'low' ? this.quality : null;
+        const bounceQuality = lighting.indirect && surface?.renderOpaque
+          ? (this.quality === 'high' || this.quality === 'ultra' ? 'high' : 'medium') : null;
         this.screenGi.prepare(this.scene, bounceQuality);
         if (surface?.renderOpaque) {
           const capture = surface.renderOpaque(this.scene, this.camera, this.skipInRefraction);
@@ -1082,6 +1104,7 @@ export class DriftSceneManager {
       this.mode === 'menu' ? this.menuWorldTimeMs : null, this.camera.position.x, this.camera.position.z,
       this.mode === 'menu' ? this.menuDayOffsetSec : this.worldClock.dayOffsetSec ?? 0,
       this.mode === 'menu' ? this.menuSeasonEpochSec : this.worldClock.seasonEpochSec);
+    syncAtmosphereWeather(this.atmosphereUniforms, sky, this.graphics.cloudQuality === 'off' ? 0 : sky.sky.cloudCover);
     this.updateExposure();
     this.skyFogColor.copy(sky.fogColor);
     this.skyBgColor.copy(sky.horizonColor);
@@ -1090,19 +1113,13 @@ export class DriftSceneManager {
       this.scene.fog.density = sky.fogDensity;
     }
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.skyBgColor);
-    this.oceanRenderer.setFog(this.skyFogColor, sky.airFogDensity, sky.seaFog);
+    this.oceanRenderer.setFogColor(this.skyFogColor);
     this.skyDome.setAtmosphere({
       ...sky.sky,
       sunDirection: sky.sunDirection,
       moonDirection: sky.moonDirection,
       daylight: sky.daylight,
       twilight: sky.twilight,
-      horizonColor: sky.horizonColor,
-      fogColor: sky.fogColor,
-      seaFog: sky.seaFog,
-      lightDirection: sky.lightDirection,
-      lightColor: sky.sunColor,
-      lightStrength: sky.reflectionStrength,
       cloudDrift: sky.cloudDrift,
       highCloudDrift: sky.highCloudDrift,
       cloudBands: sky.cloudBands,
@@ -1128,14 +1145,11 @@ export class DriftSceneManager {
       .add(this.sunLight.target.position);
     this.hemiLight.color.copy(sky.horizonColor);
     this.hemiLight.groundColor.copy(sky.groundColor);
-    this.hemiLight.intensity = sky.hemiIntensity;
-    this.fillLight.intensity = sky.fillIntensity;
     this.fillLight.color.copy(sky.fillColor);
     if (this.oceanRenderer.mesh.visible) {
       this.oceanRenderer.setSeaState(sky.sea, {
         sunDirection: sky.lightDirection,
         sunColor: sky.sunColor,
-        skyColor: sky.horizonColor,
         night: 1 - sky.daylight,
         lightStrength: sky.reflectionStrength,
         storm: sky.sky.storm,
@@ -1407,6 +1421,7 @@ export class DriftSceneManager {
     this.solarGlare.dispose();
     this.screenGi.dispose();
     this.casterShadows.dispose();
+    this.dynamicSkyIbl.dispose();
     this.skyDome.dispose();
     this.contactEffects.dispose();
     this.weatherEffects.dispose();

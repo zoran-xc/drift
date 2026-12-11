@@ -14,10 +14,12 @@ export interface OpticalWater {
 }
 
 export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>,
-  renderer: THREE.WebGLRenderer, colorStage: string, opticalColor: string, scale = .70): OpticalWater {
+  renderer: THREE.WebGLRenderer, colorStage: string, opticalColor: string, scale = .70, shadeWater = true): OpticalWater {
   const material = mesh.material;
   const original = material.fragmentShader;
-  if (!original.includes(colorStage) || !original.includes('void main() {')) throw new Error('Ocean optics needs the shared water color stage');
+  if (shadeWater && (!original.includes(colorStage) || !original.includes('void main() {'))) {
+    throw new Error('Ocean optics needs the shared water color stage');
+  }
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
     depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
@@ -39,9 +41,11 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
     uOpticsInvProjection: { value: new THREE.Matrix4() },
     uOpticsCaptureSize: { value: new THREE.Vector2() },
   };
-  Object.assign(material.uniforms, uniforms);
-  material.fragmentShader = original.replace('void main() {', OPTICS_FUNCTIONS + '\nvoid main() {').replace(colorStage, opticalColor);
-  material.needsUpdate = true;
+  if (shadeWater) {
+    Object.assign(material.uniforms, uniforms);
+    material.fragmentShader = original.replace('void main() {', OPTICS_FUNCTIONS + '\nvoid main() {').replace(colorStage, opticalColor);
+    material.needsUpdate = true;
+  }
   let disposed = false;
   const visibility: boolean[] = [];
 
@@ -77,9 +81,11 @@ export function attachWaterOptics(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.S
     dispose() {
       if (disposed) return;
       disposed = true;
-      material.fragmentShader = original;
-      for (const key of Object.keys(uniforms)) delete material.uniforms[key];
-      material.needsUpdate = true;
+      if (shadeWater) {
+        material.fragmentShader = original;
+        for (const key of Object.keys(uniforms)) delete material.uniforms[key];
+        material.needsUpdate = true;
+      }
       target.dispose();
     },
   };

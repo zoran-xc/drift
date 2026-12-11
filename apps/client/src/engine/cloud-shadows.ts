@@ -34,7 +34,7 @@ export const CLOUD_SHADOW_SAMPLE_GLSL = /* glsl */ `
   }
 `;
 
-export const CLOUD_SHADOW_RECEIVER_GLSL = CLOUD_SHADOW_SAMPLE_GLSL + /* glsl */ `
+export const CLOUD_SHADOW_RECEIVER_GLSL = /* glsl */ `
   uniform float uDriftCloudReceiverEnabled;
   float driftCloudReceiver(vec3 worldPosition) {
     if (uDriftCloudReceiverEnabled < .5) return 1.;
@@ -125,6 +125,10 @@ export class CloudShadows {
     });
     this.draw = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     this.draw.frustumCulled = false;
+  }
+
+  public invalidate(): void {
+    this.nextUpdate = 0;
   }
 
   public update(renderer: THREE.WebGLRenderer, eye: THREE.Vector3, enabled: boolean, quality: GraphicsQuality): void {

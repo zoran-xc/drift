@@ -28,7 +28,7 @@ function makeGeometry() {
   return geometry;
 }
 
-export function createFftWater(renderer, withOptics = false, quality = 'high') {
+export function createFftWater(renderer, withOptics, quality, captureForIndirect, atmosphere) {
   if (!renderer.extensions.has('EXT_color_buffer_float')) {
     throw new Error('FFT ocean needs WebGL2 EXT_color_buffer_float');
   }
@@ -54,6 +54,7 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   const params = defaultOceanParams();
   const sim = withRenderState(() => new OceanSim(renderer, params));
   const u = {
+    ...atmosphere,
     uDisp0: { value: sim.displacement[0] },
     uDisp1: { value: sim.displacement[1] },
     uDisp2: { value: sim.displacement[2] },
@@ -77,9 +78,6 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
     uLightDirection: { value: new THREE.Vector3(0.4, 0.7, -0.5).normalize() },
     uDaylight: { value: 1 },
     uReflection: { value: 0.9 },
-    uFogDensity: { value: 0.007 },
-    uSeaFog: { value: 0 },
-    uFogColor: { value: new THREE.Color() },
     uFoam: { value: 0 },
     uChop: { value: 0 },
   };
@@ -93,7 +91,8 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
   mesh.frustumCulled = false;
   const spray = new OceanSpray(VERTEX, u, quality === 'medium' ? 2 : 3);
   mesh.add(spray);
-  const optics = withOptics ? attachWaterOptics(mesh, renderer, COLOR_STAGE, OPTICAL_COLOR, quality === 'medium' ? .48 : .70) : null;
+  const optics = withOptics || captureForIndirect
+    ? attachWaterOptics(mesh, renderer, COLOR_STAGE, OPTICAL_COLOR, quality === 'medium' ? .48 : .70, withOptics) : null;
   const center = new THREE.Vector3();
   let prevTime = Number.NaN;
   let foamEpoch;
@@ -122,9 +121,6 @@ export function createFftWater(renderer, withOptics = false, quality = 'high') {
         const dir = environment.windRippleDirection;
         if (dir) u.uWindRipples.value.set(dir.x, dir.y, (environment.surfaceWindSpeed ?? 0) / 13);
         u.uReflection.value = environment.reflectionStrength;
-        u.uFogDensity.value = environment.airFogDensity ?? environment.fogDensity;
-        u.uSeaFog.value = environment.seaFog ?? 0;
-        u.uFogColor.value.copy(environment.fogColor);
         u.uHurricane.value = clamp01(environment.hurricane ?? 0, 0, 1);
         if (u.uHurricane.value > .001) {
           const dir = environment.waveDirection;

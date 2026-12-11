@@ -8,7 +8,82 @@ export interface ControlSettings {
   toggleCrouch: boolean;
 }
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export const GRAPHICS_QUALITIES = ['low', 'medium', 'high', 'ultra'] as const;
+export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
+export type ToneMappingProfile = 'realistic' | 'warm_cinema' | 'crisp_daylight';
+
+export interface GraphicsAdvancedOverrides {
+  aerialPerspective?: boolean;
+  volumetricFog?: 'off' | 'low' | 'high';
+  cloudQuality?: 'off' | 'fast' | 'medium' | 'high' | 'ultra';
+  cloudLayers?: 'single' | 'multi';
+  cloudShadows?: boolean;
+  skyIbl?: 'off' | 'low' | 'high';
+  indirect?: boolean;
+  solarGlare?: boolean;
+  toneProfile?: ToneMappingProfile;
+  shadowQuality?: 'off' | 'low' | 'medium' | 'high';
+  raftShadows?: boolean;
+  entityShadows?: boolean;
+  oceanMode?: 'smooth_analytic' | 'fft_medium' | 'fft_high';
+  waterOptics?: boolean;
+  foliageQuality?: 'low' | 'medium' | 'high';
+}
+
+export type ResolvedGraphicsProfile = Required<GraphicsAdvancedOverrides>;
+
+const BOOLEANS = [false, true] as const;
+export const GRAPHICS_OVERRIDE_VALUES = {
+  aerialPerspective: BOOLEANS,
+  volumetricFog: ['off', 'low', 'high'],
+  cloudQuality: ['off', 'fast', 'medium', 'high', 'ultra'],
+  cloudLayers: ['single', 'multi'],
+  cloudShadows: BOOLEANS,
+  skyIbl: ['off', 'low', 'high'],
+  indirect: BOOLEANS,
+  solarGlare: BOOLEANS,
+  toneProfile: ['realistic', 'warm_cinema', 'crisp_daylight'],
+  shadowQuality: ['off', 'low', 'medium', 'high'],
+  raftShadows: BOOLEANS,
+  entityShadows: BOOLEANS,
+  oceanMode: ['smooth_analytic', 'fft_medium', 'fft_high'],
+  waterOptics: BOOLEANS,
+  foliageQuality: ['low', 'medium', 'high'],
+} as const satisfies { [K in keyof ResolvedGraphicsProfile]: readonly ResolvedGraphicsProfile[K][] };
+
+const LOW_PROFILE: ResolvedGraphicsProfile = {
+  aerialPerspective: true, volumetricFog: 'off', cloudQuality: 'fast', cloudLayers: 'multi', cloudShadows: false,
+  skyIbl: 'low', indirect: false, solarGlare: false, toneProfile: 'realistic',
+  shadowQuality: 'off', raftShadows: false, entityShadows: false,
+  oceanMode: 'smooth_analytic', waterOptics: false, foliageQuality: 'low',
+};
+const MEDIUM_PROFILE: ResolvedGraphicsProfile = {
+  ...LOW_PROFILE, volumetricFog: 'low', cloudQuality: 'medium', cloudShadows: true, solarGlare: true,
+  shadowQuality: 'medium', raftShadows: true, entityShadows: true,
+  oceanMode: 'fft_medium', waterOptics: true, foliageQuality: 'medium',
+};
+const HIGH_PROFILE: ResolvedGraphicsProfile = {
+  ...MEDIUM_PROFILE, volumetricFog: 'high', cloudQuality: 'high', skyIbl: 'high', indirect: true,
+  shadowQuality: 'high', oceanMode: 'fft_high', foliageQuality: 'high',
+};
+const GRAPHICS_PROFILES: Readonly<Record<GraphicsQuality, ResolvedGraphicsProfile>> = {
+  low: LOW_PROFILE, medium: MEDIUM_PROFILE, high: HIGH_PROFILE, ultra: { ...HIGH_PROFILE, cloudQuality: 'ultra' },
+};
+
+export const PIXEL_RATIO_CAP: Readonly<Record<GraphicsQuality, number>> = { low: 1, medium: 1.5, high: 2, ultra: 2 };
+
+export function normalizeGraphicsAdvancedOverrides(input: unknown): GraphicsAdvancedOverrides {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const candidate = input as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(GRAPHICS_OVERRIDE_VALUES).flatMap(([key, values]) =>
+    values.some((value) => value === candidate[key]) ? [[key, candidate[key]]] : []));
+}
+
+export function resolveGraphicsProfile(
+  quality: GraphicsQuality, overrides: GraphicsAdvancedOverrides = {},
+): ResolvedGraphicsProfile {
+  return { ...GRAPHICS_PROFILES[quality], ...normalizeGraphicsAdvancedOverrides(overrides) };
+}
 
 export const LIGHTING_FEATURES = [
   'indirect', 'solarGlare', 'cloudShadows', 'raftShadows', 'entityShadows',
@@ -28,13 +103,15 @@ export function normalizeLightingOverrides(input: unknown): LightingOverrides {
 }
 
 export function resolveLighting(quality: GraphicsQuality, overrides: LightingOverrides = {}): ResolvedLighting {
+  const profile = resolveGraphicsProfile(quality, overrides);
+  // Legacy callers treated these three passes as unavailable in the low preset.
   const fast = quality === 'low';
   return {
-    indirect: !fast && (overrides.indirect ?? quality === 'high'),
-    solarGlare: overrides.solarGlare ?? !fast,
-    cloudShadows: overrides.cloudShadows ?? !fast,
-    raftShadows: !fast && (overrides.raftShadows ?? true),
-    entityShadows: !fast && (overrides.entityShadows ?? true),
+    indirect: !fast && profile.indirect,
+    solarGlare: profile.solarGlare,
+    cloudShadows: profile.cloudShadows,
+    raftShadows: !fast && profile.raftShadows,
+    entityShadows: !fast && profile.entityShadows,
   };
 }
 
@@ -58,7 +135,8 @@ export interface GraphicsSettings {
   fov: number;
   quality: GraphicsQuality;
   showFps: boolean;
-  lighting: LightingOverrides;
+  advanced: GraphicsAdvancedOverrides;
+  lighting?: LightingOverrides;
 }
 
 export interface AudioSettings {
@@ -197,7 +275,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     fov: 68,
     quality: 'medium',
     showFps: false,
-    lighting: {},
+    advanced: {},
   },
   audio: {
     masterVolume: 0.8,

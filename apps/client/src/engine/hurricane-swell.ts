@@ -25,15 +25,16 @@ export const HURRICANE_SWELL = /* glsl */ `
   }
 
   // x = height, yz = world-space slope, w = intermittent foam lip.
-  vec4 hurricaneSwell(vec2 p, vec2 eye, vec2 raft, out float gain) {
+  vec4 hurricaneSwell(vec2 p, vec2 eye, vec2 raft, out float gain, out vec2 gainSlope) {
     gain = 0.;
+    gainSlope = vec2(0.);
     if (uHurricane <= .001) return vec4(0.);
     vec3 eyeRamp = stormSwellRamp(p - eye, 24., 47.);
     vec3 raftRamp = stormSwellRamp(p - raft, 15., 35.);
     vec3 boundary = stormSwellRamp(p - eye, 132., 195.);
     gain = eyeRamp.x * raftRamp.x * (1. - boundary.x) * uHurricane;
     if (gain <= .001) return vec4(0.);
-    vec2 gainSlope = uHurricane * ((eyeRamp.yz * raftRamp.x + raftRamp.yz * eyeRamp.x)
+    gainSlope = uHurricane * ((eyeRamp.yz * raftRamp.x + raftRamp.yz * eyeRamp.x)
       * (1. - boundary.x) - eyeRamp.x * raftRamp.x * boundary.yz);
 
     vec2 d = uStormSwell.xy;
@@ -54,5 +55,10 @@ export const HURRICANE_SWELL = /* glsl */ `
       + crest * .09 * cos(groupPhase) * groupK) + ${SECONDARY_AMP} * cos(b) * k1;
     float lip = gain * smoothstep(.90, .995, sa) * smoothstep(.82, .99, groupShape + .04 * sb);
     return vec4(gain * wave, gain * slope + gainSlope * wave, lip);
+  }
+
+  vec4 hurricaneSwell(vec2 p, vec2 eye, vec2 raft, out float gain) {
+    vec2 gainSlope;
+    return hurricaneSwell(p, eye, raft, gain, gainSlope);
   }
 `;

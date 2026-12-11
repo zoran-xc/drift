@@ -1,7 +1,7 @@
 import { FLOTSAM_SPAWN_TINT } from '../flotsam-spawn-overlay.js';
 import { HURRICANE_SWELL } from '../hurricane-swell.js';
 import { CROSSING_SEAS } from '../crossing-seas.js';
-import { MARINE_MIST } from '../marine-mist.js';
+import { ATMOSPHERE_VIEW_GLSL } from '../atmosphere-scattering.js';
 import { SPRAY_VERTEX_INPUT, WHITEWATER } from '../whitewater.js';
 import { UNDERWATER_SURFACE } from '../underwater-surface.js';
 
@@ -153,10 +153,8 @@ export const FRAGMENT = /* glsl */ `
 uniform sampler2D uDisp0, uDisp1, uDisp2, uSlope0, uSlope1, uSlope2, uSlope3;
 uniform vec4 uLength;
 uniform vec3 uHorizon, uSunColor, uLightDirection;
-uniform float uDaylight, uReflection, uFogDensity, uFoam, uChop;
+uniform float uDaylight, uReflection, uFoam, uChop;
 uniform vec4 uStormSwell;
-uniform vec3 uFogColor;
-uniform float uSeaFog;
 ${RAFT_WATER}
 varying vec3 vWorld;
 varying vec2 vSample, vFineSample;
@@ -164,7 +162,7 @@ varying mat2 vFineJacobian;
 varying vec4 vDisturbance;
 varying float vStormLip;
 ${UNDERWATER_SURFACE}
-${MARINE_MIST}
+${ATMOSPHERE_VIEW_GLSL}
 ${FLOTSAM_SPAWN_TINT}
 ${WHITEWATER}
 uniform float uFoamClock;
@@ -201,8 +199,7 @@ void main() {
   body += jade * transmission * crestLight * 0.42 * uReflection;
 
   vec3 R = reflect(-V, N);
-  vec3 reflection = mix(uHorizon * 0.91, uHorizon * vec3(0.38, 0.72, 1.07),
-    smoothstep(0.0, 0.75, R.y));
+  vec3 reflection = driftSkyRadiance(R) * .83;
   ${COLOR_STAGE}
   vec3 H = normalize(L + V + vec3(0.0, 0.0001, 0.0));
   float shininess = mix(185.0, 44.0, clamp(uChop * 0.75 + sqrt(unresolved), 0.0, 1.0));
@@ -241,10 +238,10 @@ void main() {
     float focusing = 1. + .22 * clamp(fold, -.6, .9) * fine;
     color = undersideColor(vWorld,-V, N, L, uHorizon * focusing, uSunColor, reflectedWater, uDaylight, foam);
   }
-  float a = uFogDensity * depth;
   if (gl_FrontFacing) {
-    color = mix(color, uHorizon, max(1.0 - exp(-a*a), smoothstep(140.0, 196.0, depth)));
-    color = marineMist(color, cameraPosition, -V, depth, uSeaFog, uFogColor, L, uSunColor, uReflection);
+    float horizon = smoothstep(140.0, 196.0, depth);
+    color = mix(color, driftSkyRadiance(-V), horizon);
+    color = applyAerialPerspective(color, cameraPosition, vWorld, 1.0 - horizon);
   }
   gl_FragColor = vec4(tintFlotsamSpawnZone(color, vSample), 1.0);
   #include <tonemapping_fragment>
