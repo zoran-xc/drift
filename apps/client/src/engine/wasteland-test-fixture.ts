@@ -25,7 +25,7 @@ type Finger = { bone: THREE.Bone; rest: THREE.Quaternion; axis: THREE.Vector3; t
 type Model = {
   visual: THREE.Group; rotations: Rotation[]; head: THREE.Bone; shoulders: THREE.Bone[];
   shoulderX: number[]; trunk: THREE.Object3D[];
-  skin: THREE.MeshStandardMaterial[]; hand: THREE.Bone; handBasis: THREE.Quaternion; leftHand: THREE.Bone; leftBasis: THREE.Quaternion; fingers: Finger[];
+  skin: THREE.MeshStandardMaterial[]; hand: THREE.Bone; handBasis: THREE.Quaternion; leftHand: THREE.Bone; leftBasis: THREE.Quaternion; leftMiddle: THREE.Bone; leftThumb: THREE.Bone; fingers: Finger[];
 };
 export interface FullAvatarFixture {
   apply(dna: AvatarDNA): void;
@@ -34,6 +34,7 @@ export interface FullAvatarFixture {
   dispose(): void;
   gripFrame(): THREE.Group | undefined;
   leftGripFrame(): THREE.Group | undefined;
+  leftCoilContact(out: THREE.Vector3): boolean;
 }
 
 // The asset is authored in a T-pose. Lower its arms in the same coordinate
@@ -87,6 +88,8 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
     return { x, y, z: new THREE.Vector3().crossVectors(x, y) };
   };
   const hand = get('HandR'), leftHand = get('HandL');
+  const leftMiddle = get(gender === 'male' ? 'Middle3L' : 'Middle2L');
+  const leftThumb = get(gender === 'male' ? 'Thumb3L' : 'Thumb2L');
   const rightPalm = palm('R'), leftPalm = palm('L');
   const basis = (bone: THREE.Bone, axes: ReturnType<typeof palm>) =>
     bone.getWorldQuaternion(new THREE.Quaternion()).invert()
@@ -151,7 +154,7 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
   visual.position.set(0, -bounds.min.y * scale, -.072 * scale);
   const shoulders = [get('ShoulderL'), get('ShoulderR')];
   return { visual, rotations, head: get('Head'), shoulders, shoulderX: shoulders.map(b => b.position.x),
-    skin, hand, handBasis, leftHand, leftBasis, trunk, fingers };
+    skin, hand, handBasis, leftHand, leftBasis, leftMiddle, leftThumb, trunk, fingers };
 }
 
 export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: readonly [THREE.SkinnedMesh, THREE.SkinnedMesh],
@@ -161,7 +164,7 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
   const models = new Map<AvatarGender, Model>();
   const owned: { dispose(): void }[] = [];
   const target = new THREE.Quaternion(), inverse = new THREE.Quaternion(), delta = new THREE.Quaternion();
-  const point = new THREE.Vector3();
+  const point = new THREE.Vector3(), thumbPoint = new THREE.Vector3();
   let dna = initial;
   let active: Model | undefined;
   let disposed = false;
@@ -217,6 +220,12 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     apply(dna);
   }).catch(error => console.warn('[TEST] Casual avatar did not load', error));
   return { apply, sync, showTrunk, gripFrame: () => active ? grip : undefined, leftGripFrame: () => active ? leftGrip : undefined,
+    leftCoilContact: out => {
+      if (!active) return false;
+      active.leftMiddle.getWorldPosition(out).lerp(active.leftThumb.getWorldPosition(thumbPoint), .35);
+      leftGrip.worldToLocal(out);
+      return true;
+    },
     dispose: () => {
       disposed = true;
       for (const model of models.values()) {

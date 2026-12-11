@@ -507,6 +507,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   const left = refs.fixture?.leftGripFrame() ?? refs.leftHand.group;
   if (hook.mount.parent !== left) left.add(hook.mount);
   positionLeftCoil(hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
+  refs.fixture?.leftCoilContact(hook.mount.position);
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');
