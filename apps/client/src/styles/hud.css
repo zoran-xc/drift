@@ -79,6 +79,9 @@
   animation: hud-breathe 2.4s ease-in-out infinite;
 }
 
+/* The held build picker owns the HUD until the right button is released. */
+.hud:has(.raft-build-menu) .hud-dock { visibility: hidden; }
+
 /* ---------- 底部常驻组 ---------- */
 .hud-dock {
   --gap: 5px;
