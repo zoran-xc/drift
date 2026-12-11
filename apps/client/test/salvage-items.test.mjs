@@ -55,7 +55,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
     const box = new THREE.Box3().setFromObject(drop.group);
     const size = box.getSize(new THREE.Vector3());
     assert.ok(!box.isEmpty() && size.x > .13 && size.z > .20 && size.y > .01);
-    assert.ok(size.y < size.z * .4, 'drop must lie flat');
+    assert.ok(size.y < size.z * (itemId === 'plastic' ? .53 : .4), 'drop stays low');
     const heldRadius = new THREE.Box3().setFromObject(held.group, true).getBoundingSphere(new THREE.Sphere()).radius;
     if (itemId === 'plank') {
       assert.ok(Math.abs(size.z - .98) < .01, 'loose board uses the world scale');
@@ -81,7 +81,7 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
       assert.ok(shard.geometry.getAttribute('color') && shard.geometry.getAttribute('uv'));
       assert.ok(shard.material.map?.isCanvasTexture);
       assert.ok(shard.material.roughness > .65);
-      assert.ok(size.x > .60 && size.z > .43 && size.y > .09 && size.y < .15, 'shell has a scooped form and asymmetric silhouette');
+      assert.ok(size.x > .60 && size.z > .43 && size.y > .17 && size.y < .23, 'torn jug retains a raised lip and handle');
       const colors = shard.geometry.getAttribute('color');
       for (let i = 0; i < colors.count; i++) assert.ok(colors.getX(i) > colors.getY(i) && colors.getY(i) > colors.getZ(i));
       assert.ok(heldRadius < .135, 'shell stays hand-sized');

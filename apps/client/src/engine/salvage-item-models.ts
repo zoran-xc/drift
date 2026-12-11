@@ -65,49 +65,75 @@ function getPlasticWear(): THREE.CanvasTexture | null {
   return plasticWear;
 }
 
-// An open, curved shell; the alternating edge points form the tear, not paint.
+// Reference: Raft's inventory icon, a torn jug with a hollow mouth and its surviving handle.
 function tornPlasticShell(): THREE.BufferGeometry {
-  const rim: readonly Point[] = [
-    [-.31,-.09],[-.28,-.17],[-.17,-.23],[-.04,-.24],[.11,-.22],[.22,-.17],[.31,-.07],
-    [.25,-.048],[.285,-.013],[.18,.007],[.185,.023],[.198,.026],[.17,.04],
-    [.19,.111],[.102,.096],[.077,.117],[.020,.089],[.022,.153],[-.046,.135],[-.062,.148],
-    [-.09,.136],[-.11,.23],[-.154,.187],[-.23,.181],[-.215,.111],[-.255,.094],[-.28,.052],
-  ];
-  const blank = solidProfile(rim, .014, .003);
-  const source = blank.getAttribute('position');
-  const verts: number[] = [], uv: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const point = new THREE.Vector3();
-  for (let i = 0; i < source.count; i += 3) {
-    a.fromBufferAttribute(source, i);
-    b.fromBufferAttribute(source, i + 1).sub(a);
-    c.fromBufferAttribute(source, i + 2).sub(a);
-    const segments = 4;
-    const vertex = (u: number, v: number) => {
-      point.copy(a).addScaledVector(b, u / segments).addScaledVector(c, v / segments);
-      const { x, y, z } = point;
-      verts.push(x, y, z + 1.1 * (x * x + y * y * .52) + .006 * Math.sin(37 * y + 3 * x));
-      uv.push((x + .32) / .64, (y + .25) / .50);
-    };
-    // Split all shared edges equally before curving them, so no T-junction leaks through the shell.
-    for (let u = 0; u < segments; u++) for (let v = 0; v < segments - u; v++) {
-      vertex(u, v); vertex(u + 1, v); vertex(u, v + 1);
-      if (u + v < segments - 1) { vertex(u + 1, v); vertex(u + 1, v + 1); vertex(u, v + 1); }
+  const corners = [
+    [-.245, .132, .115], [-.260, .094, .006], [-.275, .168, -.108],
+    [-.112, .199, -.167], [.072, .137, -.164], [.231, .161, -.119],
+    [.273, .118, -.045], [.240, .067, .129], [.121, .035, .191],
+    [.022, .073, .180], [-.104, .043, .185], [-.202, .066, .160],
+  ] as const;
+  const rim = corners.map(([x,y,z]) => new THREE.Vector3(x,y,z));
+  const foot = rim.map(v => new THREE.Vector3(v.x * .74 - .016, -.188, v.z * .70));
+  const shoulder = rim.map((v,i) => foot[i]!.clone().lerp(v, .38).multiply(new THREE.Vector3(1.11, 1, 1.08)));
+  const inset = (ring: THREE.Vector3[], raise = 0) =>
+    ring.map(v => new THREE.Vector3(v.x * .935, v.y + raise, v.z * .91));
+  const verts: number[] = [], uv: number[] = [], colors: number[] = [];
+  const triangle = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, tint: number) => {
+    const col = new THREE.Color(tint);
+    for (const v of [a,c,b]) {
+      verts.push(v.x,v.y,v.z);
+      uv.push((v.x + .33) / .66, (v.y + .20) / .48);
+      colors.push(col.r,col.g,col.b);
     }
+  };
+  const strip = (a: THREE.Vector3[], b: THREE.Vector3[], palette: readonly number[]) => {
+    for (let i = 0; i < rim.length; i++) {
+      const j = (i + 1) % rim.length, shade = palette[i % palette.length]!;
+      triangle(a[i]!, a[j]!, b[j]!, shade);
+      triangle(a[i]!, b[j]!, b[i]!, shade);
+    }
+  };
+  const innerRim = inset(rim), inside = inset(foot, .018);
+  const outer = [0xe7ae31, 0xecc54d, 0xf4ce56, 0xc39029, 0xe4b33d];
+  strip(foot, shoulder, outer);
+  strip(shoulder, rim, outer);
+  strip(rim, innerRim, [0xf4d86e, 0xe9c456]);
+  strip(innerRim, inside, [0xae8324, 0xc09630, 0xd1a53c]);
+  for (let i = 0; i < rim.length; i++) {
+    const j = (i + 1) % rim.length;
+    triangle(foot[j]!, foot[i]!, new THREE.Vector3(-.016, -.188, 0), 0xd2a024);
+    triangle(inside[i]!, inside[j]!, new THREE.Vector3(-.016, -.170, 0), 0xa87b26);
   }
-  blank.dispose();
-  const geometry = new THREE.BufferGeometry();
-  const p = new THREE.Float32BufferAttribute(verts, 3);
-  geometry.setAttribute('position', p);
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  const base = new THREE.Color(0xd89713), light = new THREE.Color(0xffd74f);
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  shell.computeVertexNormals();
+
+  const path = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-.225,.082,-.10), new THREE.Vector3(-.283,.196,-.15),
+    new THREE.Vector3(-.234,.275,-.213), new THREE.Vector3(-.121,.257,-.223),
+    new THREE.Vector3(-.066,.179,-.167),
+  ]);
+  const tube = new THREE.TubeGeometry(path, 12, .014, 7, false);
+  const handle = tube.toNonIndexed();
+  tube.dispose();
+  colorVertices(handle, 0xe4b845);
+  const merged = mergeGeometries([shell, handle]);
+  shell.dispose();
+  handle.dispose();
+  return merged.scale(1.1, .41, 1.17).rotateX(Math.PI / 2);
+}
+
+function colorVertices(geometry: THREE.BufferGeometry, tint: number, variation = 0): THREE.BufferGeometry {
+  const p = geometry.getAttribute('position');
+  const rgb = new THREE.Color(tint), color = new THREE.Color();
   const colors = new Float32Array(p.count * 3);
-  const color = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i);
-    color.copy(base).lerp(light, .46 + .25 * Math.cos(y * 13 + x * 4)).toArray(colors, i * 3);
+    const age = 1 + variation * (Math.sin(p.getX(i) * 34 + p.getY(i) * 21 + p.getZ(i) * 24));
+    color.copy(rgb).multiplyScalar(age).toArray(colors, i * 3);
   }
-  geometry.computeVertexNormals();
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
 }
@@ -138,37 +164,45 @@ function foldCloth(): THREE.BufferGeometry {
   return geo;
 }
 
+// Reference: Raft's scrap icon layers a broken pipe over folded, corrugated sheet metal.
 function scrapPile(): THREE.BufferGeometry {
-  const parts = Array.from({ length: 6 }, (_, i) => {
-    const angle = i * 2.39;
-    const chunk = i % 2 === 0
-      ? solidProfile([[-.166,-.041],[-.135,-.078],[.059,-.077],[.145,-.049],[.217,.045],
-        [.12,.067],[.077,.048],[-.027,.083],[-.157,.061]], .019 + .008 * i, .004)
-      : lumpyBody([.17 + .013 * i, .085 + .011 * (i % 3), .045 + .012 * (i % 2)], i);
-    if (i % 2 === 0) {
-      const positions = chunk.getAttribute('position');
-      for (let v = 0; v < positions.count; v++) {
-        const x = positions.getX(v);
-        positions.setZ(v, positions.getZ(v) + Math.max(0, x - .015) * (.42 + .15 * i));
-      }
-      chunk.computeVertexNormals();
+  const profile = [[.097,-.22],[.120,-.22],[.12,-.192],[.105,-.181],[.104,.20],
+    [.125,.22],[.124,.252],[.095,.252],[.081,.233],[.081,-.197],[.097,-.22]]
+    .map(([r,y]) => new THREE.Vector2(r!,y!));
+  const round = new THREE.LatheGeometry(profile, 15);
+  const pipe = round.toNonIndexed();
+  round.dispose();
+  pipe.rotateX(Math.PI * .28).rotateZ(-.82).translate(.025,.125,-.034);
+  const sheet = (lip: boolean) => {
+    const geometry = solidProfile(lip
+      ? [[-.24,-.145],[-.203,-.177],[.149,-.159],[.216,-.088],[.2,.108],[.12,.142],[-.212,.134]]
+      : [[-.20,-.13],[-.115,-.159],[.19,-.11],[.215,-.044],[.165,.148],[-.153,.138],[-.212,.056]], .025, .004);
+    const p = geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const z = p.getZ(i) + Math.max(0, -x - .045) * (lip ? .39 : .63);
+      p.setZ(i, z);
     }
-    chunk.rotateZ(angle * .73);
-    chunk.rotateY((i % 3 - 1) * .36);
-    chunk.translate(Math.cos(angle) * .26, Math.sin(angle) * .165, (i % 3) * .042);
-    const pos = chunk.getAttribute('position');
-    const color = new THREE.Color([0x727881, 0x8b8480, 0x5d646b, 0x79695b, 0x9c8b76, 0x646973][i]);
-    const colors = new Float32Array(pos.count * 3);
-    for (let v = 0; v < pos.count; v++) color.toArray(colors, v * 3);
-    chunk.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    return chunk;
-  });
+    return geometry.rotateZ(lip ? -.39 : .46).rotateY(lip ? -.14 : .21)
+      .translate(lip ? .105 : -.105, lip ? -.075 : -.14, lip ? .008 : .064);
+  };
+  const plateA = sheet(true), plateB = sheet(false);
+  const rib = new THREE.BoxGeometry(.021,.162,.027);
+  const ribs = [-.097, -.042, .017, .072].map(x => rib.toNonIndexed()
+    .translate(x, -.015, .058 + Math.max(0, -x - .045) * .63).rotateZ(.46).rotateY(.21)
+    .translate(-.105, -.14, .064));
+  rib.dispose();
+  const tang = solidProfile([[-.08,-.033],[.06,-.04],[.094,-.011],[.076,.029],[-.062,.036]], .024, .004)
+    .rotateZ(.15).translate(-.236,.014,.043);
+  const parts = [colorVertices(pipe,0x505760,.28), colorVertices(plateA,0x888482,.25),
+    colorVertices(plateB,0x77767a,.28), colorVertices(tang,0x765e4b,.22),
+    ...ribs.map(g => colorVertices(g,0x929398,.23))];
+  for (const part of parts) part.computeVertexNormals();
   const pile = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   pile.computeBoundingBox();
   const size = pile.boundingBox!.getSize(new THREE.Vector3());
-  pile.scale(.8 / Math.max(size.x, size.y), .8 / Math.max(size.x, size.y), 1);
-  return pile;
+  return pile.scale(.8 / Math.max(size.x, size.y), .8 / Math.max(size.x, size.y), .68);
 }
 
 export function createSalvageItemModel(
@@ -216,9 +250,9 @@ export function createSalvageItemModel(
       map: getPlasticWear(), color: 0xffffff, vertexColors: true, roughness: .74,
     });
     const shell = tornPlasticShell();
-    if (pose !== 'drop') shell.scale(.285, .285, .45);
+    if (pose !== 'drop') shell.rotateX(-Math.PI / 2).scale(.285, .48, .29);
     add(shell, plastic);
-    grip.set(.063, -.034, .014);
+    grip.set(.061, -.029, .014);
     hand.set(.055, -.020, -.065);
     tilt.set(.32, -.28, .22);
   } else if (itemId === 'tool_hammer') {

@@ -26,10 +26,11 @@ function getRenderer(): THREE.WebGLRenderer {
   return renderer;
 }
 
-function frameModel(model: THREE.Group, camera: THREE.OrthographicCamera, eye: THREE.Vector3): void {
+function frameModel(model: THREE.Group, camera: THREE.OrthographicCamera, eye: THREE.Vector3, roll = 0): void {
   const center = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
   camera.position.copy(eye).normalize().multiplyScalar(4).add(center);
   camera.lookAt(center);
+  if (roll) camera.rotateZ(roll);
   camera.updateMatrixWorld(true);
   // Fit projected vertices, not a cube around the mesh: the thin plank stays legible in a small slot.
   const point = new THREE.Vector3();
@@ -70,7 +71,8 @@ export function renderItemThumbnail(itemId: string): string {
     scene.add(key, rim);
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
     const eye = itemId === 'plastic' || itemId === 'palm_leaf' || itemId === 'rope' || itemId === 'tool_plastic_hook' ? new THREE.Vector3(.78, 1.9, .92) : isSalvageItem(itemId) ? new THREE.Vector3(1.1, 1.75, 1.35) : new THREE.Vector3(1.0, .75, 2.5);
-    frameModel(visual.group, camera, eye);
+    // Roll only the thumbnail camera so the grip and world mesh keep their axes.
+    frameModel(visual.group, camera, eye, itemId === 'tool_plastic_hook' ? -Math.PI / 2 : 0);
     target.render(scene, camera);
     return target.domElement.toDataURL('image/png');
   } finally {

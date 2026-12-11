@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { FloatingSalvageKind } from '@drift/shared';
 
@@ -18,7 +19,7 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
     const key = color | (wood ? 0x1000000 : 0);
     let batch = parts.get(key);
     if (!batch) {
-      batch = { material: new THREE.MeshStandardMaterial({ color, map: wood ? woodTexture : null, roughness: .87, flatShading: true }), shapes: [] };
+      batch = { material: new THREE.MeshStandardMaterial({ color, map: wood ? woodTexture : null, roughness: .87, flatShading: kind !== 'drift-sofa' }), shapes: [] };
       parts.set(key, batch);
     }
     // Normalize indices for geometry batching.
@@ -67,38 +68,98 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
       for (const x of [-.495, .495]) box(x, 0, z, .022, h + .08, .034, 0x485050);
     }
   } else if (kind === 'drift-sofa') {
-    const cloth = 0x92806b;
-    box(0, -.19, 0, 1.60, .22, .68, 0x5c4533, true);
-    box(0, .03, -.27, 1.65, .57, .20, 0x6b6352);
-    for (const x of [-.70, .70]) {
-      box(x, -.025, 0, .19, .38, .77, 0x786e5e, false, x * .07);
-      box(x, -.34, .23, .12, .14, .13, 0x514232, true);
+    // IKEA KLIPPAN two-seater: a continuous seat/back, rectangular padded arms, short legs.
+    const cloth = 0x6d777b, wetCloth = 0x535e64, steel = 0x858685;
+    const pad = (x: number, y: number, z: number, w: number, h: number, d: number, radius: number, slope = 0) =>
+      add(new RoundedBoxGeometry(w, h, d, 1, radius).rotateX(slope).translate(x,y,z), cloth);
+    add(new RoundedBoxGeometry(1.78,.24,.86,1,.038).translate(0,-.186,0), wetCloth);
+    pad(0,-.048,.065,1.36,.254,.72,.092);
+    pad(0,.136,-.298,1.46,.44,.205,.064,-.13);
+    for (const x of [-.797,.797]) {
+      pad(x,.017,.018,.198,.635,.851,.045);
+      for (const z of [-.316,.335])
+        add(new THREE.CylinderGeometry(.019,.020,.105,8).translate(x * .98,-.346,z), steel);
     }
-    const cushion = (x: number, y: number, z: number, w: number, h: number, d: number, slope: number) =>
-      add(new THREE.SphereGeometry(1, 9, 6).scale(w / 2, h / 2, d / 2).rotateX(slope).translate(x, y, z), cloth);
-    for (const x of [-.31, .31]) {
-      cushion(x, -.05, .105, .69, .25, .65, .09);
-      cushion(x, .15, -.20, .71, .51, .22, -.17);
-    }
-    // Exposed wooden frame and a torn flap separate the silhouette from an intact furniture prop.
-    box(.47, -.16, .335, .26, .045, .026, 0xb88c60, true, -.24);
-    box(.27, -.09, .34, .17, .014, .08, 0xada080, false, .28);
+    // Tearing stays at one lower corner so the silhouette still reads as a two-seater.
+    box(.55,-.207,.430,.19,.060,.019,0x8e6a49,true,-.13);
+    add(new THREE.ShapeGeometry(new THREE.Shape([
+      new THREE.Vector2(-.096,.052),new THREE.Vector2(.085,.022),new THREE.Vector2(.061,-.034),
+      new THREE.Vector2(.025,-.017),new THREE.Vector2(-.05,-.061),
+    ])).translate(.54,-.198,.448), cloth);
   } else {
-    const log = (r1: number, r2: number, length: number, x: number, y: number, z: number, yaw: number, lift: number) =>
-      add(new THREE.CylinderGeometry(r1, r2, length, 8).rotateZ(Math.PI / 2 + lift).rotateY(yaw).translate(x, y, z), 0x63533b, true);
-    log(.12, .169, 1.6, 0, 0, 0, 0, .05);
-    for (const x of [-.785, .785]) {
-      add(new THREE.CylinderGeometry(.115, .115, .012, 8).rotateZ(Math.PI / 2).translate(x, x * -.048, 0), 0xb18853);
+    // USGS woody-debris photographs: exposed root fan, tapered crooked trunk and branches on one end.
+    const v = ([x,y,z]: readonly [number,number,number]) => new THREE.Vector3(x,y,z);
+    const bark = 0x64543f, wetBark = 0x504237;
+    const limb = (from: THREE.Vector3, to: THREE.Vector3, base: number, tip: number, color = bark) => {
+      const direction = new THREE.Vector3().subVectors(to,from);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),direction.clone().normalize());
+      const center = from.clone().lerp(to,.5);
+      const segment = new THREE.CylinderGeometry(tip,base,direction.length(),7);
+      add(segment.applyQuaternion(q).translate(center.x,center.y,center.z), color, true);
+    };
+    const root = v([-.59,-.038,.01]), knee = v([-.22,-.027,.04]), fork = v([.16,.009,-.043]);
+    const crown = v([.53,.095,-.105]);
+    const centers = [root,knee,fork,crown], radii = [.131,.101,.077,.039];
+    const trunk = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(centers), 9, 1, 8, false);
+    const p = trunk.getAttribute('position');
+    const uv = trunk.getAttribute('uv');
+    const curve = trunk.parameters.path;
+    const point = new THREE.Vector3(), center = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const t = uv.getX(i), at = Math.min(2, Math.floor(t * 3));
+      curve.getPointAt(t,center);
+      const radius = THREE.MathUtils.lerp(radii[at]!, radii[at+1]!, t * 3 - at);
+      const flutes = 1 + .09 * Math.cos(4 * Math.PI * uv.getY(i) + 7 * t);
+      point.fromBufferAttribute(p,i).sub(center).multiplyScalar(radius * flutes).add(center);
+      p.setXYZ(i,point.x,point.y,point.z);
     }
-    for (const [x, z, yaw] of [[-.32, .16, -.70], [.18, -.19, 1.05], [.44, .2, -.69]] as const) {
-      log(.026, .065, .56, x, .088, z, yaw, -.34);
-      for (let j = 0; j < 4; j++) {
-        const a = yaw + j * 2.35;
-        const leaf = new THREE.OctahedronGeometry(1).scale(.168 + (j % 2) * .032, .026, .066)
-          .rotateZ(j * .1).rotateY(a).translate(x + Math.cos(a) * .17, .19 + j * .018, z - Math.sin(a) * .18);
-        add(leaf, j % 2 ? 0x4f6730 : 0x6f8545);
+    trunk.computeVertexNormals();
+    add(trunk,bark,true);
+    limb(v([-.615,-.033,.01]),root,.085,.131,wetBark);
+    limb(crown,v([.564,.108,-.116]),.039,.019,bark);
+    const roots = [
+      [[-.787,.080,.232],[-.69,-.025,.096]], [[-.776,.077,-.235],[-.662,.025,-.127]],
+      [[-.78,-.085,.306],[-.67,-.043,.178]], [[-.764,.182,-.109],[-.677,.100,-.072]],
+      [[-.783,-.153,-.145],[-.699,-.103,-.103]],
+    ] as const;
+    for (let i = 0; i < roots.length; i++) {
+      const [tip, elbow] = roots[i]!;
+      limb(root,v(elbow),.069 - i * .004,.033,wetBark);
+      limb(v(elbow),v(tip),.035,.008,bark);
+    }
+    const shoots = [
+      { start: fork, elbow:[.307,.115,.136], end:[.57,.198,.321], spread:.20 },
+      { start: crown, elbow:[.643,.146,-.198], end:[.746,.222,-.304], spread:.22 },
+      { start: crown, elbow:[.66,.135,.01], end:[.751,.176,.150], spread:.16 },
+      { start: fork, elbow:[.264,.061,-.213], end:[.397,.101,-.393], spread:.17 },
+    ] as const;
+    for (let i = 0; i < shoots.length; i++) {
+      const { start, elbow, end, spread } = shoots[i]!;
+      const mid = v(elbow), tip = v(end);
+      limb(start,mid,.043,.025); limb(mid,tip,.025,.006);
+      for (let j = 0; j < 3; j++) {
+        const from = mid.clone().lerp(tip,.26 + j * .28);
+        const a = i * 1.86 + (j % 2 ? -1 : 1) * (.58 + .13 * j);
+        const tw = from.clone().add(v([Math.cos(a) * spread,.065,Math.sin(a) * spread]));
+        limb(from,tw,.009,.003,bark);
+        for (let k = 0; k < 3; k++) {
+          const p = from.clone().lerp(tw,.47 + .24 * k);
+          const side = k === 1 ? -.8 : .65, angle = -a + side;
+          const leaf = new THREE.SphereGeometry(1,7,4).scale(.081 + k * .009,.006,.029)
+            .rotateX(.30 * side).rotateZ(.18 * side).rotateY(angle)
+            .translate(p.x + Math.cos(angle) * .046, p.y + .019, p.z - Math.sin(angle) * .046);
+          add(leaf, [0x526936,0x76924b,0x8b9c54][(i+j+k) % 3]!);
+        }
       }
     }
+    // Keep the original drop envelope; the structural shape, not the hit area, changes.
+    let low = Infinity, high = -Infinity;
+    for (const { shapes } of parts.values()) for (const shape of shapes) {
+      shape.computeBoundingBox();
+      low = Math.min(low,shape.boundingBox!.min.x);
+      high = Math.max(high,shape.boundingBox!.max.x);
+    }
+    for (const { shapes } of parts.values()) for (const shape of shapes) shape.scale(1.6 / (high-low),1,1);
   }
   for (const { material, shapes } of parts.values()) {
     const mesh = new THREE.Mesh(mergeGeometries(shapes), material);
