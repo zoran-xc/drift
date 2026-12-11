@@ -219,7 +219,14 @@ test('toggle ignores the held item, refit preserves saved door state, and patch 
   assert.equal(applyRaftBuild(ship, bag, 0, player, { ...onDoor('refit'), blockId: 'build_wall_wood' }), false, 'refit cannot change shape');
   assert.deepEqual({ ship, bag }, before);
   const thatchDoor = 'build_door_thatch';
-  assert.equal(applyRaftBuild(ship, bag, 0, player, { ...onDoor('refit'), blockId: thatchDoor }), true);
+  const refit = { ...onDoor('refit'), blockId: thatchDoor };
+  bag[2] = stack('nail', 2);
+  const insufficient = structuredClone({ ship, bag });
+  assert.equal(applyRaftBuild(ship, bag, 0, player, refit), false, 'fails atomically when only the third resource is missing');
+  assert.deepEqual({ ship, bag }, insufficient);
+  bag[2] = stack('nail', 5);
+  assert.equal(applyRaftBuild(ship, bag, 0, player, refit), true);
+  assert.deepEqual(bag.slice(1, 4), [stack('plank', 26), stack('nail', 2), stack('palm_leaf', 29)]);
   assert.deepEqual(block(), {
     typeId: thatchDoor, rotation: 0, hp: getRaftBlockMaxHp(block()) * .25,
     meta: { mirrored: true, open: true, note: 'fixture' },
