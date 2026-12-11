@@ -11,7 +11,7 @@ type CastVisual = {
   fallSpeed: number;
 };
 
-export type HookRopeOrigin = (userId: string, out: THREE.Vector3) => boolean;
+export type HookRopeOrigin = (userId: string, out: THREE.Vector3, direction?: THREE.Vector3) => boolean;
 
 export class PlasticHookVisuals {
   private readonly model = createPlasticHookModel(false);
@@ -19,6 +19,7 @@ export class PlasticHookVisuals {
   private readonly active = new Set<string>();
   private readonly origin = new THREE.Vector3();
   private readonly dest = new THREE.Vector3();
+  private readonly exit = new THREE.Vector3();
   private readonly tail = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
   private readonly head = new THREE.Vector3();
@@ -49,7 +50,8 @@ export class PlasticHookVisuals {
         this.casts.set(player.userId, visual);
       }
 
-      if (!getRopeOrigin?.(player.userId, this.origin)) {
+      this.exit.set(0, 0, 0);
+      if (!getRopeOrigin?.(player.userId, this.origin, this.exit)) {
         if (player.userId === self) {
           this.origin.set(-.24, -.28, -.44).applyQuaternion(camera.quaternion).add(camera.position);
         } else {
@@ -85,7 +87,7 @@ export class PlasticHookVisuals {
       else hook.localToWorld(this.tail.set(-.194, 0, -.05));
       const length = this.origin.distanceTo(this.tail);
       const sag = phase === 'water' ? Math.min(.28, length * .022) : Math.min(.55, length * .044);
-      rope.update(this.origin, this.tail, sag);
+      rope.update(this.origin, this.tail, sag, this.exit);
     }
     for (const [id, visual] of this.casts) {
       if (this.active.has(id)) continue;

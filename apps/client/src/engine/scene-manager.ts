@@ -137,8 +137,8 @@ export class DriftSceneManager {
   private readonly hookVisuals: PlasticHookVisuals;
   private hookChargeSince: number | null = null;
   private hookChargeDuration = 1100;
-  private readonly hookRopeOrigin = (userId: string, out: THREE.Vector3) => userId === this.localUserId
-    ? this.firstPersonBody.getHookRopeOrigin(out) : this.remotePlayers.getHookRopeOrigin(userId, out);
+  private readonly hookRopeOrigin = (userId: string, out: THREE.Vector3, direction?: THREE.Vector3) => userId === this.localUserId
+    ? this.firstPersonBody.getHookRopeOrigin(out, direction) : this.remotePlayers.getHookRopeOrigin(userId, out, direction);
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
 

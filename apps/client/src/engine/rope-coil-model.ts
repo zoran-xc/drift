@@ -2,8 +2,16 @@ import * as THREE from 'three';
 import { getSalvageSurface } from './salvage-surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const TAIL_SWEEP = .78;
-const TAIL_EXTENSION = .027;
+const TAIL_SWEEP = .56;
+const TAIL_EXTENSION = .004;
+
+function coilCenter(t: number): THREE.Vector3 {
+  const wind = Math.min(t / .88, 1);
+  const tail = Math.max(0, (t - .88) / .12);
+  const angle = Math.PI * 6 * wind + TAIL_SWEEP * tail;
+  const radius = .077 + .024 * wind + TAIL_EXTENSION * tail * tail;
+  return new THREE.Vector3(Math.cos(angle) * radius, -.025 + .049 * wind - .041 * tail, Math.sin(angle) * radius);
+}
 
 /** Three hemp strands wound into a continuous coil with a loose tail. */
 export function createRopeCoilModel(castShadow = true) {
@@ -11,12 +19,11 @@ export function createRopeCoilModel(castShadow = true) {
     const points = Array.from({ length: 289 }, (_, i) => {
       const t = i / 288;
       const wind = Math.min(t / .88, 1);
-      const tail = Math.max(0, (t - .88) / .12);
-      const angle = Math.PI * 6 * wind + TAIL_SWEEP * tail;
+      const angle = Math.PI * 6 * wind + TAIL_SWEEP * Math.max(0, (t - .88) / .12);
       const twist = Math.PI * 2 * (43 * t + strand / 3);
-      const radius = .077 + .024 * wind + TAIL_EXTENSION * tail * tail + .0041 * Math.cos(twist);
-      return new THREE.Vector3(Math.cos(angle) * radius,
-        -.025 + .049 * wind - .041 * tail + .0041 * Math.sin(twist), Math.sin(angle) * radius);
+      const cross = .0041 * Math.cos(twist);
+      const center = coilCenter(t);
+      return center.add(new THREE.Vector3(Math.cos(angle) * cross, .0041 * Math.sin(twist), Math.sin(angle) * cross));
     });
     const geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 288, .0039, 5, false);
     const color = new THREE.Color(tone);
@@ -43,9 +50,12 @@ export function createRopeCoilModel(castShadow = true) {
   group.name = 'rope-coil';
   const tail = new THREE.Object3D();
   tail.name = 'rope-coil-tail';
-  // Center of the three strands at the end of the loose tail.
-  const tailRadius = .077 + .024 + TAIL_EXTENSION;
-  tail.position.set(tailRadius * Math.cos(TAIL_SWEEP), -.017, tailRadius * Math.sin(TAIL_SWEEP)).sub(center);
+  // The live tube starts on this exact centerline and leaves along its tangent.
+  tail.position.copy(coilCenter(1)).sub(center);
+  const direction = new THREE.Object3D();
+  direction.name = 'rope-coil-exit-direction';
+  direction.position.copy(coilCenter(1)).sub(coilCenter(.999)).normalize().multiplyScalar(.04);
+  tail.add(direction);
   const grip = new THREE.Object3D();
   grip.name = 'rope-coil-grip';
   // The wraps cross the fist here; the rest of the coil hangs from this point.

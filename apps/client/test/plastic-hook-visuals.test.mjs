@@ -33,6 +33,18 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
   // the bundle, not protrude vertically through the fingers.
   assert(grip.x - box.getCenter(new Vector3()).x > .065);
   assert(Math.abs(freeEnd.x - grip.x) < .012);
+  const exit = coil.group.getObjectByName('rope-coil-exit-direction').position.clone().normalize();
+  assert(Math.abs(exit.length() - 1) < 1e-6);
+  const { HookRope } = await vite.ssrLoadModule('/src/engine/hook-rope.ts');
+  const connected = new HookRope();
+  t.after(() => connected.dispose());
+  const ropeStart = new Vector3(), tangent = new Vector3(.25, -.4, .88).normalize();
+  connected.update(ropeStart, new Vector3(.48, -.05, .1), .13, tangent);
+  const joined = connected.mesh.geometry.getAttribute('position');
+  assert(center(joined, 0).distanceTo(ropeStart) < 1e-5);
+  assert(center(joined, 1).normalize().dot(tangent) > .91);
+  assert(Math.abs(new Vector3().fromBufferAttribute(joined, 0).length() - .008) < 1e-5);
+
 
   const scene = new Scene(), camera = new Camera();
   const visuals = new PlasticHookVisuals(scene);

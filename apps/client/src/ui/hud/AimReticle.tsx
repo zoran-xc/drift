@@ -22,7 +22,7 @@ export function AimReticle() {
     return () => cancelAnimationFrame(frame);
   }, [start, duration]);
 
-  return <svg className="hud-reticle" viewBox="0 0 24 24" aria-hidden="true">
+  return <svg className={start === null ? "hud-reticle" : "hud-reticle is-charging"} viewBox="0 0 24 24" aria-hidden="true">
     <circle className="hud-reticle-track" cx="12" cy="12" r="9" />
     {start !== null && <circle ref={progress} className="hud-reticle-fill" cx="12" cy="12" r="9"
       pathLength="100" strokeDasharray="100" strokeDashoffset="100" transform="rotate(-90 12 12)" />}

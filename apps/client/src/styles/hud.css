@@ -32,6 +32,7 @@
   fill: none;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / .7));
 }
+.hud-reticle.is-charging { width: 32px; height: 32px; }
 .hud-reticle-track { stroke: rgb(255 255 255 / .75); stroke-width: 1; }
 .hud-reticle-fill { stroke: #fff; stroke-width: 3; }
 .hud:has(.raft-build-menu) :is(.hud-reticle, .hud-prompt, .hud-vitals, .hud-held, .hud-hotbar) { visibility: hidden; }

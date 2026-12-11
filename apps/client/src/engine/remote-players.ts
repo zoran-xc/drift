@@ -188,9 +188,9 @@ export class RemotePlayerManager {
     }
   }
 
-  public getHookRopeOrigin(userId: string, out: THREE.Vector3): boolean {
+  public getHookRopeOrigin(userId: string, out: THREE.Vector3, direction?: THREE.Vector3): boolean {
     const avatar = this.players.get(userId)?.avatar;
-    return avatar ? getPlayerHookRopeOrigin(avatar, out) : false;
+    return avatar ? getPlayerHookRopeOrigin(avatar, out, direction) : false;
   }
 
   public update(
