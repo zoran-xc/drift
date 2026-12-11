@@ -20,6 +20,7 @@ import { CloseIcon } from './ui/icons.js';
 
 export function App() {
   useSyncExternalStore(subscribeLanguage, getLanguage);
+  const [worldsLoaded, setWorldsLoaded] = useState(false);
   const [worldPreviewId, setWorldPreviewId] = useState<string | null>(null);
   const [developerTab, setDeveloperTab] = useState<DeveloperTab>('ocean');
   const [oceanDebug, setOceanDebug] = useState<OceanDebugState>(DEFAULT_OCEAN_DEBUG);
@@ -63,7 +64,9 @@ export function App() {
     let cancelled = false;
     void listWorlds().then((localWorlds) => {
       if (!cancelled) setWorlds(localWorlds);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setWorldsLoaded(true);
+    });
     return () => { cancelled = true; };
   }, [setWorlds]);
 
@@ -149,8 +152,8 @@ export function App() {
   return (
     <div className="game-shell">
       {/* 底层全屏 3D 动态海面与随浪起伏木筏 */}
-      <GameViewport developerTab={developerTab} previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
-        oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />
+      {(worldsLoaded || inRoom) && <GameViewport developerTab={developerTab} previewWorld={previewWorld} avatarDebug={activeModal === 'studio' && developerTab !== 'ocean'}
+        oceanDebug={activeModal === 'studio' && developerTab === 'ocean' ? oceanDebug : null} />}
 
       <div className="game-gui" ref={gui}>
         {/* 游戏主菜单 或 游戏内 HUD（进入动作预览室时隐藏主菜单避免遮挡角色） */}

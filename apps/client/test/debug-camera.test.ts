@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
+import { CameraRig } from '../src/engine/camera-rig.js';
 import { DebugCamera } from '../src/engine/debug-camera.js';
 
 const center = new Vector3(1, 0, -2);
@@ -97,4 +98,21 @@ test('frame moves the pivot to the preview subject without changing view directi
   assert.ok(camera.quaternion.equals(rotation));
   assert.ok(Math.abs(camera.position.distanceTo(subject) - 5) < 1e-9);
   assert.ok(camera.getWorldDirection(new Vector3()).dot(subject.sub(camera.position).normalize()) > .99999);
+});
+
+
+test('saved raft framing snaps both camera position and aim, then resumes smoothing', () => {
+  const camera = new PerspectiveCamera(63, 1.6);
+  const rig = new CameraRig();
+  rig.syncInitial(camera);
+  const raft = new Vector3(2250, 0, -3400);
+
+  rig.updateSavedWorld(camera, raft, 2, 0, 0, true);
+  assert.ok(camera.position.distanceTo(raft) < 7);
+  const target = raft.clone().add(new Vector3(-Math.cos(.26) * 5.8 * .31, .45, Math.sin(.26) * 5.8 * .31));
+  assert.ok(camera.getWorldDirection(new Vector3()).dot(target.sub(camera.position).normalize()) > .99999);
+
+  const startX = camera.position.x;
+  rig.updateSavedWorld(camera, raft.clone().add(new Vector3(2, 0, 0)), 2, .016, 0);
+  assert.ok(camera.position.x > startX && camera.position.x < startX + 2);
 });

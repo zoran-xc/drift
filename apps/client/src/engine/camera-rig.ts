@@ -70,6 +70,7 @@ export class CameraRig {
     radius: number,
     dtSec: number,
     elapsedSec: number,
+    snap = false,
   ): void {
     // Keep the starter flag and the opposite deck tile separated in the portrait.
     const angle = 0.26 + Math.sin(elapsedSec * 0.25) * 0.07;
@@ -80,7 +81,7 @@ export class CameraRig {
     this.targetPos.set(center.x + sin * distance, center.y + Math.max(2.9, radius * 1.35), center.z + cos * distance);
     // Shift the framing, rather than moving the actual saved raft.
     this.targetLookAt.set(center.x - cos * offset, center.y + 0.45, center.z + sin * offset);
-    const alpha = 1 - Math.exp(-5 * dtSec);
+    const alpha = snap ? 1 : 1 - Math.exp(-5 * dtSec);
     this.currentPos.lerp(this.targetPos, alpha);
     this.currentLookAt.lerp(this.targetLookAt, alpha);
     camera.position.copy(this.currentPos);

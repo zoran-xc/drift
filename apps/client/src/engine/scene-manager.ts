@@ -591,12 +591,14 @@ export class DriftSceneManager {
 
   public setMenuWorld(snapshot: WorldSnapshot | null): void {
     if (this.menuWorld === snapshot) return;
+    const newRaft = this.menuWorld?.worldId !== snapshot?.worldId ||
+      this.menuWorld?.constructs[0] !== snapshot?.constructs[0];
     this.menuWorld = snapshot;
     this.menuWorldTimeMs = snapshot ? getSnapshotWorldTimeMs(snapshot) : null;
     this.menuDayOffsetSec = snapshot ? getSnapshotDayOffsetSec(snapshot) : 0;
     this.menuSeasonEpochSec = snapshot ? getSnapshotSeasonEpochSec(snapshot) : undefined;
     this.setPreviewNightBrightnessFloor(snapshot ? 1.35 : null);
-    if (this.mode === 'menu') this.applyMenuWorld();
+    if (this.mode === 'menu') this.applyMenuWorld(newRaft);
   }
 
   private getMenuSavePlayer() {
@@ -605,10 +607,16 @@ export class DriftSceneManager {
     return (this.localUserId ? players[this.localUserId] : undefined) ?? Object.values(players)[0];
   }
 
-  private applyMenuWorld(): void {
+  private applyMenuWorld(snapCamera = false): void {
     const saved = this.menuWorld;
     const construct = saved?.constructs[0] ?? this.starterConstruct;
     this.raftRenderer.setConstruct(construct);
+    if (snapCamera) {
+      // Seed the camera before the first atmosphere/ocean update at the saved location.
+      this.raftRenderer.getLocalBoundsCenter(this.menuFocusWorld);
+      this.menuFocusWorld.applyAxisAngle(this.camera.up, construct.yaw).add(construct.origin);
+      this.cameraRig.updateSavedWorld(this.camera, this.menuFocusWorld, this.raftRenderer.getBoundingRadius(), 0, this.elapsedSec, true);
+    }
     this.atmosphere.seed = saved?.worldSeed ?? 0;
     this.atmosphere.resetTransition();
     const player = this.getMenuSavePlayer();
@@ -899,7 +907,7 @@ export class DriftSceneManager {
       this.underwater = false;
       if (this.mode === 'menu') {
         this.hasInitialLocalPose = false;
-        this.applyMenuWorld();
+        this.applyMenuWorld(true);
         this.remotePlayers.clear();
         setPlayerHeldItem(this.menuPlayer, null);
         this.studioTerrainStage.update(false, 'flat', 0);
@@ -914,9 +922,6 @@ export class DriftSceneManager {
       this.firstPersonBody.group.visible = false;
       if (this.mode === 'studio') this.menuPlayer.visible = true;
       this.updateStudioTerrainVisibility();
-      if (this.mode === 'menu') {
-        this.cameraRig.syncInitial(this.camera);
-      }
       return;
     }
 
