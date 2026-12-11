@@ -1,9 +1,12 @@
 import { GAME_CONFIG, WORLD_GRAVITY_MPS2 } from '../config/game-config.js';
+import { getRaftBuildEntry } from '../registries/raft-build-catalog.js';
 import type { PlayerPosture } from '../protocol/messages.js';
 import type { ConstructData, Vec3 } from '../types/world.js';
 import { getBuoyancyRatio } from './buoyancy.js';
+import { getRaftConstructionPose } from './raft-construction-geometry.js';
+
 import { WEAK_MOVEMENT_FACTOR } from './survival.js';
-import { getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
+import { getConstructGridSize, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, RAFT_DECK_TOP_Y, resolveRaftMovement } from './raft-collision.js';
 
 /** Player-foot thresholds, not the rendered ocean height. */
 export const WATER_SURFACE_Y = GAME_CONFIG.SEA_LEVEL - 0.04;
@@ -38,6 +41,7 @@ export interface PlayerPhysicsState {
   swimSpaceHeld?: boolean;
   swimKickCooldownS?: number;
   raftContact?: Vec3;
+  ladderKey?: string;
   posture: PlayerPosture;
   moving: boolean;
   sprinting: boolean;
@@ -117,12 +121,119 @@ function getRaftClimbDeck(
   return Math.abs(land.y - deckY) < 0.001 ? deckY : null;
 }
 
+function stepRaftLadder(
+  state: PlayerPhysicsState, input: PlayerMoveInput, dt: number, construct: ConstructData,
+): boolean {
+  const size = getConstructGridSize(construct);
+  const cos = Math.cos(construct.yaw), sin = Math.sin(construct.yaw);
+  const dx = state.x - construct.origin.x, dz = state.z - construct.origin.z;
+  const x = dx * cos - dz * sin, z = dx * sin + dz * cos;
+  const bottomReach = .06;
+  const radius = GAME_CONFIG.PLAYER_RADIUS;
+  for (const [key, block] of Object.entries(construct.blocks)) {
+    const shape = getRaftBuildEntry(block.typeId)?.shape;
+    if (shape !== 'ladder' && shape !== 'half-ladder') continue;
+    const pose = getRaftConstructionPose(key, block, size);
+    if (!pose) continue;
+    const rotation = pose.rotation * Math.PI / 2;
+    const c = Math.cos(rotation), s = Math.sin(rotation);
+    const across = (x - pose.x) * c - (z - pose.z) * s;
+    const gap = (x - pose.x) * s + (z - pose.z) * c + .36 * size;
+    const bottom = construct.origin.y + pose.y;
+    const top = bottom + size * (shape === 'ladder' ? 2 : 1);
+    if (Math.abs(across) > .26 * size || state.y < bottom - bottomReach || state.y > top + .06) continue;
+    const attached = state.ladderKey === key;
+    const toward = Math.cos(state.yaw - construct.yaw - rotation) * input.forward;
+    const slideAway = Math.abs(input.strafe) > .1 && Math.abs(input.forward) < .1;
+    if (slideAway || (attached && (gap < -.03 || gap > radius + .18))) continue;
+    const movingDown = input.crouchActive || toward < -.25;
+    const movingUp = !movingDown && (toward > .25 || (attached && input.jumpHeld));
+    const close = gap >= radius - .09 && gap <= radius + .11;
+    if (!attached && (!close || (!movingUp && !(movingDown && state.y > bottom + .08)))) continue;
+    if (movingDown && state.y <= bottom + .001) continue;
+
+    const speed = (input.survivalWeakened ? WEAK_MOVEMENT_FACTOR : 1) * 1.75;
+    const horizontalStep = { x: -Math.sin(construct.yaw + rotation), z: -Math.cos(construct.yaw + rotation) };
+    const exit = (distance: number) => ({
+      x: state.x + horizontalStep.x * distance, y: top + .001, z: state.z + horizontalStep.z * distance,
+    });
+    const land = (point: Vec3) => resolveRaftMovement(construct, point, { ...point, y: top - .02 }).y > top - .02;
+    let target = {
+      x: state.x, z: state.z,
+      y: Math.max(bottom, Math.min(top, state.y + (movingUp ? speed : movingDown ? -speed : 0) * dt)),
+    };
+    // Only step off the top if there's a reachable landing behind the rail.
+    if (movingUp && state.y >= top - .001 && land(exit(Math.max(.20, gap + .10 * size)))) target = exit(speed * dt);
+    const next = resolveRaftMovement(construct, state, target);
+    const reachedLanding = next.y >= top && land(next);
+    const reachedBottom = movingDown && next.y <= bottom + .001;
+    const bottomSupported = reachedBottom &&
+      resolveRaftMovement(construct, next, { ...next, y: bottom - .02 }).y > bottom - .02;
+    state.ladderKey = reachedLanding || reachedBottom ? undefined : key;
+    state.vx = state.vz = state.vy = 0;
+    state.moving = Math.hypot(next.x - state.x, next.y - state.y, next.z - state.z) > dt * .08;
+    state.x = next.x;
+    state.y = next.y;
+    state.z = next.z;
+    state.raftContact = undefined;
+    state.onRaft = reachedLanding || bottomSupported;
+    state.leapingOutOfWater = false;
+    state.sprinting = false;
+    state.posture = state.onRaft ? 'stand' : 'jump';
+    return true;
+  }
+  return false;
+}
+
+function tryRaftStairStep(
+  construct: ConstructData, state: PlayerPhysicsState, target: Vec3, ordinary: Vec3, height: number,
+): Vec3 {
+  const blocked = Math.hypot(target.x - ordinary.x, target.z - ordinary.z) >= .001;
+  if (!blocked && ordinary.y > target.y) return ordinary;
+  const size = getConstructGridSize(construct);
+  const cos = Math.cos(construct.yaw), sin = Math.sin(construct.yaw);
+  const dx = target.x - construct.origin.x, dz = target.z - construct.origin.z;
+  const x = dx * cos - dz * sin, z = dx * sin + dz * cos;
+  const radius = GAME_CONFIG.PLAYER_RADIUS;
+  const rise = size * .26;
+  const reach = radius + Math.hypot(target.x - state.x, target.z - state.z);
+  const nearStair = Object.entries(construct.blocks).some(([key, block]) => {
+    const shape = getRaftBuildEntry(block.typeId)?.shape;
+    if (shape !== 'stairs' && shape !== 'half-stairs') return false;
+    const pose = getRaftConstructionPose(key, block, size);
+    if (!pose) return false;
+    const rotation = pose.rotation * Math.PI / 2;
+    const xLocal = (x - pose.x) * Math.cos(rotation) - (z - pose.z) * Math.sin(rotation);
+    const zLocal = (x - pose.x) * Math.sin(rotation) + (z - pose.z) * Math.cos(rotation);
+    const bottom = construct.origin.y + pose.y;
+    const length = shape === 'stairs' ? 2 : 1;
+    return Math.abs(xLocal) <= size / 2 + reach && zLocal <= size / 2 + reach
+      && zLocal >= (.5 - length) * size - reach && state.y >= bottom - rise && state.y <= bottom + size * length + .002;
+  });
+  if (!nearStair) return ordinary;
+  if (!blocked) {
+    const below = { ...target, y: Math.min(target.y, state.y - rise) };
+    const landing = resolveRaftMovement(construct, state, below, radius, height);
+    return landing.y > below.y ? landing : ordinary;
+  }
+  // Lift at the current position, cross the riser, and settle onto a solid tread.
+  const raised = { x: state.x, y: state.y + rise, z: state.z };
+  const lift = resolveRaftMovement(construct, state, raised, radius, height);
+  if (lift.y < raised.y - .001) return ordinary;
+  const across = resolveRaftMovement(construct, lift, { ...target, y: lift.y }, radius, height);
+  if (Math.hypot(across.x - target.x, across.z - target.z) > .001) return ordinary;
+  const landing = resolveRaftMovement(construct, across, target, radius, height);
+  return landing.y > state.y + .001 ? landing : ordinary;
+}
+
 export function stepPlayerPhysics(
   state: PlayerPhysicsState,
   input: PlayerMoveInput,
   dt: number,
   construct: ConstructData | null,
 ): void {
+  if (construct && !state.swimming && stepRaftLadder(state, input, dt, construct)) return;
+  state.ladderKey = undefined;
   const inputLength = Math.hypot(input.forward, input.strafe);
   const hasInput = inputLength > 0.01;
   const grounded = state.onRaft;
@@ -190,17 +301,22 @@ export function stepPlayerPhysics(
   }
   const target = { x: state.x + state.vx * dt, y: targetY, z: state.z + state.vz * dt };
   const stance = grounded ? getRaftGroundPosture(construct, state, { ...target, y: state.y }, wantsCrouch, wasLow) : 'stand';
-  const next = resolveRaftMovement(construct, state, target, GAME_CONFIG.PLAYER_RADIUS, getPlayerCollisionHeight(stance));
+  const height = getPlayerCollisionHeight(stance);
+  const ordinary = resolveRaftMovement(construct, state, target, GAME_CONFIG.PLAYER_RADIUS, height);
+  const stair = construct && grounded && hasInput && targetY < state.y
+    ? tryRaftStairStep(construct, state, target, ordinary, height) : ordinary;
+  const stepped = stair !== ordinary;
+  const next = stair;
   const cx = (target.x - next.x) / dt, cy = Math.max(0, (target.y - next.y) / dt), cz = (target.z - next.z) / dt;
   state.raftContact = state.swimming && Math.hypot(cx, cy, cz) > .20 ? { x: cx, y: cy, z: cz } : undefined;
-  state.onRaft = next.y > targetY && !state.swimming;
+  state.onRaft = (stepped || next.y > targetY) && !state.swimming;
   state.vx = (next.x - state.x) / dt;
   state.vz = (next.z - state.z) / dt;
   state.x = next.x;
   state.y = next.y;
   state.z = next.z;
 
-  if (next.y !== targetY) {
+  if (stepped || next.y !== targetY) {
     state.vy = 0;
   }
   if (!state.swimming && !state.onRaft && state.y <= WATER_SURFACE_Y &&
