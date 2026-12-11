@@ -280,7 +280,8 @@ export class FirstPersonGrip {
 
   private applyDigitPose(): void {
     if (this.bind.size === 0) return;
-    const profile = gripProfile(this.itemId);
+    // A full fist closes around several turns of the coil, not the loose tail.
+    const profile = gripProfile(this.mirrorLeft && this.itemId === 'rope' ? 'tool_hammer' : this.itemId);
     const authored = this.authoredPoses?.[this.pose];
     for (const [name, { bone, rotation }] of this.bind) {
       bone.quaternion.copy(rotation);

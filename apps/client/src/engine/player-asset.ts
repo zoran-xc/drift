@@ -68,6 +68,10 @@ interface HookHands {
   active: boolean;
   release: number;
   gripRest: THREE.Quaternion;
+  coilBasis: THREE.Matrix4;
+  wristWorld: THREE.Quaternion;
+  tangent: THREE.Vector3;
+  across: THREE.Vector3;
   tilt: THREE.Quaternion;
 }
 
@@ -399,7 +403,7 @@ function applyGenderGeometry(mesh: THREE.Group, gender: AvatarGender, shoulderSc
   syncPivotsToAnatomy(refs, spec, shoulderScale);
   const state = mesh.userData['heldItemState'] as HeldItemSlotState;
   alignGripSocket(refs.handSocket, state.itemId, spec);
-  if (refs.hook) { positionLeftCoil(refs.hook.mount, spec); refs.hook.gripRest.copy(refs.handSocket.quaternion); }
+  refs.hook?.gripRest.copy(refs.handSocket.quaternion);
 }
 
 /**
@@ -426,10 +430,23 @@ export function applyAvatarDNA(mesh: THREE.Group, dna: AvatarDNA): void {
 
 const WRIST_CURL_AXIS = new THREE.Vector3(0, 0, 1);
 
-function positionLeftCoil(mount: THREE.Group, spec: GenderAnatomySpec): void {
-  alignGripSocket(mount, 'rope', spec);
-  mount.position.y *= -1; // Left hand is reflected across its wrist plane.
-  mount.rotateX(Math.PI / 2);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+function positionLeftCoil(hook: HookHands, spec: GenderAnatomySpec): void {
+  const { mount, tangent, across, wristWorld, coilBasis } = hook;
+  if (!mount.parent) return;
+  mount.parent.getWorldQuaternion(wristWorld);
+  // The open loop hangs below the palm while the gripped bundle runs across
+  // the fingers. Use the wrist to choose the plane, but gravity to hang it.
+  tangent.set(0, 1, 0).applyQuaternion(wristWorld);
+  tangent.y = 0;
+  if (tangent.lengthSq() < .025) tangent.set(1, 0, 0);
+  tangent.normalize();
+  across.crossVectors(tangent, WORLD_UP);
+  coilBasis.makeBasis(WORLD_UP, across, tangent);
+  mount.quaternion.setFromRotationMatrix(coilBasis).premultiply(wristWorld.invert());
+  const [width, length, depth] = spec.handScale;
+  mount.position.set(-.088 * length, -.006 * width, .026 * depth);
 }
 
 function clearHookHands(refs: AvatarRigRefs): void {
@@ -479,6 +496,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
       refs.handSocket.quaternion.copy(hook.gripRest).premultiply(hook.tilt.setFromAxisAngle(WRIST_CURL_AXIS, wristTrim));
     }
   }
+  positionLeftCoil(hook, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
   hook.rope.mesh.visible = !active;
   if (active) return;
   const tip = refs.handSocket.getObjectByName('hook-rope-tail');
@@ -507,15 +525,16 @@ export function setPlayerHeldItem(mesh: THREE.Group, itemId: string | null): voi
       const coil = createHeldItemVisual('rope', true);
       const rope = new HookRope();
       const mount = new THREE.Group();
-      const [x, y, z] = gripAnchorForItem('rope');
-      coil.group.position.set(-x, -y, -z);
+      const grip = coil.group.getObjectByName('rope-coil-grip');
+      if (grip) coil.group.position.copy(grip.position).negate();
       mount.name = 'hook-rope-coil-mount';
-      positionLeftCoil(mount, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);
       mount.add(coil.group);
       refs.leftHand.group.add(mount);
       refs.leftHand.setHeldItem('rope');
       mesh.add(rope.mesh);
-      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0, gripRest: new THREE.Quaternion(), tilt: new THREE.Quaternion() };
+      refs.hook = { coil, rope, mount, start: new THREE.Vector3(), end: new THREE.Vector3(), active: false, release: 0, gripRest: new THREE.Quaternion(), tilt: new THREE.Quaternion(),
+        coilBasis: new THREE.Matrix4(), wristWorld: new THREE.Quaternion(),
+        tangent: new THREE.Vector3(), across: new THREE.Vector3() };
     }
     refs.rightHand.setHeldItem(itemId);
     alignGripSocket(rig.handSocket, itemId, refs.gender === 'female' ? FEMALE_ANATOMY : MALE_ANATOMY);

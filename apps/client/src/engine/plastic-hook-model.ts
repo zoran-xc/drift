@@ -12,6 +12,8 @@ export function createPlasticHookModel(castShadow = true) {
   const fibers = getSalvageSurface('cloth');
   const plastic = getSalvageSurface('plastic');
   const wood = new THREE.MeshStandardMaterial({ color: 0xca9b62, map: timber, roughness: .82, flatShading: true });
+  const orange = new THREE.MeshStandardMaterial({ color: 0xe37737, map: plastic,
+    bumpMap: plastic, bumpScale: .002, roughness: .7, flatShading: true });
   const wrap = new THREE.MeshStandardMaterial({ color: 0xc4a270, map: fibers, bumpMap: fibers, bumpScale: .0015, roughness: .93 });
   function add(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, x = 0, y = 0, z = 0) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -25,9 +27,11 @@ export function createPlasticHookModel(castShadow = true) {
   }
   add(new THREE.CylinderGeometry(.029, .026, .235, 7).rotateZ(-Math.PI / 2), wood, -.038);
   for (const side of [-1, 1]) {
+    const shorter = side < 0 ? .018 : 0;
     const spine = new THREE.CatmullRomCurve3([
-      [.045, 0, 0], [.104, side * .027, .012], [.158, side * .068, .056],
-      [.145, side * .082, .111], [.099, side * .069, .145], [.064, side * .049, .126],
+      [.045, 0, 0], [.099, side * .019, .008], [.173 - shorter, side * .030, .037],
+      [.181 - shorter, side * .037, .088], [.144 - shorter, side * .037, .128],
+      [.097 - shorter, side * .029, .106],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     const tooth = new THREE.TubeGeometry(spine, 17, .027, 6, false);
     const pos = tooth.getAttribute('position'), uv = tooth.getAttribute('uv');
@@ -39,17 +43,17 @@ export function createPlasticHookModel(castShadow = true) {
       pos.setXYZ(i, point.x, point.y, point.z);
     }
     tooth.computeVertexNormals();
-    add(tooth, wood);
+    add(tooth, orange);
   }
   const bottle = new THREE.LatheGeometry([[0, -.080], [.027, -.078], [.034, -.064], [.034, .043],
     [.030, .057], [.016, .069], [.013, .083], [0, .083]].map(([x, y]) => new THREE.Vector2(x, y)), 12).rotateZ(-Math.PI / 2);
-  add(bottle, new THREE.MeshStandardMaterial({ color: 0xe2a333, map: plastic, bumpMap: plastic,
-    bumpScale: .001, roughness: .38 }), -.018, 0, -.043);
-  add(new THREE.CylinderGeometry(.016, .016, .016, 10).rotateZ(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x7a8d63, roughness: .73 }), .068, 0, -.043);
-  for (const x of [-.064, .032]) for (let n = 0; n < 2; n++) {
-    const loop = new THREE.TorusGeometry(.051, .0031, 5, 15).rotateY(Math.PI / 2).scale(1, .67, 1);
-    add(loop, wrap, x + .006 * n, 0, -.025);
+  add(bottle.scale(.68, .75, .75), new THREE.MeshStandardMaterial({ color: 0xc39752, map: plastic, bumpMap: plastic,
+    bumpScale: .001, roughness: .47 }), .011, 0, -.039);
+  add(new THREE.CylinderGeometry(.012, .012, .012, 10).rotateZ(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x6d7054, roughness: .73 }), .072, 0, -.039);
+  for (const x of [-.021, .038]) for (let n = 0; n < 2; n++) {
+    const loop = new THREE.TorusGeometry(.042, .0031, 5, 15).rotateY(Math.PI / 2).scale(1, .67, 1);
+    add(loop, wrap, x + .006 * n, 0, -.020);
   }
   const eyeX = -.174;
   add(new THREE.TorusGeometry(.019, .0065, 6, 14).rotateX(Math.PI / 2), wood, eyeX, 0, 0);

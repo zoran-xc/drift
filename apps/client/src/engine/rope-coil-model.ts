@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { getSalvageSurface } from './salvage-surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+const TAIL_SWEEP = .78;
+const TAIL_EXTENSION = .027;
+
 /** Three hemp strands wound into a continuous coil with a loose tail. */
 export function createRopeCoilModel(castShadow = true) {
   const geometries = [0xc39b66, 0xad824c, 0xd0a979].map((tone, strand) => {
@@ -9,9 +12,9 @@ export function createRopeCoilModel(castShadow = true) {
       const t = i / 288;
       const wind = Math.min(t / .88, 1);
       const tail = Math.max(0, (t - .88) / .12);
-      const angle = Math.PI * 6 * wind + .48 * tail;
+      const angle = Math.PI * 6 * wind + TAIL_SWEEP * tail;
       const twist = Math.PI * 2 * (43 * t + strand / 3);
-      const radius = .077 + .024 * wind + .039 * tail * tail + .0041 * Math.cos(twist);
+      const radius = .077 + .024 * wind + TAIL_EXTENSION * tail * tail + .0041 * Math.cos(twist);
       return new THREE.Vector3(Math.cos(angle) * radius,
         -.025 + .049 * wind - .041 * tail + .0041 * Math.sin(twist), Math.sin(angle) * radius);
     });
@@ -41,7 +44,12 @@ export function createRopeCoilModel(castShadow = true) {
   const tail = new THREE.Object3D();
   tail.name = 'rope-coil-tail';
   // Center of the three strands at the end of the loose tail.
-  tail.position.set(.14 * Math.cos(.48), -.017, .14 * Math.sin(.48)).sub(center);
-  group.add(mesh, tail);
+  const tailRadius = .077 + .024 + TAIL_EXTENSION;
+  tail.position.set(tailRadius * Math.cos(TAIL_SWEEP), -.017, tailRadius * Math.sin(TAIL_SWEEP)).sub(center);
+  const grip = new THREE.Object3D();
+  grip.name = 'rope-coil-grip';
+  // The wraps cross the fist here; the rest of the coil hangs from this point.
+  grip.position.set(.089, -.002, 0).sub(center);
+  group.add(mesh, tail, grip);
   return { group, halfHeight, dispose() { geometry.dispose(); material.dispose(); } };
 }

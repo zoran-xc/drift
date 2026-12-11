@@ -23,6 +23,17 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
   });
   t.after(() => vite.close());
   const { PlasticHookVisuals } = await vite.ssrLoadModule('/src/engine/plastic-hook-visuals.ts');
+  const { createRopeCoilModel } = await vite.ssrLoadModule('/src/engine/rope-coil-model.ts');
+  const coil = createRopeCoilModel(false);
+  t.after(() => coil.dispose());
+  const grip = coil.group.getObjectByName('rope-coil-grip').position;
+  const freeEnd = coil.group.getObjectByName('rope-coil-tail').position;
+  const box = coil.group.children[0].geometry.boundingBox;
+  // Local +X becomes world-up in the hand; the rope end should leave beside
+  // the bundle, not protrude vertically through the fingers.
+  assert(grip.x - box.getCenter(new Vector3()).x > .065);
+  assert(Math.abs(freeEnd.x - grip.x) < .012);
+
   const scene = new Scene(), camera = new Camera();
   const visuals = new PlasticHookVisuals(scene);
   t.after(() => visuals.dispose());
