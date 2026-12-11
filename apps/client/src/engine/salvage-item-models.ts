@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { WaterImpactMaterial } from '@drift/shared';
-import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SALVAGE_ITEMS = ['plank', 'plastic', 'tool_hammer', 'scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth'] as const;
@@ -75,15 +74,37 @@ function tornPlasticShell(): THREE.BufferGeometry {
     [-.09,.136],[-.11,.23],[-.154,.187],[-.23,.181],[-.215,.111],[-.255,.094],[-.28,.052],
   ];
   const blank = solidProfile(rim, .014, .003);
-  const geometry = new TessellateModifier(.055, 6).modify(blank);
+  const source = blank.getAttribute('position');
+  const verts: number[] = [], uv: number[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const point = new THREE.Vector3();
+  for (let i = 0; i < source.count; i += 3) {
+    a.fromBufferAttribute(source, i);
+    b.fromBufferAttribute(source, i + 1).sub(a);
+    c.fromBufferAttribute(source, i + 2).sub(a);
+    const segments = 4;
+    const vertex = (u: number, v: number) => {
+      point.copy(a).addScaledVector(b, u / segments).addScaledVector(c, v / segments);
+      const { x, y, z } = point;
+      verts.push(x, y, z + 1.1 * (x * x + y * y * .52) + .006 * Math.sin(37 * y + 3 * x));
+      uv.push((x + .32) / .64, (y + .25) / .50);
+    };
+    // Split all shared edges equally before curving them, so no T-junction leaks through the shell.
+    for (let u = 0; u < segments; u++) for (let v = 0; v < segments - u; v++) {
+      vertex(u, v); vertex(u + 1, v); vertex(u, v + 1);
+      if (u + v < segments - 1) { vertex(u + 1, v); vertex(u + 1, v + 1); vertex(u, v + 1); }
+    }
+  }
   blank.dispose();
-  const p = geometry.getAttribute('position');
+  const geometry = new THREE.BufferGeometry();
+  const p = new THREE.Float32BufferAttribute(verts, 3);
+  geometry.setAttribute('position', p);
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   const base = new THREE.Color(0xd89713), light = new THREE.Color(0xffd74f);
   const colors = new Float32Array(p.count * 3);
   const color = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i);
-    p.setZ(i, p.getZ(i) + 1.1 * (x * x + y * y * .52) + .006 * Math.sin(37 * y + 3 * x));
     color.copy(base).lerp(light, .46 + .25 * Math.cos(y * 13 + x * 4)).toArray(colors, i * 3);
   }
   geometry.computeVertexNormals();
