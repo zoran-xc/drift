@@ -169,6 +169,7 @@ export class FirstPersonController {
     this.phys.returnToCrouch = false;
     this.phys.swimSpaceHeld = false;
     this.phys.swimKickCooldownS = 0;
+    this.phys.ladderKey = undefined;
     this.pendingRaftContact = undefined;
     this.phys.swimming = pose.y <= WATER_SURFACE_Y;
     this.phys.onRaft = !this.phys.swimming && pose.y >= RAFT_DECK_TOP_Y - 0.08;
@@ -197,7 +198,7 @@ export class FirstPersonController {
   }
 
   public carryWithRaft(dx: number, dz: number): boolean {
-    if (!this.phys.onRaft) return false;
+    if (!this.phys.onRaft && !this.phys.ladderKey) return false;
     this.phys.x += dx;
     this.phys.z += dz;
     return true;
