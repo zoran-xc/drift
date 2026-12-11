@@ -12,7 +12,7 @@ test('analytic ocean preserves its dense center and reuses a seamless mipmapped 
   t.after(() => vite.close());
   const { OceanRenderer } = await vite.ssrLoadModule('/src/engine/ocean-renderer.ts');
   const ocean = new OceanRenderer({
-    quality: 'low', fogColor: new Color(), fogDensity: .01, sunDirection: new Vector3(0, 1, 0), maxAnisotropy: 16,
+    quality: 'low', fogColor: new Color(), sunDirection: new Vector3(0, 1, 0), maxAnisotropy: 16,
   });
   const low = ocean.mesh.geometry;
   const positions = low.getAttribute('position');

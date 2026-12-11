@@ -1,7 +1,7 @@
 import { FLOTSAM_SPAWN_TINT } from './flotsam-spawn-overlay.js';
 import { HURRICANE_SWELL } from './hurricane-swell.js';
 import { CROSSING_SEAS } from './crossing-seas.js';
-import { MARINE_MIST } from './marine-mist.js';
+import { ATMOSPHERE_VIEW_GLSL } from './atmosphere-scattering.js';
 import { SPRAY_VERTEX_INPUT, WHITEWATER } from './whitewater.js';
 import { UNDERWATER_SURFACE } from './underwater-surface.js';
 
@@ -124,10 +124,10 @@ export const OCEAN_VERTEX_SHADER = /* glsl */ `
 `;
 
 export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
-  uniform float uFogDensity, uFoam, uChop, uNight, uLightStrength;
-  uniform vec3 uSunDirection, uSunColor, uSkyReflectionColor, uFogColor;
+  uniform float uFoam, uChop, uNight, uLightStrength;
+  uniform vec3 uSunDirection, uSunColor, uFogColor;
   uniform vec3 uShallowColor, uDeepColor;
-  uniform float uStorm, uSeaFog;
+  uniform float uStorm;
 
   varying vec3 vWorldPos;
   varying vec3 vWaveNormal;
@@ -139,7 +139,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   ${WHITEWATER}
   uniform float uFoamClock;
   uniform vec2 uCrossCurrent;
-  ${MARINE_MIST}
+  ${ATMOSPHERE_VIEW_GLSL}
   ${FLOTSAM_SPAWN_TINT}
 
   void main() {
@@ -170,7 +170,6 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     float nv=clamp(dot(N,V),0.,1.);
     float nl=max(dot(N,L),0.);
     float fresnel=.020+.980*pow(1.0-nv,5.0);
-    float facingSky=clamp(reflect(-V,N).y,0.,1.);
     float relief=smoothstep(-.34,.66,vBody/(.5+wind*1.3));
     float weight=clamp(.23+relief*.27+seaPatches*.18,0.,1.);
     vec3 glass=mix(uDeepColor,uShallowColor,weight);
@@ -180,8 +179,7 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
       *pow(clamp(dot(V,normalize(-L+.64*N)),0.,1.),2.3);
     glass+=uShallowColor*scatter*mix(.16,1.25,wind)*mix(.13,1.,daylight)*mix(1.,.54,uStorm);
     glass+=uShallowColor*wind*relief*relief*(.08+.13*seaPatches)*daylight;
-    vec3 reflected=uSkyReflectionColor*mix(.37,.86,1.0-facingSky)
-      *mix(.64,1.08,seaPatches)*mix(1.0,.63,uStorm);
+    vec3 reflected=driftSkyRadiance(reflect(-V,N))*.76*mix(.64,1.08,seaPatches);
     vec3 color=mix(glass,reflected,clamp(fresnel*.70+.10,0.,.92));
 
     vec3 H=normalize(L+V+vec3(0.,.001,0.));
@@ -215,11 +213,10 @@ export const OCEAN_FRAGMENT_SHADER = /* glsl */ `
       color=undersideColor(vWorldPos,-V,waterNormal,L,uFogColor,uSunColor,reflectedWater,daylight,foam);
     }
 
-    float fogArg=uFogDensity*dist;
-    float atmos=1.0-exp(-fogArg*fogArg);
     if (gl_FrontFacing) {
-      color=mix(color,uSkyReflectionColor,max(atmos,smoothstep(151.,205.,dist)));
-      color=marineMist(color,cameraPosition,-V,dist,uSeaFog,uFogColor,L,uSunColor,uLightStrength);
+      float horizon=smoothstep(151.,205.,dist);
+      color=mix(color,driftSkyRadiance(-V),horizon);
+      color=applyAerialPerspective(color,cameraPosition,vWorldPos,1.-horizon);
     }
     gl_FragColor=vec4(tintFlotsamSpawnZone(color, vSeaUV),1.);
     #include <tonemapping_fragment>

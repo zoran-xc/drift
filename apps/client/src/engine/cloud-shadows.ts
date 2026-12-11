@@ -34,7 +34,7 @@ export const CLOUD_SHADOW_SAMPLE_GLSL = /* glsl */ `
   }
 `;
 
-export const CLOUD_SHADOW_RECEIVER_GLSL = CLOUD_SHADOW_SAMPLE_GLSL + /* glsl */ `
+export const CLOUD_SHADOW_RECEIVER_GLSL = /* glsl */ `
   uniform float uDriftCloudReceiverEnabled;
   float driftCloudReceiver(vec3 worldPosition) {
     if (uDriftCloudReceiverEnabled < .5) return 1.;

@@ -3,7 +3,7 @@ import { GAME_CONFIG, type GraphicsQuality, type ResolvedGraphicsProfile } from 
 import { createCloudNoise } from './cloud-noise.js';
 import { CLOUD_GLSL, CLOUD_PARAMS_GLSL } from './cloud-shader.js';
 import { CloudShadows } from './cloud-shadows.js';
-import { MARINE_MIST } from './marine-mist.js';
+import { ATMOSPHERE_VIEW_GLSL, createAtmosphereUniforms, type AtmosphereUniforms } from './atmosphere-scattering.js';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vSkyDirection;
@@ -17,11 +17,7 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 
 const SKY_FRAGMENT_SHADER = /* glsl */ `
   ${CLOUD_PARAMS_GLSL}
-  uniform vec3 uHorizonColor;
-  uniform vec3 uMistColor;
-  uniform float uSeaFog, uMistLightStrength;
-  uniform vec3 uMistLightDirection, uMistLightColor;
-  uniform float uUseHorizonColor, uTwilight;
+  uniform float uTwilight;
   varying vec3 vSkyDirection;
 
   float hash(vec2 p) {
@@ -42,7 +38,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   }
 
   ${CLOUD_GLSL}
-  ${MARINE_MIST}
+  ${ATMOSPHERE_VIEW_GLSL}
 
   // Seen from below, a dense continuous storm ceiling hides the broken
   // fair-weather layers. Broad density variation keeps the base from looking
@@ -82,26 +78,14 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     float sunAlign = max(dot(sun, dir), 0.0);
     float moonAlign = max(dot(moon, dir), 0.0);
 
-    vec3 dayHorizon = vec3(0.57, 0.78, 0.87);
-    vec3 nightHorizon = vec3(0.029, 0.050, 0.089);
-    vec3 horizon = mix(nightHorizon, dayHorizon, uDaylight);
-    horizon = mix(horizon, mix(vec3(0.08, 0.11, 0.16), vec3(0.34, 0.42, 0.47), uDaylight), uStorm * 0.85);
-    horizon = mix(horizon, uHorizonColor, uUseHorizonColor);
-    vec3 zenith = mix(vec3(0.006, 0.014, 0.040), vec3(0.064, 0.31, 0.62), uDaylight);
-    zenith = mix(zenith, mix(vec3(0.025, 0.038, 0.062), vec3(0.15, 0.225, 0.31), uDaylight), uStorm * 0.9);
-    vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.68, pow(elev, 0.74)));
-
-    // Warm light stays near the rising/setting sun, leaving the opposite horizon cool.
-    vec3 sunset = vec3(0.64, 0.31, 0.20);
-    sky += sunset * (warmBand * exp(-elev * 6.0) * pow(sunAlign, 2.8) * (1.0 - 0.65 * uStorm));
-    sky += vec3(0.38, 0.18, 0.26) * warmBand * exp(-elev * 3.7) * 0.24 * (1.0 - 0.75 * uStorm);
+    vec3 horizon = driftSkyRadiance(normalize(vec3(dir.x, .0001, dir.z)));
+    vec3 sky = driftSkyRadiance(dir);
 
     float sunAbove = smoothstep(-0.022, 0.035, sun.y);
     float sunDisc = smoothstep(0.99950, 0.99968, sunAlign);
-    float sunHaze = pow(sunAlign, 14.0) * 0.15 + pow(sunAlign, 96.0) * 0.23;
     vec3 sunColor = mix(vec3(1.0, 0.43, 0.16), vec3(1.0, 0.90, 0.68), smoothstep(0.0, 0.48, sun.y));
     float frontTransmission = (1. - .93 * uCloudStructure.x) * (1. - .85 * uCloudStructure.y);
-    sky += sunColor * sunAbove * (sunDisc * 2.3 + sunHaze) * (1.0 - 0.82 * uStorm) * frontTransmission;
+    sky += sunColor * sunAbove * sunDisc * 2.3 * (1.0 - 0.82 * uStorm) * frontTransmission;
 
     float moonAbove = smoothstep(-0.025, 0.06, moon.y);
     float moonDisc = smoothstep(0.99957, 0.99968, moonAlign);
@@ -137,7 +121,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
         sky = mix(sky, deck.rgb, deck.a * uCloudBands.x * (1. - .8 * uCloudStructure.y));
       }
       float closing = smoothstep(.62,.92,uStorm) * smoothstep(.015,.21,elev);
-      sky = mix(sky, mix(horizon,zenith,.49), closing * mix(.22, .40, uCloudStructure.y));
+      sky = mix(sky, mix(horizon,driftSkyRadiance(vec3(0.,1.,0.)),.49), closing * mix(.22, .40, uCloudStructure.y));
     }
 
     if (uStormCeiling > .001 && dir.y > 0.) {
@@ -145,8 +129,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     if (dir.y < 0.0) sky = mix(sky, horizon, smoothstep(0.0, 0.05, -dir.y));
-    sky = marineMist(sky, cameraPosition, dir, 220., uSeaFog, uMistColor,
-      uMistLightDirection, uMistLightColor, uMistLightStrength);
+    sky = applyAerialPerspective(sky, cameraPosition, cameraPosition + 220.0 * dir, 0.0);
     gl_FragColor = vec4(max(sky, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -161,12 +144,6 @@ export interface SkyAtmosphere {
   moonDirection: THREE.Vector3;
   daylight: number;
   twilight?: number;
-  horizonColor?: THREE.Color;
-  fogColor?: THREE.Color;
-  seaFog?: number;
-  lightDirection?: THREE.Vector3;
-  lightColor?: THREE.Color;
-  lightStrength?: number;
   cloudDrift?: THREE.Vector4;
   highCloudDrift?: THREE.Vector2;
   cloudBands?: THREE.Vector3;
@@ -190,13 +167,6 @@ export class SkyDome {
     uSunDirection: { value: this.sunDirection },
     uCloudNoise: { value: this.cloudNoise },
     uMoonDirection: { value: new THREE.Vector3(-0.55, -0.42, 0.72).normalize() },
-    uHorizonColor: { value: new THREE.Color() },
-    uMistColor: { value: new THREE.Color() },
-    uSeaFog: { value: 0 },
-    uMistLightStrength: { value: 0 },
-    uMistLightDirection: { value: new THREE.Vector3(0, 1, 0) },
-    uMistLightColor: { value: new THREE.Color() },
-    uUseHorizonColor: { value: 0 },
     uDaylight: { value: 1 },
     uTwilight: { value: 0 },
     uCloudCover: { value: 0.42 },
@@ -215,7 +185,7 @@ export class SkyDome {
   public readonly cloudShadows = new CloudShadows(this.uniforms);
   private readonly domeMesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
 
-  public constructor() {
+  public constructor(atmosphere: AtmosphereUniforms = createAtmosphereUniforms()) {
     this.group.name = 'drift-sky-dome';
 
     this.domeMesh = new THREE.Mesh(
@@ -223,7 +193,7 @@ export class SkyDome {
       new THREE.ShaderMaterial({
         vertexShader: SKY_VERTEX_SHADER,
         fragmentShader: SKY_FRAGMENT_SHADER,
-        uniforms: this.uniforms,
+        uniforms: { ...this.uniforms, ...atmosphere, ...this.cloudShadows.uniforms },
         defines: { DRIFT_CLOUD_QUALITY: CLOUD_QUALITY[this.quality] },
         side: THREE.BackSide,
         depthWrite: false,
@@ -258,13 +228,6 @@ export class SkyDome {
     this.uniforms.uCloudCover.value = this.quality === 'off' ? 0 : state.cloudCover;
     this.uniforms.uCloudLayers.value = this.layers === 'single' ? 0 : state.cloudLayers;
     this.uniforms.uStorm.value = state.storm;
-    this.uniforms.uUseHorizonColor.value = state.horizonColor ? 1 : 0;
-    if (state.horizonColor) this.uniforms.uHorizonColor.value.copy(state.horizonColor);
-    this.uniforms.uSeaFog.value = state.seaFog ?? 0;
-    this.uniforms.uMistLightStrength.value = state.lightStrength ?? 0;
-    if (state.lightDirection) this.uniforms.uMistLightDirection.value.copy(state.lightDirection);
-    if (state.lightColor) this.uniforms.uMistLightColor.value.copy(state.lightColor);
-    if (state.fogColor) this.uniforms.uMistColor.value.copy(state.fogColor);
     if (state.cloudDrift) this.uniforms.uCloudDrift.value.copy(state.cloudDrift);
     if (state.cloudBands) this.uniforms.uCloudBands.value.copy(state.cloudBands);
     if (state.cloudAltitudes) this.uniforms.uCloudAltitudes.value.copy(state.cloudAltitudes);

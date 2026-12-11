@@ -83,6 +83,9 @@ export class OceanAtmosphere {
   public sky: SkyState = SKY_STATES[1];
   public daylight = 1;
   public twilight = 0;
+  public get environmentIntensity(): number {
+    return (.28 + .64 * this.daylight) * (1 - .45 * this.sky.storm);
+  }
   public keyIntensity = 1.9;
   public fillIntensity = 0.4;
   public hemiIntensity = 1.15;

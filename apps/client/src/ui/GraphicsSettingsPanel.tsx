@@ -19,13 +19,13 @@ const VALUE_LABELS: Record<string, string> = {
 type AdvancedField = keyof ResolvedGraphicsProfile;
 type Cost = '极低' | '低' | '中' | '高';
 const ROWS: Record<AdvancedField, readonly [label: string, hint: string, cost: Cost, pending?: true]> = {
-  toneProfile: ['色调基调', '调整画面的冷暖与对比度。', '极低', true],
+  toneProfile: ['色调基调', '调整画面的冷暖与对比度。', '极低'],
   cloudQuality: ['云层质量', '选择云体的细节和采样精度。', '高'],
   cloudLayers: ['多层云系', '选择只绘制低层云，或保留中层与高层云。', '中'],
   cloudShadows: ['云影', '云层经过时，海面和物体的直射光随之变化。', '低'],
-  aerialPerspective: ['航空透视', '让远景逐渐融入天空和地平线。', '低', true],
-  volumetricFog: ['体积雾与云隙光柱', '让穿过云隙的阳光在雾中形成光柱。', '高', true],
-  skyIbl: ['动态天空反射（IBL）', '让材质随天空和天气改变反光。', '中', true],
+  aerialPerspective: ['航空透视', '让远景逐渐融入天空和地平线。', '低'],
+  volumetricFog: ['体积雾与云隙光柱', '让穿过云隙的阳光在雾中形成光柱。', '高'],
+  skyIbl: ['动态天空反射（IBL）', '让材质随天空和天气改变反光。', '中'],
   indirect: ['间接光照（SSGI）', '不透明物体反弹光线，需要频谱波。', '高'],
   solarGlare: ['太阳眩光', '直视未被挡住的太阳时出现。', '低'],
   shadowQuality: ['阴影精度', '提高阴影图分辨率。关闭后，两类实体阴影均不绘制。', '高'],

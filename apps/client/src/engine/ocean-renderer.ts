@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { FLOTSAM_SPAWN_CONFIG, GAME_CONFIG, type GraphicsQuality } from '@drift/shared';
+import { createAtmosphereUniforms, type AtmosphereViewUniforms } from './atmosphere-scattering.js';
+import { createCloudShadowUniforms } from './cloud-shadows.js';
 import { hurricaneSwellPhase } from './hurricane-swell.js';
 import { OceanSpray } from './ocean-spray.js';
 import { OCEAN_FRAGMENT_SHADER, OCEAN_VERTEX_SHADER } from './ocean-shaders.js';
@@ -88,8 +90,8 @@ export interface OceanRendererOptions {
   quality: GraphicsQuality;
   sunDirection: THREE.Vector3;
   fogColor: THREE.Color;
-  fogDensity: number;
   maxAnisotropy: number;
+  atmosphere?: AtmosphereViewUniforms;
 }
 
 export interface OceanVisualState {
@@ -101,7 +103,6 @@ export interface OceanVisualState {
 export interface OceanVisualLight {
   sunDirection: THREE.Vector3;
   sunColor: THREE.Color;
-  skyColor: THREE.Color;
   night: number;
   lightStrength?: number;
   storm?: number;
@@ -119,6 +120,7 @@ export class OceanRenderer {
     this.quality = options.quality;
     this.surfaceNoise = createSurfaceNoise(options.maxAnisotropy);
     this.uniforms = {
+      ...(options.atmosphere ?? { ...createAtmosphereUniforms(), ...createCloudShadowUniforms() }),
       uTime: { value: 0 },
       uFoamClock: { value: 0 },
       uWaveRotation: { value: new THREE.Vector2(1, 0) },
@@ -136,10 +138,7 @@ export class OceanRenderer {
       uLightStrength: { value: 1 },
       uSunDirection: { value: options.sunDirection.clone().normalize() },
       uSunColor: { value: new THREE.Color(0xffeed7) },
-      uSkyReflectionColor: { value: new THREE.Color(0xa4d8e7) },
       uFogColor: { value: options.fogColor.clone() },
-      uFogDensity: { value: options.fogDensity },
-      uSeaFog: { value: 0 },
       uShallowColor: { value: new THREE.Color(0x257f89) },
       uDeepColor: { value: new THREE.Color(0x082c40) },
     };
@@ -202,7 +201,6 @@ export class OceanRenderer {
     if (light) {
       this.setSunDirection(light.sunDirection);
       this.uniforms.uSunColor.value.copy(light.sunColor);
-      this.uniforms.uSkyReflectionColor.value.copy(light.skyColor);
       this.uniforms.uLightStrength.value = light.lightStrength ?? 1;
       this.uniforms.uStorm.value = light.storm ?? 0;
       this.uniforms.uNight.value = THREE.MathUtils.clamp(light.night, 0, 1);
@@ -213,10 +211,8 @@ export class OceanRenderer {
     this.uniforms.uSunDirection.value.copy(direction).normalize();
   }
 
-  public setFog(color: THREE.Color, density: number, seaFog = 0): void {
+  public setFogColor(color: THREE.Color): void {
     this.uniforms.uFogColor.value.copy(color);
-    this.uniforms.uFogDensity.value = density;
-    this.uniforms.uSeaFog.value = seaFog;
   }
 
   public dispose(): void {
