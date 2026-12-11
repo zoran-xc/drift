@@ -1,3 +1,4 @@
+import { SKIN_SURFACE } from './hand-grip-shapes.js';
 /** [TEST] Full Quaternius Casual outfit, with the existing Drift rig as pose driver. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -35,6 +36,7 @@ export interface FullAvatarFixture {
   gripFrame(): THREE.Group | undefined;
   leftGripFrame(): THREE.Group | undefined;
   leftCoilContact(out: THREE.Vector3): boolean;
+  setEmptyFist(closed: boolean): void;
 }
 
 // The asset is authored in a T-pose. Lower its arms in the same coordinate
@@ -118,6 +120,7 @@ function buildModel(asset: THREE.Group, rig: PlayerAnimRig, gender: AvatarGender
     }
     if (node.material instanceof THREE.MeshStandardMaterial && node.material.name === 'Skin') {
       node.material = node.material.clone();
+      Object.assign(node.material, SKIN_SURFACE);
       skin.push(node.material);
       owned.push(node.material);
     }
@@ -169,6 +172,7 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
   let active: Model | undefined;
   let disposed = false;
   let trunkVisible = true;
+  let emptyFist = false;
   root.add(offset, grip, leftGrip);
   const showTrunk = (visible: boolean) => {
     trunkVisible = visible;
@@ -187,7 +191,8 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     const pose = gripPoseForItem(item);
     for (const { bone, rest, axis, thumb, left } of active.fingers) {
       const coil = left && item === PLASTIC_HOOK_ID;
-      const curl = coil ? 1.08 : pose === 'power' ? .71 : pose === 'pinch' ? .39 : pose === 'support' ? .24 : .09;
+      const curl = emptyFist && !left && !item ? 1.28 : coil ? 1.02
+        : pose === 'power' ? .90 : pose === 'pinch' ? .39 : pose === 'support' ? .30 : .09;
       bone.quaternion.copy(rest).multiply(delta.setFromAxisAngle(axis, thumb ? curl * (coil ? .62 : .44) : curl));
     }
     root.worldToLocal(active.hand.getWorldPosition(point));
@@ -221,7 +226,7 @@ export function installFullAvatar(root: THREE.Group, rig: PlayerAnimRig, old: re
     offset.add(model.visual);
     apply(dna);
   }).catch(error => console.warn('[TEST] Casual avatar did not load', error));
-  return { apply, sync, showTrunk, gripFrame: () => active ? grip : undefined, leftGripFrame: () => active ? leftGrip : undefined,
+  return { apply, sync, showTrunk, setEmptyFist: closed => { emptyFist = closed; }, gripFrame: () => active ? grip : undefined, leftGripFrame: () => active ? leftGrip : undefined,
     leftCoilContact: out => {
       if (!active) return false;
       active.leftMiddle.getWorldPosition(out).lerp(active.leftThumb.getWorldPosition(thumbPoint), .35);

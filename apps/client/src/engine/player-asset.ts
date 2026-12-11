@@ -597,7 +597,9 @@ export function setLocalAvatarTrunkVisible(player: THREE.Group, visible: boolean
 }
 
 export function setPlayerEmptyFist(player: THREE.Group, closed: boolean): void {
-  PLAYER_REFS_MAP.get(player)?.rightHand.setGripShape(closed ? 'fist' : null);
+  const refs = PLAYER_REFS_MAP.get(player);
+  refs?.rightHand.setGripShape(closed ? 'fist' : null);
+  refs?.fixture?.setEmptyFist(closed);
 }
 
 export function setPlayerPickupGrasp(player: THREE.Group, left: boolean, weight: number): void {
