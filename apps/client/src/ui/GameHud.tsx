@@ -101,7 +101,7 @@ export function GameHud() {
         </div>
       )}
 
-      {food && !rescue && !parcelDef && (
+      {food && !rescue && !parcelDef && !focusedDrop?.salvageName && (
         <div className="hud-prompt"><KeyCap code="Mouse0" /><span>{t('食用')}</span></div>
       )}
 

@@ -33,6 +33,7 @@ export function createFloatingSalvageModel(kind: FloatingSalvageKind, woodTextur
     const [radius, end, color, iron, bands] = BARRELS[look % BARRELS.length]!;
     const profile = [new THREE.Vector2(end, -.58), new THREE.Vector2(radius * .97, -.26),
       new THREE.Vector2(radius, 0), new THREE.Vector2(radius * .97, .26), new THREE.Vector2(end, .58)];
+    add(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(p.x * .978, p.y)), 12), 0x4a3222);
     for (let j = 0; j < 12; j++) {
       const stave = new THREE.LatheGeometry(profile, 1, j * Math.PI / 6, Math.PI / 6 - .014);
       add(stave, j % 3 ? color : color - 0x100906, true);
