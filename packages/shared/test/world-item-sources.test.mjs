@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CRAFTING_RECIPES, FLOTSAM_VARIANTS, createInitialPlayerSave, createInitialWorldSnapshot,
-  isRaftFoundation, getPlaceableRaftBlock, getItemDef, ITEM_REGISTRY, migrateWorldSnapshot } from '../dist/index.js';
+  floatsInSeawater, getItemWaterBody, isRaftFoundation, getPlaceableRaftBlock, getItemDef, ITEM_REGISTRY, migrateWorldSnapshot } from '../dist/index.js';
 
 test('starter deck is scenery, with only material inventory and finished gameplay recipes', () => {
   const player = createInitialPlayerSave('test', 'Test');
@@ -23,4 +23,10 @@ test('starter deck is scenery, with only material inventory and finished gamepla
   assert.deepEqual(cleaned.players.test.equipment, {});
   assert.equal(cleaned.constructs[0].blocks['1,1,0'], undefined);
   assert.equal(getPlaceableRaftBlock('foundation_block'), null, 'legacy item is not a second building path');
+});
+
+
+test('stone and scrap are dense solids, and both raw crops restore ten hunger', () => {
+  for (const id of ['stone', 'scrap']) assert.equal(floatsInSeawater(getItemWaterBody(id)), false, id);
+  for (const id of ['raw_potato', 'raw_beet']) assert.equal(getItemDef(id).hungerRestore, 10, id);
 });
