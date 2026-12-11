@@ -482,7 +482,7 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
       rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(-.20, -.40, pose);
       rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(-.88, -.78, pose);
       // Raise a real forearm without letting elbow flexion flip the curved teeth upward.
-      const wristTrim = -.98 - rig.rightArmPivot.rotation.x - rig.rightForearmPivot.rotation.x;
+      const wristTrim = .18 - rig.rightArmPivot.rotation.x - rig.rightForearmPivot.rotation.x;
       refs.handSocket.quaternion.copy(hook.gripRest).premultiply(hook.tilt.setFromAxisAngle(WRIST_CURL_AXIS, wristTrim));
     }
   }
