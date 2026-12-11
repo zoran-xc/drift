@@ -59,7 +59,7 @@ export interface LocalPlayerTelemetry {
   z: number;
 }
 
-export type ActiveModal = 'none' | 'auth' | 'worlds' | 'join' | 'settings' | 'studio' | 'character';
+export type ActiveModal = 'none' | 'auth' | 'worlds' | 'join' | 'settings' | 'studio';
 
 function createEmptyInventory(): (InventorySlot | null)[] {
   return Array.from({ length: GAME_CONFIG.INVENTORY_SIZE }, () => null);

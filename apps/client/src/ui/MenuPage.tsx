@@ -2,13 +2,12 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t } from '../i18n/language.js';
 
 /** The menu owns the left column; the game canvas remains visible and interactive outside it. */
-export function MenuPage({ title, onBack, wide = false, navigation, children, className }: {
+export function MenuPage({ title, onBack, wide = false, navigation, children }: {
   title: string;
   onBack: () => void;
   wide?: boolean;
   navigation?: ReactNode;
-  children?: ReactNode;
-  className?: string;
+  children: ReactNode;
 }) {
   const titleId = useId();
   const backButton = useRef<HTMLButtonElement>(null);
@@ -28,7 +27,7 @@ export function MenuPage({ title, onBack, wide = false, navigation, children, cl
   }, []);
 
   return (
-    <section className={`dx-stage dx-stage--page${wide ? ' dx-stage--page-wide' : ''}${className ? ' ' + className : ''}`} aria-labelledby={titleId}>
+    <section className={`dx-stage dx-stage--page${wide ? ' dx-stage--page-wide' : ''}`} aria-labelledby={titleId}>
       <header className={`dx-page-header${navigation ? ' dx-page-header--navigation' : ''}`}>
         <div className="dx-page-header-start">
           <span className="dx-page-brand">{t('浮木')}</span>

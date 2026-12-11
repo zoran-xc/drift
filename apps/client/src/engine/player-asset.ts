@@ -50,8 +50,6 @@ export interface StylizedPlayerOptions {
   heldItemId?: string | null;
   avatarDna?: AvatarDNA;
   firstPerson?: boolean;
-  /** Only used by the fitting room; never changes standard player meshes. */
-  previewOutfit?: AvatarDNA['outfit'];
 }
 
 interface HeldItemSlotState {
@@ -135,7 +133,6 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
     heldItemId = null,
     avatarDna,
     firstPerson = false,
-    previewOutfit,
   } = options;
 
   const root = new THREE.Group();
@@ -155,17 +152,17 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
     metalness: 0.02,
   });
   const underwearMat = makeMat({
-    color: previewOutfit?.bottomColor ?? 0xf7f8fa,
+    color: 0xf7f8fa,
     roughness: 0.80,
     metalness: 0.01,
   });
   const trimMat = makeMat({
-    color: previewOutfit?.topColor ?? 0xd9e0e8,
+    color: 0xd9e0e8,
     roughness: 0.84,
     metalness: 0.01,
   });
   const footMat = makeMat({
-    color: previewOutfit?.shoeColor ?? 0xe6eaf0,
+    color: 0xe6eaf0,
     roughness: 0.85,
     metalness: 0.02,
   });
@@ -271,8 +268,8 @@ export function createStylizedPlayerMesh(options: StylizedPlayerOptions = {}): T
   headPivot.add(hatMount);
 
   // 4. 构建男女双套连续蒙皮网格，各自在对应性别的精确 Bind-Pose 下绑定独立 Skeleton
-  const maleGeom = buildAnatomicalSkinnedGeometry(MALE_ANATOMY, firstPerson, previewOutfit);
-  const femaleGeom = buildAnatomicalSkinnedGeometry(FEMALE_ANATOMY, firstPerson, previewOutfit);
+  const maleGeom = buildAnatomicalSkinnedGeometry(MALE_ANATOMY, firstPerson);
+  const femaleGeom = buildAnatomicalSkinnedGeometry(FEMALE_ANATOMY, firstPerson);
   res.geometries.push(maleGeom, femaleGeom);
 
   const maleMesh = new THREE.SkinnedMesh(maleGeom, bodyMaterials);

@@ -155,15 +155,6 @@ export function TitleMenu() {
             <button
               type="button"
               className="dx-nav-item"
-              onClick={() => setActiveModal('character')}
-            >
-              <span className="dx-nav-icon"><UserIcon size={17} /></span>
-              <span className="dx-nav-text"><strong>{t('角色外观')}</strong></span>
-            </button>
-
-            <button
-              type="button"
-              className="dx-nav-item"
               onClick={() => setActiveModal('settings')}
             >
               <span className="dx-nav-icon"><SettingsIcon size={17} /></span>

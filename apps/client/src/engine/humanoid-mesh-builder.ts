@@ -1,4 +1,3 @@
-import type { AvatarDNA } from '@drift/shared';
 import * as THREE from 'three';
 import {
   ANKLE_HEIGHT,
@@ -376,18 +375,10 @@ function addSculptedFoot(
 /**
  * 根据解剖学规格构建完整的单 Draw-Call 连续蒙皮角色（SkinnedMesh）
  */
-export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false, fitting?: AvatarDNA['outfit']): THREE.BufferGeometry {
+export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPerson = false): THREE.BufferGeometry {
   const acc = createAccumulator();
 
-  if (fitting) {
-    const torso = spec.torsoRings.map((ring): CrossSectionRing => {
-      if (ring.pos < .092) return { ...ring, mat: 1 };
-      if (ring.pos >= .534) return { ...ring, mat: 0 };
-      const lift = fitting.top === 'coastal_jacket' ? .016 : fitting.top === 'adventure_vest' ? .010 : .005;
-      return { ...ring, mat: 2, fabricLift: lift, frontDip: ring.pos > .41 ? .043 : 0, backDip: 0, sideLift: 0 };
-    });
-    addLoftedPart(acc, torso, 24, 0, BASE_POSE_Y, 0);
-  } else if (firstPerson) {
+  if (firstPerson) {
     const chest = spec.torsoRings.filter((ring) => ring.pos <= 0.42);
     const upper = chest[chest.length - 1]!;
     // Round off the chest below the collarbones so the eye cannot see into the body.
@@ -444,7 +435,7 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   }
 
   // 2c. 女性白色小背心贴身肩带（从 U 形前领肩峰自然过渡至工字后背，直接烤进 SPINE 骨骼，0 穿模）
-  if (!fitting && !firstPerson && spec.hasTankStraps) {
+  if (!firstPerson && spec.hasTankStraps) {
     for (const side of [1, -1] as const) {
       const strap = new THREE.TorusGeometry(0.068, 0.0095, 8, 20, Math.PI * 1.18);
       strap.rotateZ(-Math.PI * 0.09);
@@ -472,27 +463,14 @@ export function buildAnatomicalSkinnedGeometry(spec: GenderAnatomySpec, firstPer
   const armStart = acc.indicesByMat[0].length;
   const shoulderWorldY = BASE_POSE_Y + spec.shoulderY;
   const join = forearmJoinRing(spec);
-  let armRings = [...spec.armRings.filter(ring => ring.pos > join.pos), join];
-  if (fitting && fitting.top !== 'adventure_vest') {
-    const sleeveEnd = fitting.top === 'coastal_jacket' ? -.45 : -.14;
-    armRings = armRings.map((ring): CrossSectionRing => ring.pos >= sleeveEnd
-      ? { ...ring, mat: 2, fabricLift: fitting.top === 'coastal_jacket' ? .013 : .006 }
-      : ring);
-  }
+  const armRings = [...spec.armRings.filter(ring => ring.pos > join.pos), join];
   addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, spec.shoulderX, shoulderWorldY, 0, 1, false, true, false);
   addLoftedPart(acc, armRings, FOREARM_JOIN_SIDES, -spec.shoulderX, shoulderWorldY, 0, -1, true, true, false);
   if (firstPerson) acc.indicesByMat[4] = acc.indicesByMat[0].splice(armStart);
 
   // 4. 左右双腿连续蒙皮（髋部融入骨盆 → 股四头肌 → 膝盖三环平滑权重 → 腓肠肌 → 脚踝 → 写实脚掌）
-  const legs = fitting ? spec.legRings.map((ring): CrossSectionRing => {
-    if (fitting.shoes === 'leather_boots' && ring.pos <= -.69) return { ...ring, mat: 3, fabricLift: .008 };
-    if (ring.pos > (fitting.bottom === 'cargo_pants' ? -.80 : -.30)) {
-      return { ...ring, mat: 1, fabricLift: .008, sideLift: 0, frontDip: 0, backDip: 0 };
-    }
-    return { ...ring, mat: 0 };
-  }) : spec.legRings;
-  addLoftedPart(acc, legs, 18, spec.hipX, BASE_POSE_Y, 0, 1, false, true, true);
-  addLoftedPart(acc, legs, 18, -spec.hipX, BASE_POSE_Y, 0, -1, true, true, true);
+  addLoftedPart(acc, spec.legRings, 18, spec.hipX, BASE_POSE_Y, 0, 1, false, true, true);
+  addLoftedPart(acc, spec.legRings, 18, -spec.hipX, BASE_POSE_Y, 0, -1, true, true, true);
 
   addSculptedFoot(acc, spec.hipX, 1, spec.footSize, BONE_IDX.L_FOOT);
   addSculptedFoot(acc, spec.hipX, -1, spec.footSize, BONE_IDX.R_FOOT);

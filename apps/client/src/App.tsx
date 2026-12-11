@@ -1,5 +1,5 @@
 import { getLanguage, subscribeLanguage, t } from './i18n/language.js';
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useAuthSession } from './use-auth-session.js';
 import { resumeLastRoom } from './net/room-client.js';
 import { RoomRecoveryNotice } from './ui/RoomRecoveryNotice.js';
@@ -12,12 +12,9 @@ import { GameHud } from './ui/GameHud.js';
 import { AuthModal, JoinRoomModal, WorldsModal } from './ui/GameModals.js';
 import { GameViewport } from './ui/GameViewport.js';
 import { SettingsModal } from './ui/SettingsModal.js';
-import { MenuPage } from './ui/MenuPage.js';
 import { TitleMenu } from './ui/TitleMenu.js';
 import { resumeGameplay } from './ui/resume-gameplay.js';
 import { CloseIcon } from './ui/icons.js';
-
-const CharacterEditor = lazy(() => import('./ui/CharacterEditor.js'));
 
 export function App() {
   useSyncExternalStore(subscribeLanguage, getLanguage);
@@ -140,9 +137,6 @@ export function App() {
       {inRoom ? <GameHud /> : activeModal === 'none' && <TitleMenu />}
 
       {/* 统一二级浮层弹窗 */}
-      {!inRoom && activeModal === 'character' && <Suspense fallback={<MenuPage title={t('角色外观')} onBack={() => setActiveModal('none')} />}>
-        <CharacterEditor onClose={() => setActiveModal('none')} />
-      </Suspense>}
       {activeModal === 'auth' && <AuthModal onClose={() => setActiveModal('none')} />}
       {activeModal === 'worlds' && <WorldsModal previewWorldId={selectedWorld?.worldId ?? null} onPreview={setWorldPreviewId}
         onClose={() => { setWorldPreviewId(null); setActiveModal('none'); }} />}
