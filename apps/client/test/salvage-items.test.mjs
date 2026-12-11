@@ -86,12 +86,14 @@ test('drift salvage uses model thumbnails and textured held/dropped geometry', a
   const { createPlasticHookModel } = await vite.ssrLoadModule('/src/engine/plastic-hook-model.ts');
   const hook = createPlasticHookModel(false);
   t.after(hook.dispose);
-  const blade = hook.group.children[2];
-  const position = blade.geometry.getAttribute('position');
-  const widthAt = (i) => new THREE.Vector3().fromBufferAttribute(position,i)
-    .distanceTo(new THREE.Vector3().fromBufferAttribute(position,i+4));
-  assert.ok(widthAt(position.count-9) < widthAt(9*13)*.1, 'tip is tapered');
+  const blade = hook.group.getObjectByName('hook-flat-beak');
+  const grip = hook.group.getObjectByName('hook-wood-grip');
+  const wrap = hook.group.getObjectByName('hook-woven-wrap');
   assert.ok(blade.material.map?.isDataTexture && blade.material.bumpMap === blade.material.map);
+  const size = new THREE.Box3().setFromObject(blade, true).getSize(new THREE.Vector3());
+  assert.ok(size.z > .20 && size.y < .05, 'bevelled wide, flat beak');
+  assert.ok(new THREE.Box3().setFromObject(grip, true).min.x < -.15);
+  assert.ok(new THREE.Box3().setFromObject(wrap, true).max.x < new THREE.Box3().setFromObject(blade, true).max.x - .06);
   const wood = new THREE.Texture();
   const variants = Object.keys(FLOTSAM_VARIANTS);
   for (const kind of variants) {
@@ -233,7 +235,7 @@ test('crafted rope is one open braided coil, shared by the dropped and held mode
   for (const rope of [createResourceDropModel('rope', 1), createHeldItemVisual('rope', false)]) {
     t.after(rope.dispose);
     assert.equal(rope.group.name, 'rope-coil');
-    assert.equal(rope.group.children.length, 1);
+    assert.equal(rope.group.children.filter(child => child.isMesh).length, 1);
     const box = new THREE.Box3().setFromObject(rope.group, true);
     const size = box.getSize(new THREE.Vector3());
     assert.ok(size.x > .19 && size.x < .28 && size.y < .07 && size.z > .17);

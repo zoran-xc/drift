@@ -60,8 +60,10 @@ test('hook tips down in flight and its thick sagging rope follows both exact anc
   update();
   const hook = scene.getObjectByName('plastic-hook');
   const rope = scene.getObjectByName('hook-rope');
-  // Only the shaft, two rounded teeth and cord eye remain; no decorative float or bindings.
-  assert.equal(hook.children.filter(child => child.isMesh).length, 4);
+  for (const part of ['hook-wood-grip', 'hook-offset-spine', 'hook-woven-wrap', 'hook-flat-beak', 'hook-cord-eye']) {
+    assert(hook.getObjectByName(part)?.isMesh, part);
+  }
+  assert(!hook.children.some(child => /bottle|float/i.test(child.name)));
 
   const shaft = new Vector3(1, 0, 0).applyQuaternion(hook.quaternion);
   const clawCurve = new Vector3(0, 0, 1).applyQuaternion(hook.quaternion);
