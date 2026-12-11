@@ -1,47 +1,83 @@
 .raft-build-menu {
   position: fixed;
-  left: calc(50% + 25px);
+  left: calc(50% + 22px);
   top: 50%;
   transform: translateY(-50%);
   z-index: 26;
-  width: min(415px, calc(50vw - 34px));
+  width: min(465px, calc(50vw - 34px));
   display: grid;
-  grid-template-columns: minmax(54px, .24fr) minmax(0, 1fr);
-  gap: 16px;
-  padding: 17px;
+  grid-template-columns: minmax(94px, .39fr) minmax(0, 1fr);
+  gap: 11px;
+  padding: 13px;
   box-sizing: border-box;
   border: 1px solid rgb(248 245 236 / .19);
   border-radius: 8px;
-  background: rgb(10 24 31 / .90);
+  background: rgb(10 24 31 / .94);
   box-shadow: 0 12px 42px rgb(0 0 0 / .4);
   text-shadow: none;
   pointer-events: auto;
   user-select: none;
 }
+.raft-build-menu > header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 3px 9px;
+  border-bottom: 1px solid rgb(248 245 236 / .13);
+}
+.raft-build-menu h2 { margin: 0; font: 750 17px/1.2 var(--hud-display); }
+.raft-build-menu header > span { color: var(--hud-accent-hot); text-align: end; font: 650 12px/1.2 var(--hud-sans); }
 .raft-build-menu button {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  min-height: 42px;
-  padding: 8px 9px;
+  gap: 7px;
+  min-height: 35px;
+  padding: 6px;
   border: 1px solid rgb(248 245 236 / .12);
   border-radius: 5px;
   color: var(--hud-bone);
   background: rgb(0 0 0 / .14);
-  font: 650 14px/1.2 var(--hud-sans);
+  font: 650 12px/1.2 var(--hud-sans);
+  text-align: start;
 }
-.raft-build-menu button[data-hovered] { background: rgb(248 245 236 / .16); border-color: var(--hud-bone-faint); }
-.raft-build-menu button[aria-pressed='true'] { color: var(--hud-accent-hot); border-color: rgb(224 184 101 / .53); }
-.raft-build-categories { display: grid; align-content: start; gap: 7px; padding-top: 35px; }
-.raft-build-choice { min-width: 0; }
-.raft-build-choice h2 { margin: 0 0 12px; font: 750 18px/1.2 var(--hud-display); }
-.raft-build-types { display: flex; gap: 6px; }
-.raft-build-types > button { flex: 1; min-width: 0; }
-.raft-build-variants { margin-top: 9px; max-height: min(35vh, 260px); display: grid; gap: 5px; overflow-y: auto; scrollbar-color: rgb(248 245 236 / .3) transparent; }
-.raft-build-variants button { justify-content: flex-start; gap: 10px; min-height: 60px; text-align: start; }
-.raft-build-variants strong, .raft-build-variants small { display: block; }
-.raft-build-variants small { margin-top: 4px; font-weight: 500; color: var(--hud-bone-dim); }
-.raft-build-choice p { margin: 13px 0 1px; font-size: 11px; color: var(--hud-bone-faint); }
+.raft-build-menu button[data-hovered], .raft-build-menu button:focus-visible { background: rgb(248 245 236 / .16); border-color: var(--hud-bone-faint); }
+.raft-build-menu button[aria-pressed='true'], .raft-build-menu button[aria-expanded='true'] {
+  color: var(--hud-accent-hot); border-color: rgb(224 184 101 / .53);
+}
+.raft-build-menu svg { flex: none; }
+.raft-build-categories, .raft-build-variants { display: grid; align-content: start; min-width: 0; gap: 4px; }
+.raft-build-categories button:last-child { margin-top: 5px; }
+.raft-build-chevron { margin-inline-start: auto; opacity: .75; }
+.raft-build-categories [aria-expanded='true'] .raft-build-chevron { transform: rotate(90deg); }
+.raft-build-variants { max-height: min(56vh, 365px); overflow-y: auto; scrollbar-color: rgb(248 245 236 / .3) transparent; }
+.raft-build-variants button { padding: 8px; gap: 9px; }
+.raft-build-glyph {
+  flex: none;
+  width: 30px; height: 30px;
+  display: grid; place-items: center;
+  border: 1px solid rgb(248 245 236 / .15);
+  border-radius: 4px;
+  background: rgb(248 245 236 / .06);
+}
+.raft-build-variant-text { min-width: 0; }
+.raft-build-variant-text strong, .raft-build-variant-text small { display: block; }
+.raft-build-variant-text small { margin-top: 3px; font-weight: 500; color: var(--hud-bone-dim); }
+.raft-build-menu-costs { display: flex; flex-wrap: wrap; gap: 1px 8px; margin-top: 4px; font-size: 10px; color: #b0e4ba; }
+.raft-build-menu-costs [data-short='true'] { color: #ffb1a4; }
+.raft-build-empty { color: var(--hud-bone-faint); margin: 7px; font-size: 12px; }
+.raft-build-controls {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 5px 7px;
+  margin: 0;
+  padding: 7px 3px 0;
+  border-top: 1px solid rgb(248 245 236 / .13);
+  color: var(--hud-bone-faint);
+  font: 600 11px/1.25 var(--hud-sans);
+}
+.raft-build-controls kbd + kbd { margin-inline-start: 8px; }
 .raft-build-cursor {
   position: fixed; top: 0; left: 0; z-index: 27; width: 12px; height: 16px;
   background: var(--hud-bone);
@@ -57,15 +93,30 @@
 }
 .raft-build-wear { bottom: calc(50% + 18px); flex-direction: column; }
 .raft-build-wear progress { display: block; width: 100%; height: 3px; accent-color: var(--hud-accent-hot); }
-.raft-build-material { top: calc(50% + 18px); }
+.raft-build-material { top: calc(50% + 18px); justify-content: center; flex-wrap: wrap; max-width: calc(100vw - 16px); }
+.raft-build-cost { display: inline-flex; align-items: center; gap: 4px; }
+.raft-build-cost + .raft-build-cost { border-inline-start: 1px solid rgb(248 245 236 / .18); padding-inline-start: 6px; }
 .raft-build-quantity { color: #b0e4ba; }
-.raft-build-material[data-short='true'] .raft-build-quantity { color: #ffb1a4; }
+.raft-build-cost[data-short='true'] .raft-build-quantity { color: #ffb1a4; }
 .raft-build-hint {
-  position: fixed; top: calc(50% + 75px); left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 12px; font: 600 12px/1.3 var(--hud-sans); white-space: nowrap;
+  position: fixed; top: calc(50% + 64px); left: 50%; transform: translateX(-50%);
+  display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  width: max-content; max-width: calc(100vw - 16px); pointer-events: none;
+  font: 600 12px/1.3 var(--hud-sans); white-space: nowrap;
 }
 .raft-build-hint > span { display: inline-flex; align-items: center; gap: 4px; }
 .raft-build-warning { color: #ffb1a4; }
-@media (max-width: 590px) {
-  .raft-build-menu { left: auto; right: 8px; width: min(285px, 78vw); padding: 10px; gap: 8px; }
+@media (max-width: 740px) {
+  .raft-build-menu { left: auto; right: 8px; width: min(410px, calc(100vw - 16px)); gap: 7px; padding: 9px; }
 }
+@media (max-height: 520px) {
+  .raft-build-categories, .raft-build-variants { max-height: 58vh; overflow-y: auto; }
+  .raft-build-menu button { min-height: 26px; padding: 3px 5px; }
+}
+.raft-build-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 5px;
+}
+.raft-build-shapes button { min-height: 27px; padding: 4px 6px; }
