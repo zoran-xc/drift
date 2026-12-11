@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createInitialPlayerSave, getFlotsamLoot, PLASTIC_HOOK_ID } from '@drift/shared';
+import { createInitialPlayerSave, getFlotsamLoot, GAME_CONFIG, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2 } from '@drift/shared';
 import { FlotsamRoomState, PlayerRoomState, WorldDropState, WorldRoomState } from '../src/rooms/world-state.js';
 import { PlasticHooks } from '../src/systems/plastic-hook-system.js';
+import { applyValidatedMovement, getValidatedMovementVelocity } from '../src/systems/movement-system.js';
 import { addItemToInventory } from '../src/systems/inventory-system.js';
 import { tryCraftInventoryRecipe } from '../src/systems/crafting-system.js';
 
@@ -35,6 +36,59 @@ function rig(remaining = 40) {
   const reel = () => hooks.input(player, save, { kind: 'reel', active: true });
   return { state, player, save, hooks, frames, cast, reel, changes: () => changes };
 }
+
+test('a level cast starts at 16 degrees and inherits accepted player movement at release', () => {
+  const moving = rig();
+  const before = { x: moving.player.x, y: moving.player.y, z: moving.player.z };
+  const dt = .05;
+  assert.ok(applyValidatedMovement(moving.player, {
+    x: .1, y: before.y + .25, z: -.2, pitch: 0, yaw: 0,
+    posture: 'jump', moving: true, sprinting: false, seq: 1,
+  }, dt, undefined));
+  const velocity = getValidatedMovementVelocity(before, moving.player, dt);
+  assert.ok(Math.abs(velocity.y - 5) < 1e-6);
+  assert.equal(velocity.x, 2);
+  assert.equal(velocity.z, -4);
+
+  const still = rig();
+  Object.assign(still.player, { x: moving.player.x, y: moving.player.y, z: moving.player.z, pitch: 0, posture: 'jump' });
+  const cast = { kind: 'cast', charge: .35 };
+  assert.equal(still.hooks.input(still.player, still.save, cast), true);
+  assert.equal(moving.hooks.input(moving.player, moving.save, cast, velocity), true);
+  const { hookY, hookZ } = still.player;
+  still.frames(1);
+  moving.frames(1);
+  const rise = still.player.hookY - hookY + WORLD_GRAVITY_MPS2 * dt * dt;
+  const run = hookZ - still.player.hookZ;
+  assert.ok(Math.abs(Math.atan2(rise, run) - .28) < 1e-6);
+  assert.ok(Math.abs(moving.player.hookX - still.player.hookX - .1) < 1e-6);
+  assert.ok(Math.abs(moving.player.hookY - still.player.hookY - .25) < 1e-6);
+  assert.ok(Math.abs(moving.player.hookZ - still.player.hookZ + .2) < 1e-6);
+
+  still.frames(40);
+  moving.frames(40);
+  assert.equal(still.player.hookPhase, 'water');
+  assert.equal(moving.player.hookPhase, 'water');
+  assert.ok(moving.player.hookZ < still.player.hookZ - 5);
+});
+
+test('a full jumping cast at the end of the line still lands when the player drifts away slightly', () => {
+  const r = rig();
+  Object.assign(r.player, { pitch: 0, posture: 'jump' });
+  assert.equal(r.hooks.input(r.player, r.save, { kind: 'cast', charge: 1 }, {
+    x: 0, y: GAME_CONFIG.JUMP_VELOCITY, z: 0,
+  }), true);
+  r.frames(45);
+  assert.equal(r.player.hookPhase, 'air');
+  assert.ok(Math.abs(r.player.hookZ + 34) < 1e-6);
+  r.player.z += .04;
+  r.frames(35);
+  assert.equal(r.player.hookPhase, 'water');
+  assert.ok(Math.abs(r.player.z - r.player.hookZ - 34) < 1e-6);
+  r.player.z += 2;
+  r.frames(1);
+  assert.equal(r.player.hookPhase, '');
+});
 
 test('the base hook reels at 4.25 metres per second rather than 5', () => {
   const r = rig();

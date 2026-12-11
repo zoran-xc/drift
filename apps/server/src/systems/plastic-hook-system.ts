@@ -1,10 +1,14 @@
-import { GAME_CONFIG, PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
-  getFlotsamPickupId, getFlotsamLoot, getFlotsamPhysicalShape, getFlotsamVisualIndex, isFloatingSalvage, type SalvageStack, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData } from '@drift/shared';
+import { PLASTIC_HOOK_DURABILITY, PLASTIC_HOOK_ID, WORLD_GRAVITY_MPS2,
+  getFlotsamPickupId, getFlotsamLoot, getFlotsamPhysicalShape, getFlotsamVisualIndex, isFloatingSalvage, type SalvageStack, getPlayerEyeHeight, RAFT_DECK_TOP_Y, isPositionOverRaft, type PlayerSaveData, type ConstructData, type Vec3 } from '@drift/shared';
 import type { PlayerRoomState, WorldRoomState } from '../rooms/world-state.js';
 import { planPickupInventory } from './inventory-system.js';
 import { retireFlotsam } from './flotsam-system.js';
 
 const BASE_HOOK_REEL_SPEED_MPS = 4.25;
+const CAST_PITCH_OFFSET_RAD = .28;
+const MAX_HOOK_REACH_METERS = 34;
+// Allow small player and deck movement after the cast reaches its travel limit.
+const HOOK_RANGE_GRACE_METERS = .5;
 
 type Catch = {
   id: string; reach: number; loot(): SalvageStack[];
@@ -43,7 +47,7 @@ export class PlasticHooks {
   }
 
   // True means the room should checkpoint the cast's durable changes.
-  input(player: PlayerRoomState, save: PlayerSaveData, raw: unknown): boolean {
+  input(player: PlayerRoomState, save: PlayerSaveData, raw: unknown, velocity?: Vec3): boolean {
     if (!raw || typeof raw !== 'object') return false;
     const { kind, charge, active } = raw as Record<string, unknown>;
     const current = this.casts.get(player.userId);
@@ -61,7 +65,7 @@ export class PlasticHooks {
     if (kind !== 'cast' || !slot || slot.itemId !== PLASTIC_HOOK_ID || player.posture === 'swim'
       || remaining <= 0 || typeof charge !== 'number' || !Number.isFinite(charge)) return false;
     const strength = Math.max(0, Math.min(1, charge));
-    const pitch = Math.max(-.42, Math.min(.60, player.pitch + .14));
+    const pitch = Math.max(-.42, Math.min(.60, player.pitch + CAST_PITCH_OFFSET_RAD));
     const speed = 4.5 + 11.5 * strength;
     const dx = -Math.sin(player.yaw);
     const dz = -Math.cos(player.yaw);
@@ -72,8 +76,14 @@ export class PlasticHooks {
     // The last cast can finish even though the spent tool has left the inventory.
     slot.durability = remaining - 1;
     if (slot.durability === 0) save.inventory[slotIndex] = null;
-    this.casts.set(player.userId, { slotIndex, slot: slot.durability === 0 ? null : slot, vx: dx * Math.cos(pitch) * speed,
-      vz: dz * Math.cos(pitch) * speed, vy: Math.sin(pitch) * speed, age: 0, reeling: false, caught: new Set() });
+    const horizontalSpeed = Math.cos(pitch) * speed;
+    this.casts.set(player.userId, {
+      slotIndex, slot: slot.durability === 0 ? null : slot,
+      vx: dx * horizontalSpeed + (velocity?.x ?? 0),
+      vy: Math.sin(pitch) * speed + (velocity?.y ?? 0),
+      vz: dz * horizontalSpeed + (velocity?.z ?? 0),
+      age: 0, reeling: false, caught: new Set(),
+    });
     return true;
   }
 
@@ -107,12 +117,22 @@ export class PlasticHooks {
         this.casts.delete(id);
         continue;
       }
-      if (cast.age > 90 || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > 34 || !ctx.available(id) || player.posture === 'swim' || !save
+      if (cast.age > 90 || Math.hypot(player.x - player.hookX, player.z - player.hookZ) > MAX_HOOK_REACH_METERS + HOOK_RANGE_GRACE_METERS || !ctx.available(id) || player.posture === 'swim' || !save
         || save.selectedHotbar !== cast.slotIndex || save.inventory[cast.slotIndex] !== cast.slot) { this.clear(player); continue; }
 
       if (player.hookPhase === 'air') {
-        player.hookX += cast.vx * dt;
-        player.hookZ += cast.vz * dt;
+        const nextX = player.hookX + cast.vx * dt;
+        const nextZ = player.hookZ + cast.vz * dt;
+        const distance = Math.hypot(nextX - player.x, nextZ - player.z);
+        if (distance > MAX_HOOK_REACH_METERS) {
+          const scale = MAX_HOOK_REACH_METERS / distance;
+          player.hookX = player.x + (nextX - player.x) * scale;
+          player.hookZ = player.z + (nextZ - player.z) * scale;
+          cast.vx = cast.vz = 0;
+        } else {
+          player.hookX = nextX;
+          player.hookZ = nextZ;
+        }
         cast.vy -= WORLD_GRAVITY_MPS2 * dt;
         player.hookY += cast.vy * dt;
         const surface = ctx.water(player.hookX, player.hookZ);

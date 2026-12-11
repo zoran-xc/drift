@@ -1,4 +1,4 @@
-import { GAME_CONFIG, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, isSurvivalWeakened, WEAK_MOVEMENT_FACTOR, isSupportedByRaft, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture } from '@drift/shared';
+import { GAME_CONFIG, getPlayerCollisionHeight, getRaftGroundPosture, isCrouching, isSurvivalWeakened, WEAK_MOVEMENT_FACTOR, isSupportedByRaft, resolveRaftMovement, type ConstructData, type PlayerMovePayload, type PlayerPosture, type Vec3 } from '@drift/shared';
 import type { PlayerRoomState } from '../rooms/world-state.js';
 
 const MIN_PITCH = -1.52;
@@ -79,6 +79,19 @@ export function parsePlayerMovePayload(raw: unknown): PlayerMovePayload | null {
     ...(isFiniteNumber(raw.fov) ? { fov: clamp(raw.fov, 45, 110) } : {}),
     ...(isFiniteNumber(raw.aspect) ? { aspect: clamp(raw.aspect, .5, 3) } : {}),
     ...(isFiniteNumber(raw.eyeHeight) ? { eyeHeight: clamp(raw.eyeHeight, .35, 2.2) } : {}),
+  };
+}
+
+/** Estimate launch momentum from accepted positions at the movement-report cadence. */
+export function getValidatedMovementVelocity(before: Vec3, after: PlayerRoomState, dtSec: number): Vec3 {
+  const dt = Math.max(.05, dtSec);
+  const dx = after.x - before.x;
+  const dz = after.z - before.z;
+  const horizontalScale = Math.min(1 / dt, GAME_CONFIG.SPRINT_SPEED / Math.hypot(dx, dz));
+  return {
+    x: dx * horizontalScale,
+    y: after.posture === 'jump' ? clamp((after.y - before.y) / dt, -GAME_CONFIG.MAX_SPEED_TOLERANCE, GAME_CONFIG.JUMP_VELOCITY) : 0,
+    z: dz * horizontalScale,
   };
 }
 

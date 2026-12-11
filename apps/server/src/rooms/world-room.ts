@@ -47,6 +47,7 @@ import {
   type SnapshotAckPayload,
   type SnapshotSyncPayload,
   type ServerUpdatingPayload,
+  type Vec3,
   type WorldSnapshot,
 } from '@drift/shared';
 import { verifyAuthToken, type AuthTokenPayload } from '../auth/jwt.js';
@@ -65,7 +66,7 @@ import { findAccountCharacter } from '../auth/db.js';
 import { LOCAL_DEV_USER } from '../auth/local-dev.js';
 import { serverConfig } from '../config.js';
 import { advancePlayerLife, assistPlayer, loadPlayerLife, respawnPlayer, savePlayerLife } from '../systems/player-life-system.js';
-import { applyValidatedMovement, parsePlayerMovePayload } from '../systems/movement-system.js';
+import { applyValidatedMovement, getValidatedMovementVelocity, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
   allocateRoomCode,
   registerRoom,
@@ -90,6 +91,7 @@ import { FlotsamRoomState, PlayerRoomState, WorldRoomState, WorldDropState } fro
 type RoomIdentity = AuthTokenPayload & { accountCharacter?: AvatarDNA };
 
 const MAX_CHAT_LENGTH = 200;
+const MOVE_SAMPLE_MAX_AGE_MS = 150;
 const hostedWorlds = new Map<string, string>();
 
 export class WorldRoom extends Room<WorldRoomState> {
@@ -109,7 +111,7 @@ export class WorldRoom extends Room<WorldRoomState> {
   private worldClock: RoomClockState = RUNNING_ROOM_CLOCK;
   private readonly sessionToUser = new Map<string, RoomIdentity>();
   private readonly userToClient = new Map<string, Client>();
-  private readonly lastMoveAt = new Map<string, number>();
+  private readonly lastMove = new Map<string, { at: number; velocity?: Vec3 }>();
 
   override async onAuth(_client: Client, options: unknown): Promise<RoomIdentity> {
     if (isRoomDrainActive()) throw new ServerError(503, '服务器正在更新，请稍后重试');
@@ -418,12 +420,12 @@ export class WorldRoom extends Room<WorldRoomState> {
         if (!respawnPlayer(player, raft)) return;
         const save = this.snapshot.players[player.userId];
         savePlayerLife(player, save);
-        this.lastMoveAt.delete(player.userId);
+        this.lastMove.delete(player.userId);
       } else if (raw.kind === 'rescue') {
         const assisted = assistPlayer(player, participants, raft);
         if (!assisted) return;
         savePlayerLife(assisted, this.snapshot.players[assisted.userId]);
-        this.lastMoveAt.delete(assisted.userId);
+        this.lastMove.delete(assisted.userId);
       } else return;
       this.sendSnapshotToHost('player_change');
     });
@@ -437,7 +439,9 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
       const player = this.state.players.get(id);
       const save = this.snapshot.players[id];
-      if (player && save && this.plasticHooks.input(player, save, raw)) {
+      const last = this.lastMove.get(id);
+      const velocity = last && Date.now() - last.at <= MOVE_SAMPLE_MAX_AGE_MS ? last.velocity : undefined;
+      if (player && save && this.plasticHooks.input(player, save, raw, velocity)) {
         this.snapshot.updatedAt = Date.now();
         this.sendInventoryToClient(client, id);
         this.sendSnapshotToHost('player_change');
@@ -534,7 +538,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     if (next === this.worldClock) return;
     this.worldClock = next;
     if (paused) this.plasticHooks.stopReeling();
-    this.lastMoveAt.clear();
+    this.lastMove.clear();
     this.broadcast(ServerMessage.ROOM_CLOCK, next);
   }
 
@@ -552,13 +556,15 @@ export class WorldRoom extends Room<WorldRoomState> {
     if (!payload || (payload.lifeEpoch ?? 0) !== playerState.lifeEpoch) return;
 
     const now = Date.now();
-    const prevMoveAt = this.lastMoveAt.get(sender.userId);
-    const dtSec = prevMoveAt !== undefined ? (now - prevMoveAt) / 1000 : 0.05;
-    this.lastMoveAt.set(sender.userId, now);
+    const last = this.lastMove.get(sender.userId);
+    const dtMs = last ? now - last.at : 50;
+    const dtSec = dtMs / 1000;
 
     const raft = this.snapshot.constructs[0];
     const before = { x: playerState.x, y: playerState.y, z: playerState.z, posture: playerState.posture };
     if (!applyValidatedMovement(playerState, payload, dtSec, raft)) return;
+    const velocity = last && dtMs <= MOVE_SAMPLE_MAX_AGE_MS ? getValidatedMovementVelocity(before, playerState, dtSec) : undefined;
+    this.lastMove.set(sender.userId, { at: now, velocity });
     playerState.fov = payload.fov;
     playerState.aspect = payload.aspect;
     playerState.eyeHeight = payload.eyeHeight;
@@ -739,7 +745,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const isHost = user.userId === this.state.hostUserId;
     const wasPaused = this.worldClock.pausedAtMs !== null;
     this.userToClient.delete(user.userId);
-    this.lastMoveAt.delete(user.userId);
+    this.lastMove.delete(user.userId);
     this.lastRaftImpact.delete(user.userId);
     updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);
 
