@@ -124,7 +124,8 @@ export function TitleMenu() {
                 <strong>{connecting ? t("正在进入…") : canContinue ? t("继续游玩") : t("开始游戏")}</strong>
                 {lastRoom ? <small>{lastRoom.worldName} · {t("好友房间")}</small> : lastWorld ? (
                   <small>{lastWorld.name} · {formatTimestamp(lastWorld.updatedAt)}</small>
-                    </span>
+                ) : null}
+              </span>
             </button>
 
             <button
