@@ -10,8 +10,8 @@ test('six empty equipment slots reserve the existing mechanic without granting t
   const save = createInitialPlayerSave('p', 'Player');
   assert.equal(EQUIPMENT_SLOTS.length, 6);
   assert.equal(save.equipment, undefined);
-  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'nail', 'palm_leaf', 'plank', 'plastic', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'stone', 'tool_hammer', 'tool_plastic_hook']);
-  assert.deepEqual(CRAFTING_RECIPES.map(r => r.output.itemId), ['tool_hammer', 'rope', 'nail', 'tool_plastic_hook']);
+  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'cooked_beet', 'cooked_potato', 'nail', 'palm_leaf', 'plank', 'plastic', 'plastic_cup', 'plastic_cup_fresh', 'plastic_cup_salt', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'simple_grill', 'simple_purifier', 'stone', 'tool_hammer', 'tool_plastic_hook']);
+  assert.deepEqual(CRAFTING_RECIPES.map(r => r.output.itemId), ['tool_hammer', 'rope', 'nail', 'tool_plastic_hook', 'plastic_cup', 'simple_purifier', 'simple_grill']);
   assert.equal(planInventoryEquipmentMove(save.inventory, {}, {
     direction: 'equip', inventorySlot: 0, equipmentSlot: 'slot1',
   }), null, 'ordinary materials cannot be equipped');

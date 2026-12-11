@@ -17,7 +17,7 @@ export function countBuildMaterial(inventory: AimState['inventory'], id: string)
   return inventory.reduce((sum, slot) => sum + (slot?.itemId === id ? slot.count : 0), 0);
 }
 
-function sight(s: AimState) {
+export function sight(s: AimState) {
   const serverPlayer = s.players.find(player => player.userId === s.user?.id);
   if (!s.roomConstruct || !serverPlayer) return null;
   const { x, y, z, yaw, pitch, eyeHeight } = s.telemetry ?? {};

@@ -304,17 +304,35 @@ test('co-op passage uses the shared room cap and gives separate ships upstream s
 test('a naturally respawning slot emits every cargo type on the surface', () => {
   const pool = [makeSlot()];
   const seen = new Set<string>();
+  let large = 0;
   const context = { ships: [], observers: [observed(0, 0, 0, Math.PI)] };
   const memory = createFlotsamSpawnMemory(42, 0);
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 300; i++) {
     const now = (i + 1) * 30_000;
     memory.probes = [{ x: 0, z: -32, unseenSince: now - FLOTSAM_SPAWN_CONFIG.normalUnseenMs }];
     refreshNaturalFlotsam(pool, context, now, 42, memory, [], true, () => 0, () => 1);
     assert.ok(pool[0]!.active);
     assert.equal(pool[0]!.generation, i + 1);
     assert.equal(pool[0]!.surfaceOffset, 0);
-    if ((FLOATING_SALVAGE as readonly string[]).includes(pool[0]!.kind)) seen.add(pool[0]!.kind);
+    if ((FLOATING_SALVAGE as readonly string[]).includes(pool[0]!.kind)) { large++; seen.add(pool[0]!.kind); }
     retireFlotsam(pool[0]!, now);
   }
-  assert.deepEqual([...seen], [...FLOATING_SALVAGE]);
+  assert.deepEqual([...seen].sort(), [...FLOATING_SALVAGE].sort());
+  assert(large >= 24 && large <= 36, `large: ${large}/300`);
+});
+
+
+test('four active large debris block more large births without stopping small debris', () => {
+  const pool = [makeSlot(), makeSlot(), makeSlot(), makeSlot(), makeSlot()];
+  for (let i=0;i<4;i++) Object.assign(pool[i]!, {active:true,kind:FLOATING_SALVAGE[i],x:20+i*14,z:15});
+  const context={ships:[],observers:[observed(0,0,0,Math.PI)]};
+  const memory=createFlotsamSpawnMemory(42,0);
+  for(let i=0;i<45;i++){
+    const now=(i+1)*30_000;
+    memory.probes=[{x:0,z:-32,unseenSince:now-FLOTSAM_SPAWN_CONFIG.normalUnseenMs}];
+    refreshNaturalFlotsam(pool,context,now,42,memory,[],true,()=>0,()=>1);
+    assert(pool[4]!.active);
+    assert(!(FLOATING_SALVAGE as readonly string[]).includes(pool[4]!.kind));
+    retireFlotsam(pool[4]!,now);
+  }
 });

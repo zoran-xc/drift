@@ -27,11 +27,12 @@ export function VitalBar({ kind, value, labeled = false }: { kind: VitalKind; va
   const uid = useId().replace(/:/g, '');
   const v = Math.min(1, Math.max(0, value));
   const low = kind !== 'oxygen' && v <= (kind === 'health' ? 0.25 : 0.15);
+  const warning = (kind === 'thirst' || kind === 'hunger') && v <= .30;
   const fillW = 1 + (W - 2) * v;
 
   return (
     <div
-      className={`vital vital--${kind}${low ? ' is-low' : ''}`}
+      className={`vital vital--${kind}${low ? ' is-low' : ''}${warning ? ' is-survival-warning' : ''}`}
       role="meter"
       aria-label={t(LABELS[kind])}
       aria-valuemin={0}

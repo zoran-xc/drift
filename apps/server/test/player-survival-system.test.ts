@@ -85,7 +85,7 @@ test('15% blocks sprint and caps reported movement, while death uses the existin
   advancePlayerLife([player], new Set([player.userId]), () => {});
   assert.equal(player.life, 'dead');
   assert.ok(respawnPlayer(player, ship));
-  assert.deepEqual([player.hp, player.hunger, player.thirst, player.oxygen], [100, 100, 100, 100]);
+  assert.deepEqual([player.hp, player.hunger, player.thirst, player.oxygen], [60, 50, 50, 100]);
 });
 
 test('old saves get full vitals and a partially depleted hard save round-trips', () => {

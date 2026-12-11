@@ -35,3 +35,4 @@ export * from './registries/raft-build-catalog.js';
 export * from './world/raft-construction-geometry.js';
 
 export * from './types/account-character.js';
+export * from './world/survival-stations.js';

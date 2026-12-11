@@ -1,3 +1,4 @@
+import { createSurvivalModel, isSurvivalModel } from './survival-models.js';
 import * as THREE from 'three';
 import { createHeldPlantFiberModel } from './held-plant-fiber-model.js';
 import { PLASTIC_HOOK_ID } from '@drift/shared';
@@ -169,6 +170,7 @@ export function buildStylizedBackpack(res: GearResources): THREE.Group {
  * 创建精致立体的手持物品模型（供角色右手挂点与第一人称右手共用）
  */
 export function createHeldItemVisual(itemId: string, castShadow = true, firstPerson = false): HeldItemVisual {
+  if (isSurvivalModel(itemId)) return createSurvivalModel(itemId, undefined, getPixelTexturePack().raftDeckWood);
   if (isSalvageItem(itemId)) {
     return createSalvageItemModel(itemId, getPixelTexturePack().raftDeckWood,
       itemId === 'tool_hammer' ? 'held' : 'grip', castShadow);

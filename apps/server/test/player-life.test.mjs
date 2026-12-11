@@ -5,12 +5,12 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { APP_VERSION, ClientMessage, PROTOCOL_VERSION, ServerMessage, WORLD_ROOM_NAME,
-  createInitialPlayerSave, createInitialWorldSnapshot, getShipFlagAnchor } from '@drift/shared';
+  createInitialPlayerSave, createInitialWorldSnapshot, getInitialRaftSpawnPoint } from '@drift/shared';
 
 const { Client } = createRequire(new URL('../../client/package.json', import.meta.url))('colyseus.js');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(fn) {
-  for (let n = 0; n < 150; n++) {
+async function until(fn, checks = 150) {
+  for (let n = 0; n < checks; n++) {
     const result = await fn();
     if (result) return result;
     await delay(20);
@@ -18,7 +18,7 @@ async function until(fn) {
   throw new Error('expected room state did not arrive');
 }
 
-test('authoritative real rooms: solo resurrection, multiplayer carry to deck, and stale/dead input blocked', { timeout: 16000 }, async t => {
+test('authoritative real rooms: solo resurrection, multiplayer hold to revive, and stale/dead input blocked', { timeout: 24000 }, async t => {
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
   const { port } = socket.address();
@@ -29,7 +29,7 @@ test('authoritative real rooms: solo resurrection, multiplayer carry to deck, an
     env: { ...process.env, PORT: String(port), NODE_ENV: 'development', DRIFT_LOCAL_DEV_LOGIN: '1', JWT_SECRET: secret, DATABASE_URL: '' },
   });
   t.after(() => server.kill());
-  await until(async () => { try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; } });
+  await until(async () => { try { return (await fetch(`http://127.0.0.1:${port}/api/version`)).ok; } catch { return false; } }, 450);
 
   const devResponse = await fetch(`http://127.0.0.1:${port}/api/auth/local-dev`, { method: 'POST', headers: { origin: 'http://127.0.0.1:5173' } });
   assert.equal(devResponse.status, 200);
@@ -62,9 +62,9 @@ test('authoritative real rooms: solo resurrection, multiplayer carry to deck, an
   assert.ok(local().x < 2 && local().z < 2);
   action(host, 'respawn');
   await until(() => local().life === 'alive' && local().lifeEpoch === 1);
-  const flag = getShipFlagAnchor(snapshot.constructs[0]);
-  assert.ok(Math.hypot(local().x - flag.x - (motion?.x ?? 0), local().z - flag.z - (motion?.z ?? 0)) < .16);
-  assert.equal(local().hp, 100);
+  const spawnPoint = getInitialRaftSpawnPoint(snapshot.constructs[0]);
+  assert.ok(Math.hypot(local().x - spawnPoint.x - (motion?.x ?? 0), local().z - spawnPoint.z - (motion?.z ?? 0)) < .16);
+  assert.equal(local().hp, 60);
   const resurrectedX = local().x;
   host.send(ClientMessage.PLAYER_MOVE, { x: 99, y: 1, z: 99, yaw: 0, pitch: 0, posture: 'stand', moving: true, sprinting: false, seq: 2 });
   await delay(110);
@@ -83,12 +83,16 @@ test('authoritative real rooms: solo resurrection, multiplayer carry to deck, an
   action(host, 'respawn');
   await delay(90);
   assert.equal(local().life, 'downed', 'downed players must wait for assistance while a living crewmate exists');
-  action(guest, 'rescue');
-  await until(() => local().carriedBy === friend);
-  assert.ok(Math.abs(local().y - partner().y - .62) < .08);
-  action(guest, 'rescue');
+  action(guest, 'revive_start');
+  await until(() => local().reviveProgress > 0);
+  action(guest, 'revive_stop');
+  await until(() => local().reviveProgress === 0);
+  assert.equal(local().life, 'downed');
+  for (let i=0;i<19 && local().life === 'downed';i++) {
+    action(guest, 'revive_start');
+    await delay(210);
+  }
   await until(() => local().life === 'alive' && local().lifeEpoch === 2);
   assert.equal(local().carriedBy, '');
-  assert.equal(local().hp, 100);
-  assert.ok(Math.abs(local().x - partner().x) < .15);
+  assert.equal(local().hp, 35);
 });

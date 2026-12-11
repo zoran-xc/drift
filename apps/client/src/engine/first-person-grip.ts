@@ -61,6 +61,9 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
   scrap: { pose: 'support', modelContact: [0, -.031, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   nail: { pose: 'pinch', modelContact: [.020, 0, -.056], handContact: [-.100, .025, .048], modelToHand: cradle },
   stone: { pose: 'support', modelContact: [0, -.04, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  plastic_cup: { pose: 'power', modelContact: [.062, 0, 0], handContact: [-.084, .004, .048], modelToHand: cradle },
+  cooked_potato: { pose: 'support', modelContact: [0, -.041, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  cooked_beet: { pose: 'support', modelContact: [0, -.041, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   raw_potato: { pose: 'support', modelContact: [0, -.053, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   raw_beet: { pose: 'support', modelContact: [0, -.060, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
   cloth: { pose: 'pinch', modelContact: [.072, 0, -.050], handContact: [-.100, .025, .048], modelToHand: cradle },
@@ -85,10 +88,11 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
 };
 
 export function hasItemGrip(itemId: string | null): boolean {
-  return itemId !== null && Object.hasOwn(PROFILES, itemId);
+  return !!gripProfile(itemId);
 }
 
 function gripProfile(itemId: string | null): GripProfile | undefined {
+  if (itemId === 'plastic_cup_salt' || itemId === 'plastic_cup_fresh') return PROFILES.plastic_cup;
   return itemId && Object.hasOwn(PROFILES, itemId) ? PROFILES[itemId] : undefined;
 }
 

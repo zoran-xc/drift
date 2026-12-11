@@ -16,6 +16,9 @@ export const FLOTSAM_SPAWN_CONFIG = {
   cellCap: 6,
   minSpawnSpacing: 5,
   roomCap: 64,
+  largeRoomCap: 4,
+  largeSpawnChance: .10,
+
   unseenMs: 12_000,
   normalUnseenMs: 5_000,
   starterCount: 6,

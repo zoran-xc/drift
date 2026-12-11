@@ -1,3 +1,4 @@
+import { createSurvivalModel, isSurvivalModel } from './survival-models.js';
 import * as THREE from 'three';
 import {
   GAME_CONFIG, WATER_IMPACT_PROFILES, floatsInSeawater, getFloatingCenterOffset, getItemDef, getWaveHeight,
@@ -93,7 +94,7 @@ export class DropsRenderer {
       const look = Math.floor(hashDropPhase(drop.id) * 1000) % 8;
       return `${drop.itemId}:${shape}:${look}`;
     }
-    return drop.itemId === PLASTIC_HOOK_ID || drop.itemId === 'rope' || isSalvageItem(drop.itemId) ? drop.itemId : null;
+    return drop.itemId === PLASTIC_HOOK_ID || drop.itemId === 'rope' || (isSalvageItem(drop.itemId) || isSurvivalModel(drop.itemId)) ? drop.itemId : null;
   }
 
   public syncDrops(drops: WorldDropData[]): void {
@@ -374,7 +375,7 @@ export class DropsRenderer {
       let model = this.solidModels.get(modelKey);
       if (!model) {
         const resource = createResourceDropModel(drop.itemId, drop.count, Math.floor(hashDropPhase(drop.id) * 1000) % 8, drop.boxed);
-        model ??= resource ?? (isSalvageItem(drop.itemId)
+        model ??= resource ?? (isSurvivalModel(drop.itemId) ? createSurvivalModel(drop.itemId, undefined, getPixelTexturePack().raftDeckWood) : undefined) ?? (isSalvageItem(drop.itemId)
           ? createSalvageItemModel(drop.itemId, getPixelTexturePack().raftDeckWood, 'drop', true) : undefined);
         if (model) this.solidModels.set(modelKey, model);
       }

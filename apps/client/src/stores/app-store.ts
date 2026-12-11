@@ -36,6 +36,8 @@ export interface RoomPlayerItem {
   oxygen: number;
   life: PlayerLife;
   carriedBy: string;
+  downedSeconds?: number;
+  reviveProgress?: number;
   lifeEpoch: number;
   moving: boolean;
   sprinting: boolean;

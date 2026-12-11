@@ -1,5 +1,6 @@
 const MODELED_ITEMS: ReadonlySet<string> = new Set([
   'tool_plastic_hook', 'plank', 'plastic', 'tool_hammer', 'palm_leaf', 'rope',
+  'plastic_cup', 'plastic_cup_salt', 'plastic_cup_fresh', 'simple_purifier', 'simple_grill', 'cooked_potato', 'cooked_beet',
   'scrap', 'nail', 'stone', 'raw_potato', 'raw_beet', 'cloth',
 ]);
 

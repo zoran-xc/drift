@@ -11,8 +11,8 @@ test('starter deck is scenery, with only material inventory and finished gamepla
   const world = createInitialWorldSnapshot({ name: 'Starter' });
   assert(Object.values(world.constructs[0].blocks).every(block => isRaftFoundation(block.typeId)));
   assert.deepEqual(new Set(Object.values(FLOTSAM_VARIANTS).map(variant => variant.itemId)), new Set(['plank', 'plastic', 'palm_leaf']));
-  assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer', 'rope', 'nail', 'tool_plastic_hook']);
-  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'nail', 'palm_leaf', 'plank', 'plastic', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'stone', 'tool_hammer', 'tool_plastic_hook']);
+  assert.deepEqual(CRAFTING_RECIPES.map(recipe => recipe.output.itemId), ['tool_hammer', 'rope', 'nail', 'tool_plastic_hook', 'plastic_cup', 'simple_purifier', 'simple_grill']);
+  assert.deepEqual(Object.keys(ITEM_REGISTRY).sort(), ['cloth', 'cooked_beet', 'cooked_potato', 'nail', 'palm_leaf', 'plank', 'plastic', 'plastic_cup', 'plastic_cup_fresh', 'plastic_cup_salt', 'raw_beet', 'raw_potato', 'rope', 'scrap', 'simple_grill', 'simple_purifier', 'stone', 'tool_hammer', 'tool_plastic_hook']);
   assert.equal(getItemDef('foundation_block'), undefined);
   world.players.test = player;
   player.inventory.push({itemId:'gear_sailor_hood', count:1}, {itemId:'tool_hammer', count:1}, {itemId:'rope', count:2});

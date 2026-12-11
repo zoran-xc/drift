@@ -88,6 +88,8 @@ interface RemotePlayerLike {
   oxygen?: unknown;
   life?: unknown;
   carriedBy?: unknown;
+  downedSeconds?: unknown;
+  reviveProgress?: unknown;
   lifeEpoch?: unknown;
 }
 
@@ -270,6 +272,8 @@ function extractPlayersFromState(
       oxygen: normalizeVital(raw.oxygen),
       life: raw.life === 'downed' || raw.life === 'dead' ? raw.life : 'alive',
       carriedBy: typeof raw.carriedBy === 'string' ? raw.carriedBy : '',
+      downedSeconds: finiteOr(raw.downedSeconds, 0),
+      reviveProgress: finiteOr(raw.reviveProgress, 0),
       lifeEpoch: finiteOr(raw.lifeEpoch, 0),
       moving: typeof raw.moving === 'boolean' ? raw.moving : false,
       sprinting: typeof raw.sprinting === 'boolean' ? raw.sprinting : false,
@@ -745,6 +749,10 @@ function sendAtHandContact(action: 'pickup' | 'interact', send: () => void): voi
   // If there is no playable gesture, keep the original input path.
   if (typeof window === 'undefined' ||
       window.dispatchEvent(new CustomEvent(`drift:hand-${action}`, { detail: send, cancelable: true }))) send();
+}
+
+export function sendSurvivalInteract(action: string, key?: string): void {
+  activeRoom?.send(ClientMessage.SURVIVAL_INTERACT, key === undefined ? { action } : { action, key });
 }
 
 export function sendEatHeldItem(itemId: string): void {

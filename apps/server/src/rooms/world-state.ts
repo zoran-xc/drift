@@ -19,6 +19,8 @@ export class PlayerRoomState extends Schema {
   headUnderwater = false;
   life: PlayerLife = 'alive';
   carriedBy = '';
+  downedSeconds = 0;
+  reviveProgress = 0;
   lifeEpoch = 0;
   moving = false;
   sprinting = false;
@@ -59,6 +61,8 @@ defineTypes(PlayerRoomState, {
   hookX: 'number',
   hookY: 'number',
   hookZ: 'number',
+  downedSeconds: 'number',
+  reviveProgress: 'number',
 });
 
 export class FlotsamRoomState extends Schema {

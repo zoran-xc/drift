@@ -1,3 +1,5 @@
+import { createSurvivalModel } from './survival-models.js';
+import { isStation } from '@drift/shared';
 import * as THREE from 'three';
 import {
   BLOCK_REGISTRY,
@@ -100,6 +102,7 @@ export class RaftRenderer {
   private gridSize: number = MODEL_TILE;
   private riderCount = 0;
   private waterline: WaterlineProbe[] = [];
+  private readonly stationModels: ReturnType<typeof createSurvivalModel>[] = [];
   private readonly extrasGroup = new THREE.Group();
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
   private readonly extraMaterials: THREE.Material[] = [];
@@ -422,6 +425,15 @@ export class RaftRenderer {
     const pack = getPixelTexturePack();
     const { width, bottom, top } = getRaftBlockDimensions(block.typeId, this.gridSize);
     const height = top - bottom;
+    if (isStation(block.typeId)) {
+      const model = createSurvivalModel(block.typeId, block, pack.raftDeckWood);
+      model.group.scale.setScalar(this.gridSize);
+      model.group.position.set(localX, localY + bottom, localZ);
+      model.group.rotation.y = block.rotation * Math.PI / 2;
+      this.stationModels.push(model);
+      this.extrasGroup.add(model.group);
+      return;
+    }
     const isPillar = block.typeId === 'pillar';
     const isCrate = block.typeId === 'crate';
 
@@ -444,6 +456,8 @@ export class RaftRenderer {
   }
 
   private clearExtras(): void {
+    for (const model of this.stationModels) model.dispose();
+    this.stationModels.length = 0;
     for (const object of this.extrasGroup.children) if (object instanceof THREE.InstancedMesh) object.dispose();
     this.extrasGroup.clear();
     for (let i = 0; i < this.extraGeometries.length; i += 1) this.extraGeometries[i]?.dispose();
@@ -533,6 +547,7 @@ export class RaftRenderer {
     this.currentWaveTransform.roll = wave.roll + (this.motion?.roll ?? 0);
     this.group.position.set(this.originX, (this.currentConstruct?.origin.y ?? 0) + this.currentWaveTransform.y, this.originZ);
     this.group.rotation.set(this.currentWaveTransform.pitch, this.constructYaw, this.currentWaveTransform.roll, 'YXZ');
+    for (const model of this.stationModels) model.tick(elapsedSec);
     if (this.flag.group.visible) this.flag.update(elapsedSec, sea?.chop ?? .2, windHeading + this.constructYaw, windSpeed);
   }
 

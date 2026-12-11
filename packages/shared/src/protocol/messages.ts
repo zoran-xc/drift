@@ -24,6 +24,7 @@ export const ClientMessage = {
   INVENTORY_EQUIPMENT_MOVE: 'inventory_equipment_move',
   CRAFT_RECIPE: 'craft_recipe',
   EAT_HELD_ITEM: 'eat_held_item',
+  SURVIVAL_INTERACT: 'survival_interact',
   /** 丢弃背包某格物品到世界中 */
   INVENTORY_DROP: 'inventory_drop',
   /** 拾取世界中的掉落物 */
@@ -211,4 +212,4 @@ export interface RoomResolveResponse {
   protocolVersion: number;
 }
 
-export type PlayerLifePayload = { kind: 'respawn' | 'rescue' | 'debug_zero_health' };
+export type PlayerLifePayload = { kind: 'respawn' | 'rescue' | 'revive_start' | 'revive_stop' | 'give_up' | 'debug_zero_health' };

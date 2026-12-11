@@ -285,10 +285,10 @@ test('authoritative survival replicates to a real client, pauses, then respawns 
   await waitFor(() => player.life === 'dead', 'survival damage did not cause death');
   host.send(ClientMessage.PLAYER_LIFE, { kind: 'respawn' });
   await waitFor(() => player.life === 'alive' && player.lifeEpoch === 1, 'respawn did not reset life');
-  assert.ok(player.hp === 100 && player.hunger > 99 && player.thirst > 99 && player.oxygen === 100);
+  assert.ok(player.hp === 60 && player.hunger > 49 && player.thirst > 49 && player.oxygen === 100);
   host.send(ClientMessage.REQUEST_SNAPSHOT, { requestId: 'survival-restore' });
   await waitFor(() => checkpoint?.players[id], 'no survival checkpoint');
-  assert.ok(checkpoint.players[id].hunger > 99 && checkpoint.players[id].thirst > 99);
+  assert.ok(checkpoint.players[id].hunger > 49 && checkpoint.players[id].thirst > 49);
   assert.equal(checkpoint.players[id].oxygen, 100);
 });
 
@@ -335,13 +335,14 @@ test('eating the held potato or beet updates the real room and host save exactly
   host.send(ClientMessage.EAT_HELD_ITEM, 'raw_potato');
   await waitFor(() => player.hunger === 97 && latestInventory?.[0] === null, 'potato did not consume');
   host.send(ClientMessage.SELECT_HOTBAR, { slot: 1 });
+  await sleep(850); // Allow the previous bite's anti-double-click window to elapse.
   host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet');
-  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet'); // Already full; leave the second beet.
+  host.send(ClientMessage.EAT_HELD_ITEM, 'raw_beet'); // Same input burst must not eat the second beet.
   await waitFor(() => player.hunger === 100 && latestInventory?.[1]?.count === 1, 'beet did not consume');
-  assert.equal(player.thirst, 64);
+  assert.equal(player.thirst, 66);
   const stored = await readSave('food-complete');
   assert.equal(stored.hunger, 100);
-  assert.equal(stored.thirst, 64);
+  assert.equal(stored.thirst, 66);
   assert.equal(stored.inventory[0], null);
   assert.deepEqual(stored.inventory[1], { itemId: 'raw_beet', count: 1 });
   assert.deepEqual(stored.inventory[2], { itemId: 'palm_leaf', count: 8 });

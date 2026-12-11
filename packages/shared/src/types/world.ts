@@ -73,6 +73,7 @@ export interface PlayerSaveData {
   thirst?: number;
   oxygen?: number;
   life?: PlayerLife;
+  downedSeconds?: number;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[];
   /** Optional on older saves; omitted when no items are worn. */

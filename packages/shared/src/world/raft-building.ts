@@ -213,7 +213,7 @@ export function getRaftBuildPlan(
   return adjacent ? legacyPlan(RAFT_BUILD_RECIPES[kind].blockId,gx,0,gz,'plank',RAFT_BUILD_RECIPES[kind].cost) : null;
 }
 
-export interface AimedRaftBlock { block: BlockData; gx: number; gy: number; gz: number; key: string; x:number;y:number;z:number }
+export interface AimedRaftBlock { block: BlockData; gx: number; gy: number; gz: number; key: string; distance:number; x:number;y:number;z:number }
 
 /** Pick the first solid collision shape, including furniture that sits above the deck. */
 export function getAimedRaftBlock(
@@ -250,7 +250,7 @@ export function getAimedRaftBlock(
     }
     if (enter <= leave && enter < distance) {
       distance = enter;
-      result = {block,gx,gy,gz,key,x:origin[0]!+direction[0]!*enter,y:origin[1]!+direction[1]!*enter,z:origin[2]!+direction[2]!*enter};
+      result = {block,gx,gy,gz,key,distance:enter,x:origin[0]!+direction[0]!*enter,y:origin[1]!+direction[1]!*enter,z:origin[2]!+direction[2]!*enter};
     }
   }
     }

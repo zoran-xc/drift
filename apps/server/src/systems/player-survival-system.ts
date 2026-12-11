@@ -25,8 +25,10 @@ export function advancePlayerSurvival(
     return;
   }
 
-  const hungerDrain = HUNGER_PER_SEC * multiplier;
-  const thirstDrain = THIRST_PER_SEC * multiplier;
+  const effort = player.moving && player.posture === 'swim' ? 1.35 : 1;
+  const sprint = player.moving && player.sprinting && player.posture !== 'swim';
+  const hungerDrain = HUNGER_PER_SEC * multiplier * (sprint ? 1.5 : effort);
+  const thirstDrain = THIRST_PER_SEC * multiplier * (sprint ? 1.7 : effort);
   let damage = damageAfterEmpty(player.hunger, hungerDrain, seconds, .5 * multiplier)
     + damageAfterEmpty(player.thirst, thirstDrain, seconds, .5 * multiplier);
   player.hunger = Math.max(0, player.hunger - hungerDrain * seconds);

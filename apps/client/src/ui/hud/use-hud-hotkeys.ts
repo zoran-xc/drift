@@ -1,6 +1,7 @@
+import { survivalHint } from './survival-target.js';
 import { useEffect } from 'react';
 import { GAME_CONFIG, HOTBAR_ACTIONS } from '@drift/shared';
-import { sendInventoryDrop, sendPickupDrop, sendPlayerLife, sendSelectHotbar } from '../../net/room-client.js';
+import { sendInventoryDrop, sendPickupDrop, sendPlayerLife, sendSelectHotbar, sendSurvivalInteract } from '../../net/room-client.js';
 import { useAppStore, type AppState } from '../../stores/app-store.js';
 import { useSettingsStore } from '../../stores/settings-store.js';
 import { getRescuePrompt } from './PlayerLifeHud.js';
@@ -21,6 +22,13 @@ export function useHudHotkeys(): void {
     const mac = /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
 
     let rawThrow = false;
+    let reviving: ReturnType<typeof setInterval> | undefined;
+    const stopReviving = () => {
+      if (reviving === undefined) return;
+      clearInterval(reviving);
+      reviving = undefined;
+      sendPlayerLife('revive_stop');
+    };
     const charge = createThrowCharge((throwStartedAt) => useThrowMeter.setState({ throwStartedAt }));
     const selection = (s: AppState) => {
       if (!s.inRoom || s.activeModal !== 'none' || s.chatOpen || s.paused || s.inventoryOpen) return null;
@@ -31,6 +39,7 @@ export function useHudHotkeys(): void {
       return item ? { slot, item } : null;
     };
     const unsubscribe = useAppStore.subscribe((s, previous) => {
+      if (reviving !== undefined && (!s.pointerLocked || s.paused || s.inventoryOpen || s.chatOpen || getRescuePrompt(s) !== 'hold')) stopReviving();
       if (previous.pointerLocked && !s.pointerLocked) charge.cancel();
       else if (charge.isActive()) charge.update(selection(s));
     });
@@ -69,10 +78,19 @@ export function useHudHotkeys(): void {
         const rescue = getRescuePrompt(s);
         if (rescue) {
           event.preventDefault();
-          if (rescue !== 'return' && !event.repeat) sendPlayerLife('rescue');
+          if (rescue === 'hold' && !event.repeat && s.pointerLocked && reviving === undefined) {
+            sendPlayerLife('revive_start');
+            reviving = setInterval(() => sendPlayerLife('revive_start'), 220);
+          } else if (rescue === 'revive' && !event.repeat) sendPlayerLife('rescue');
           return;
         }
         if (event.repeat) return;
+        const station = survivalHint(s);
+        if (station?.action) {
+          event.preventDefault();
+          sendSurvivalInteract(station.action, station.key);
+          return;
+        }
         if (s.focusedDrop) {
           event.preventDefault();
           sendPickupDrop(s.focusedDrop.id);
@@ -96,6 +114,7 @@ export function useHudHotkeys(): void {
     };
 
     const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.code === keyBindings.interact) stopReviving();
       if (event.code !== keyBindings.dropItem) return;
       const thrown = charge.release(selection(store()), performance.now());
       if (thrown) sendInventoryDrop(thrown.slot, 1, thrown.level, rawThrow);
@@ -113,6 +132,7 @@ export function useHudHotkeys(): void {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', charge.cancel);
+    window.addEventListener('blur', stopReviving);
     document.addEventListener('visibilitychange', charge.cancel);
     window.addEventListener('wheel', onWheel, { passive: true });
     return () => {
@@ -121,6 +141,8 @@ export function useHudHotkeys(): void {
       charge.cancel();
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', charge.cancel);
+      window.removeEventListener('blur', stopReviving);
+      stopReviving();
       document.removeEventListener('visibilitychange', charge.cancel);
       window.removeEventListener('wheel', onWheel);
     };

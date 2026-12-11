@@ -5,6 +5,7 @@ import {
   FLOTSAM_SEEDS,
   FLOTSAM_VARIANTS,
   FLOATING_SALVAGE,
+  isFloatingSalvage,
   getFlotsamPickupId,
   getFlotsamCellKey,
   type FlotsamSpawnContext,
@@ -195,13 +196,14 @@ type NaturalPool = ArrayLike<CollectableFlotsam | undefined>;
 const distance = (a: FlotsamPosition, b: FlotsamPosition) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function activate(
-  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage, seasonSec = 0, starter = false,
+  body: CollectableFlotsam, index: number, at: FlotsamPosition, seed: number, surfaceOffset = 0, lane?: FlotsamPassage, seasonSec = 0, starter = false, allowLarge = true,
 ): void {
   const generation = body.generation + 1;
   const sequence = index + generation - 1;
-  const special = sequence % (FLOATING_SALVAGE.length * 4);
+  const roll = (Math.imul(seed ^ index * 5471 ^ generation * 27961, 1597334677) >>> 0) / 0x100000000;
+  const largeIndex = Math.floor(roll * 50) % FLOATING_SALVAGE.length;
   const kind = starter && index === 1 ? 'barrel'
-    : !starter && surfaceOffset === 0 && special % 4 === 1 ? FLOATING_SALVAGE[Math.floor(special / 4)]!
+    : !starter && allowLarge && surfaceOffset === 0 && roll < FLOTSAM_SPAWN_CONFIG.largeSpawnChance ? FLOATING_SALVAGE[largeIndex]!
     : FLOTSAM_SEEDS[sequence % FLOTSAM_SEEDS.length]!.kind;
   const current = (surfaceOffset < 0 ? sampleOceanCurrent : sampleDebrisDrift)(seed, at.x, at.z, seasonSec);
   Object.assign(body, {
@@ -314,6 +316,7 @@ export function refreshNaturalFlotsam(
     if (spawnAllowed) active.push(body);
   }
   if (!slot || active.length + manualFloating.length >= cfg.roomCap) return;
+  const allowLarge = active.filter(body => isFloatingSalvage(body.kind)).length < cfg.largeRoomCap;
   const occupied = [...active, ...manualFloating];
   const density = new Map<string, number>();
   for (const body of occupied) {
@@ -350,7 +353,7 @@ export function refreshNaturalFlotsam(
     }
   }
 
-  if (refreshPassingLane(lanes, memory, active, available, rules, now, slot, slotIndex, seed, seasonSec)) return;
+  if (refreshPassingLane(lanes, memory, active, available, rules, now, slot, slotIndex, seed, seasonSec, allowLarge)) return;
   // Distant co-op observers can fill the ambient pool before an unseen entry matures.
   const passingReserve = Math.max(0, Math.min(12, lanes.length * 6) - active.filter(body => body.passingShipId).length);
   if (occupied.length + passingReserve >= cfg.roomCap) return;
@@ -365,7 +368,7 @@ export function refreshNaturalFlotsam(
     const ready = memory.probes.findIndex(probe => !probe.passingShipId && probe.unseenSince !== null
       && now - probe.unseenSince >= cfg.normalUnseenMs && distance(anchor, probe) <= radius);
     if (ready >= 0) {
-      activate(slot, slotIndex, memory.probes[ready]!, seed, 0, undefined, seasonSec);
+      activate(slot, slotIndex, memory.probes[ready]!, seed, 0, undefined, seasonSec, false, allowLarge);
       memory.probes.splice(ready, 1);
       return;
     }
@@ -392,7 +395,7 @@ export function refreshNaturalFlotsam(
 function refreshPassingLane(
   lanes: readonly FlotsamPassage[], memory: FlotsamSpawnMemory, active: readonly CollectableFlotsam[],
   available: (point: FlotsamPosition) => boolean, rules: ReturnType<typeof createFlotsamSpawnRules>,
-  now: number, slot: CollectableFlotsam, index: number, seed: number, seasonSec: number,
+  now: number, slot: CollectableFlotsam, index: number, seed: number, seasonSec: number, allowLarge: boolean,
 ): boolean {
   const routes = lanes.map(lane => ({
     lane, occupied: active.filter(body => body.passingShipId === lane.shipId).map(body => passageLongitudinal(lane, body)),
@@ -412,7 +415,7 @@ function refreshPassingLane(
         memory.probes.splice(memory.probes.indexOf(pending), 1);
         const along = passageLongitudinal(lane, pending);
         if (available(pending) && occupied.every(d => Math.abs(d - along) >= PASSAGE.minLongitudinalSpacing)) {
-          activate(slot, index, pending, seed, 0, lane, seasonSec);
+          activate(slot, index, pending, seed, 0, lane, seasonSec, false, allowLarge);
           return true;
         }
       }

@@ -1,3 +1,4 @@
+import { survivalHint } from './survival-target.js';
 import { DurabilityBar } from './DurabilityBar.js';
 import { canMirrorRaftBuild, getItemDef, getRaftBuildEntry, RAFT_BUILD_CATALOG, RAFT_BUILD_MATERIAL_NAMES, RAFT_BUILD_RECIPES, RAFT_REINFORCEMENT_COSTS } from '@drift/shared';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -170,7 +171,7 @@ export function RaftBuildHud() {
       const s = app();
       if (!available(s) || selection.open || e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented) return;
       if (e.code === useSettingsStore.getState().settings.keyBindings.interact) {
-        if (s.focusedDrop || getRescuePrompt(s) || e.repeat) return;
+        if (s.focusedDrop || getRescuePrompt(s) || survivalHint(s)?.action || e.repeat) return;
         const toggle = getAimedRaftToggle(s);
         if (toggle) { cancel(e); sendRaftBuild(toggle.target); }
         return;

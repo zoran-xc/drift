@@ -35,4 +35,13 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [{
   category: 'tool',
   output: { itemId: PLASTIC_HOOK_ID, count: 1 },
   ingredients: [{ itemId: 'plank', count: 1 }, { itemId: 'plastic', count: 2 }, { itemId: 'rope', count: 1 }],
+}, {
+  id: 'plastic_cup', category: 'tool', output: { itemId: 'plastic_cup', count: 1 },
+  ingredients: [{ itemId: 'plastic', count: 4 }],
+}, {
+  id: 'simple_purifier', category: 'block', output: { itemId: 'simple_purifier', count: 1 },
+  ingredients: [{ itemId: 'plank', count: 6 }, { itemId: 'palm_leaf', count: 6 }, { itemId: 'plastic', count: 4 }],
+}, {
+  id: 'simple_grill', category: 'block', output: { itemId: 'simple_grill', count: 1 },
+  ingredients: [{ itemId: 'plank', count: 6 }, { itemId: 'rope', count: 3 }, { itemId: 'plastic', count: 2 }],
 }];

@@ -278,3 +278,11 @@
 .hud-life-actions button { background: #fff2; border: 0; color: inherit; padding: 9px 19px; border-radius: 3px; cursor: pointer; }
 .hud-life-actions button:hover, .hud-life-actions button:focus-visible { background: #fff4; }
 .hud-life-actions button:disabled { cursor: wait; opacity: .6; }
+
+.is-survival-weakened > .hud-vignette {
+  background: radial-gradient(ellipse at center, transparent 58%, rgb(12 21 24 / .34));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vital.is-survival-warning .vital-bar { animation: survival-warning 1.8s ease-in-out infinite alternate; }
+  @keyframes survival-warning { to { opacity: .62; } }
+}

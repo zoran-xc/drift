@@ -161,7 +161,7 @@ test('an expired host seat is never authorized, and expiry finalizes its old roo
     worldClock: { pausedAtMs: null },
     sessionToUser: new Map([['session', { userId: 'host', username: 'Host' }]]),
     userToClient: new Map([['host', host]]),
-    lastMoveAt: new Map(), lastRaftImpact: new Map(), disconnected: new Map(), closingRoom: false,
+    lastFoodAt: new Map(), lastMove: new Map(), lastRaftImpact: new Map(), disconnected: new Map(), closingRoom: false,
     resumeTickets: new Map([['host', host._reconnectionToken]]),
     changeWorldPause: () => {}, broadcast: () => {}, trySendSnapshot: () => {}, broadcastSystemMessage: () => {},
     allowReconnection: () => new Promise((_, reject) => { resolveWait = reject; }),

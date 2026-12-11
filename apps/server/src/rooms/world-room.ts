@@ -1,3 +1,5 @@
+import { CUP, SURVIVAL_DIFFICULTIES } from '@drift/shared';
+import { advanceStations, interactSurvival } from '../systems/station-system.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { Room, ServerError, type Client } from '@colyseus/core';
@@ -65,7 +67,7 @@ import { getSafeItemDef, normalizeInventory, removeItemFromSlot } from '../syste
 import { findAccountCharacter } from '../auth/db.js';
 import { LOCAL_DEV_USER } from '../auth/local-dev.js';
 import { serverConfig } from '../config.js';
-import { advancePlayerLife, assistPlayer, loadPlayerLife, respawnPlayer, savePlayerLife } from '../systems/player-life-system.js';
+import { advancePlayerLife, assistPlayer, findReviveTarget, loadPlayerLife, respawnPlayer, reviveOnSite, REVIVE_SECONDS, savePlayerLife } from '../systems/player-life-system.js';
 import { applyValidatedMovement, getValidatedMovementVelocity, parsePlayerMovePayload } from '../systems/movement-system.js';
 import {
   allocateRoomCode,
@@ -112,6 +114,8 @@ export class WorldRoom extends Room<WorldRoomState> {
   private readonly sessionToUser = new Map<string, RoomIdentity>();
   private readonly userToClient = new Map<string, Client>();
   private readonly lastMove = new Map<string, { at: number; velocity?: Vec3 }>();
+  private readonly lastFoodAt = new Map<string, number>();
+  private readonly revives = new Map<string, { target: string; seconds: number; lastSignal: number }>();
 
   override async onAuth(_client: Client, options: unknown): Promise<RoomIdentity> {
     if (isRoomDrainActive()) throw new ServerError(503, '服务器正在更新，请稍后重试');
@@ -333,6 +337,10 @@ export class WorldRoom extends Room<WorldRoomState> {
           },
         });
       }
+      if (construct && advanceStations(construct, dt)) {
+        this.broadcast(ServerMessage.RAFT_CONSTRUCT, construct);
+        this.sendSnapshotToHost('player_change');
+      }
       survivalStepSec += dt;
       if (survivalStepSec >= .2) {
         const oceanTime = getOceanTimeSec(now);
@@ -345,7 +353,37 @@ export class WorldRoom extends Room<WorldRoomState> {
         }
         survivalStepSec = 0;
       }
-      advancePlayerLife(swimmers, connected, player => savePlayerLife(player, this.snapshot.players[player.userId]));
+      advancePlayerLife(swimmers, connected, player => {
+        const save = this.snapshot.players[player.userId];
+        const changedLife = save?.life !== player.life;
+        savePlayerLife(player, save);
+        if (changedLife) this.sendSnapshotToHost('player_change');
+      }, dt);
+      for (const player of swimmers) if (player.life === 'downed') {
+        const save = this.snapshot.players[player.userId];
+        if (save) save.downedSeconds = player.downedSeconds;
+      }
+      const patients = new Set<string>();
+      for (const [rescuerId, revive] of this.revives) {
+        const rescuer = this.state.players.get(rescuerId);
+        const target = this.state.players.get(revive.target);
+        if (!rescuer || !target || !connected.has(rescuerId) || !connected.has(target.userId)
+          || now - revive.lastSignal > 650 || findReviveTarget(rescuer, [target]) !== target) {
+          if (target) target.reviveProgress = 0;
+          this.revives.delete(rescuerId);
+          continue;
+        }
+        if (patients.has(target.userId)) continue;
+        patients.add(target.userId);
+        revive.seconds += dt;
+        target.reviveProgress = Math.min(1, revive.seconds / REVIVE_SECONDS);
+        if (revive.seconds < REVIVE_SECONDS) continue;
+        reviveOnSite(target);
+        savePlayerLife(target, this.snapshot.players[target.userId]);
+        this.lastMove.delete(target.userId);
+        this.revives.delete(rescuerId);
+        this.sendSnapshotToHost('player_change');
+      }
     }, this.patchRate);
   }
 
@@ -413,12 +451,47 @@ export class WorldRoom extends Room<WorldRoomState> {
       if (!player) return;
       const participants = [...this.state.players.values()].filter(p => this.userToClient.has(p.userId));
       const raft = this.snapshot.constructs[0];
-      if (raw.kind === 'debug_zero_health' && serverConfig.localDevLogin && player.userId === LOCAL_DEV_USER.id && player.life === 'alive') {
+      if (raw.kind === 'revive_stop') {
+        const pending = this.revives.get(player.userId);
+        const patient = pending ? this.state.players.get(pending.target) : undefined;
+        if (patient) patient.reviveProgress = 0;
+        this.revives.delete(player.userId);
+        return;
+      } else if (raw.kind === 'revive_start') {
+        const target = findReviveTarget(player, participants);
+        if (!target) return;
+        const previous = this.revives.get(player.userId);
+        if (previous?.target !== target.userId && [...this.revives.values()].some(r => r.target === target.userId)) return;
+        if (previous?.target !== target.userId && previous) {
+          const old = this.state.players.get(previous.target);
+          if (old) old.reviveProgress = 0;
+        }
+        const now = getRoomTimeMs(this.worldClock, Date.now());
+        this.revives.set(player.userId, { target: target.userId, seconds: previous?.target === target.userId ? previous.seconds : 0, lastSignal: now });
+        return;
+      } else if (raw.kind === 'give_up' && player.life === 'downed') {
+        player.life = 'dead';
+        player.carriedBy = '';
+        player.reviveProgress = 0;
+        savePlayerLife(player, this.snapshot.players[player.userId]);
+      } else if (raw.kind === 'debug_zero_health' && serverConfig.localDevLogin && player.userId === LOCAL_DEV_USER.id && player.life === 'alive') {
         player.hp = 0;
         advancePlayerLife(participants, new Set(this.userToClient.keys()), p => savePlayerLife(p, this.snapshot.players[p.userId]));
       } else if (raw.kind === 'respawn') {
-        if (!respawnPlayer(player, raft)) return;
+        if (player.life !== 'dead') return;
         const save = this.snapshot.players[player.userId];
+        const mode = this.snapshot.mode;
+        if (save && (mode === 'standard' || mode === 'hard')) {
+          const ctx = this.getInventoryContext();
+          for (let slot = mode === 'hard' ? 0 : GAME_CONFIG.HOTBAR_SIZE; slot < save.inventory.length; slot++) {
+            const item = save.inventory[slot];
+            if (!item || getSafeItemDef(item.itemId)?.category !== 'resource') continue;
+            const target = item.count * .30;
+            const count = mode === 'hard' ? item.count : Math.floor(target) + Number(Math.random() < target % 1);
+            if (count > 0) processInventoryDrop(ctx, client, player.userId, { slot, count, chargeLevel: 1 });
+          }
+        }
+        if (!respawnPlayer(player, raft)) return;
         savePlayerLife(player, save);
         this.lastMove.delete(player.userId);
       } else if (raw.kind === 'rescue') {
@@ -464,17 +537,38 @@ export class WorldRoom extends Room<WorldRoomState> {
       }
     });
 
+    this.onMessage(ClientMessage.SURVIVAL_INTERACT, (client, raw: unknown) => {
+      const id = this.sessionToUser.get(client.sessionId)?.userId;
+      if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
+      const player = this.state.players.get(id);
+      const save = this.snapshot.players[id];
+      const raft = this.snapshot.constructs[0];
+      if (!player || !save || !raft || !interactSurvival(raft, save, player, raw)) return;
+      this.snapshot.updatedAt = Date.now();
+      this.sendInventoryToClient(client, id);
+      this.broadcast(ServerMessage.RAFT_CONSTRUCT, raft);
+      this.sendSnapshotToHost('player_change');
+    });
+
     this.onMessage(ClientMessage.EAT_HELD_ITEM, (client, expectedItem: unknown) => {
       const id = this.sessionToUser.get(client.sessionId)?.userId;
       if (!id || this.draining || this.hostReconnectUntil !== null || this.worldClock.pausedAtMs !== null || !this.canPlay(id)) return;
       const player = this.state.players.get(id);
       const save = this.snapshot.players[id];
-      if (!player || !save || player.hunger >= 100 || typeof expectedItem !== 'string') return;
+      if (!player || !save || typeof expectedItem !== 'string') return;
       const slot = player.selectedHotbar;
       if (save.inventory[slot]?.itemId !== expectedItem) return;
-      const amount = getSafeItemDef(expectedItem)?.hungerRestore;
-      if (!amount || !removeItemFromSlot(save.inventory, slot, 1)) return;
-      player.hunger = Math.min(100, player.hunger + amount);
+      const item = getSafeItemDef(expectedItem);
+      const food = item?.hungerRestore ?? 0, drink = item?.thirstRestore ?? 0;
+      if (!(food && player.hunger < 100 || drink > 0 && player.thirst < 100 || drink < 0)) return;
+      const now = getRoomTimeMs(this.worldClock, Date.now());
+      if (now - (this.lastFoodAt.get(id) ?? -Infinity) < 800) return;
+      const reusable = expectedItem === CUP.salt || expectedItem === CUP.fresh;
+      if (reusable) save.inventory[slot] = { itemId: CUP.empty, count: 1 };
+      else if (!removeItemFromSlot(save.inventory, slot, 1)) return;
+      this.lastFoodAt.set(id, now);
+      player.hunger = Math.min(100, player.hunger + food);
+      player.thirst = Math.min(100, Math.max(0, player.thirst + drink));
       savePlayerLife(player, save);
       this.snapshot.updatedAt = Date.now();
       this.sendInventoryToClient(client, id);
@@ -537,7 +631,11 @@ export class WorldRoom extends Room<WorldRoomState> {
     const next = setRoomClockPaused(this.worldClock, paused, Date.now());
     if (next === this.worldClock) return;
     this.worldClock = next;
-    if (paused) this.plasticHooks.stopReeling();
+    if (paused) {
+      this.plasticHooks.stopReeling();
+      this.revives.clear();
+      this.state.players.forEach(player => player.reviveProgress = 0);
+    }
     this.lastMove.clear();
     this.broadcast(ServerMessage.ROOM_CLOCK, next);
   }
@@ -565,6 +663,11 @@ export class WorldRoom extends Room<WorldRoomState> {
     if (!applyValidatedMovement(playerState, payload, dtSec, raft)) return;
     const velocity = last && dtMs <= MOVE_SAMPLE_MAX_AGE_MS ? getValidatedMovementVelocity(before, playerState, dtSec) : undefined;
     this.lastMove.set(sender.userId, { at: now, velocity });
+    if ((before.posture === 'stand' || isCrouching(before.posture)) && playerState.posture === 'jump' && playerState.y > before.y + .02) {
+      const factor = SURVIVAL_DIFFICULTIES[this.snapshot.mode];
+      playerState.thirst = Math.max(0, playerState.thirst - .35 * factor);
+      playerState.hunger = Math.max(0, playerState.hunger - .25 * factor);
+    }
     playerState.fov = payload.fov;
     playerState.aspect = payload.aspect;
     playerState.eyeHeight = payload.eyeHeight;
@@ -745,6 +848,7 @@ export class WorldRoom extends Room<WorldRoomState> {
     const isHost = user.userId === this.state.hostUserId;
     const wasPaused = this.worldClock.pausedAtMs !== null;
     this.userToClient.delete(user.userId);
+    this.lastFoodAt.delete(user.userId);
     this.lastMove.delete(user.userId);
     this.lastRaftImpact.delete(user.userId);
     updateRoomPlayerCount(this.state.roomCode, this.userToClient.size);

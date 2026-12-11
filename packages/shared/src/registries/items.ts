@@ -20,6 +20,7 @@ export interface ItemDef {
   maxStack: number;
   maxDurability?: number;
   hungerRestore?: number;
+  thirstRestore?: number;
   colorHex: number;
   /** 若该物品可直接放置为方块，指向对应的 BlockDef.id */
   placeBlockId?: string;
@@ -95,8 +96,36 @@ export const ITEM_REGISTRY: Record<string, ItemDef> = {
   },
   raw_beet: {
     id: 'raw_beet', name: '生甜菜根', category: 'consumable', maxStack: RESOURCE_STACK_LIMIT,
-    hungerRestore: 10, colorHex: 0xa54e64, description: '吃下后回复 10 点饥饿值',
+    hungerRestore: 10, thirstRestore: 2, colorHex: 0xa54e64, description: '吃下后回复 10 点饥饿值',
     waterBody: { material: 'wood', massKg: .23, volumeM3: .00022 },
+  },
+  plastic_cup: {
+    id: 'plastic_cup', name: '塑料杯（空）', category: 'tool', maxStack: 1, colorHex: 0xb59c69,
+    description: '对准海面盛水，也可从净水器取淡水', waterBody: solidWaterBody('plastic', .0003),
+  },
+  plastic_cup_salt: {
+    id: 'plastic_cup_salt', name: '塑料杯（海水）', category: 'tool', maxStack: 1, thirstRestore: -15, colorHex: 0x408b95,
+    description: '倒入净水器；喝下会更渴', waterBody: solidWaterBody('plastic', .0003),
+  },
+  plastic_cup_fresh: {
+    id: 'plastic_cup_fresh', name: '塑料杯（淡水）', category: 'tool', maxStack: 1, thirstRestore: 35, colorHex: 0x92cad3,
+    description: '喝下回复 35 点口渴值', waterBody: solidWaterBody('plastic', .0003),
+  },
+  cooked_potato: {
+    id: 'cooked_potato', name: '烤土豆', category: 'consumable', maxStack: RESOURCE_STACK_LIMIT,
+    hungerRestore: 20, thirstRestore: 2, colorHex: 0xab703a, description: '烧烤后的土豆', waterBody: solidWaterBody('wood', .00021),
+  },
+  cooked_beet: {
+    id: 'cooked_beet', name: '烤甜菜根', category: 'consumable', maxStack: RESOURCE_STACK_LIMIT,
+    hungerRestore: 20, thirstRestore: 5, colorHex: 0x995b43, description: '烧烤后的甜菜根', waterBody: solidWaterBody('wood', .00022),
+  },
+  simple_purifier: {
+    id: 'simple_purifier', name: '简易净水器', category: 'block', maxStack: 1, placeBlockId: 'simple_purifier',
+    colorHex: 0x998571, description: '放在甲板上蒸馏海水', waterBody: solidWaterBody('wood', .012),
+  },
+  simple_grill: {
+    id: 'simple_grill', name: '简易烤架', category: 'block', maxStack: 1, placeBlockId: 'simple_grill',
+    colorHex: 0x6b6860, description: '放在甲板上烧烤生食', waterBody: solidWaterBody('wood', .014),
   },
   [PLASTIC_HOOK_ID]: {
     id: PLASTIC_HOOK_ID,
