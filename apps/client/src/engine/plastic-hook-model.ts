@@ -9,12 +9,10 @@ export function createPlasticHookModel(castShadow = true) {
   const materials = new Set<THREE.Material>();
   const meshes: THREE.Mesh[] = [];
   const timber = typeof document === 'undefined' ? null : getPixelTexturePack().raftDeckWood;
-  const fibers = getSalvageSurface('cloth');
   const plastic = getSalvageSurface('plastic');
   const wood = new THREE.MeshStandardMaterial({ color: 0xca9b62, map: timber, roughness: .82, flatShading: true });
   const orange = new THREE.MeshStandardMaterial({ color: 0xe37737, map: plastic,
     bumpMap: plastic, bumpScale: .002, roughness: .7 });
-  const wrap = new THREE.MeshStandardMaterial({ color: 0xc4a270, map: fibers, bumpMap: fibers, bumpScale: .0015, roughness: .93 });
   function add(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, x = 0, y = 0, z = 0) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
@@ -61,16 +59,6 @@ export function createPlasticHookModel(castShadow = true) {
     spine.getTangentAt(1, point);
     for (let i = rings * (sides + 1); i < pos.count; i++) normals.setXYZ(i, point.x, point.y, point.z);
     add(tooth, orange);
-  }
-  const bottle = new THREE.LatheGeometry([[0, -.080], [.027, -.078], [.034, -.064], [.034, .043],
-    [.030, .057], [.016, .069], [.013, .083], [0, .083]].map(([x, y]) => new THREE.Vector2(x, y)), 12).rotateZ(-Math.PI / 2);
-  add(bottle.scale(.68, .75, .75), new THREE.MeshStandardMaterial({ color: 0xc39752, map: plastic, bumpMap: plastic,
-    bumpScale: .001, roughness: .47 }), .011, 0, -.039);
-  add(new THREE.CylinderGeometry(.012, .012, .012, 10).rotateZ(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x6d7054, roughness: .73 }), .072, 0, -.039);
-  for (const x of [-.021, .038]) for (let n = 0; n < 2; n++) {
-    const loop = new THREE.TorusGeometry(.042, .0031, 5, 15).rotateY(Math.PI / 2).scale(1, .67, 1);
-    add(loop, wrap, x + .006 * n, 0, -.020);
   }
   const eyeX = -.174;
   add(new THREE.TorusGeometry(.019, .0065, 6, 14).rotateX(Math.PI / 2), wood, eyeX, 0, 0);
