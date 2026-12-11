@@ -87,10 +87,12 @@ function shapeVolumes(shape: string, open: boolean): Box[] {
       if (shape==='roof-outer') r=Math.min(.5-a,.5-b);
       else if (shape==='roof-inner') r=Math.max(.5-a,.5-b);
       else if (shape==='roof-gable' || shape==='roof-cap') r=h;
-      else if (shape==='roof-l') r=Math.max(h,Math.min(g,.5-a));
-      else if (shape==='roof-t') r=Math.max(h,Math.min(g,.5-b));
-      else if (shape==='roof-cross') r=Math.max(h,g);
-      else if (shape==='roof-pyramid') r=Math.min(h,g);
+      else if (['roof-pyramid','roof-l','roof-t','roof-cross'].includes(shape)) {
+        const towardZ=Math.abs(b)>=Math.abs(a);
+        const arm=towardZ?(b<0?0:2):(a>0?1:3);
+        const enabled=shape==='roof-cross'||shape==='roof-t'&&arm!==2||shape==='roof-l'&&(arm===0||arm===1);
+        r=enabled?(towardZ?g:h):Math.min(g,h);
+      }
       return [x,r-.105,z,x+.25,r+.035,z+.25];
     });
   }
@@ -104,7 +106,7 @@ export function getRaftStructureVolumes(key: string, block: BlockData, size: num
   const isLadder = entry.shape==='ladder'||entry.shape==='half-ladder';
   const volumes = isLadder && forAim
     ? [[-.27,0,-.44,.27,entry.shape==='ladder'?2:1,-.28] as const]
-    : shapeVolumes(entry.shape,block.meta?.open===true);
+    : shapeVolumes(entry.shape,!forAim && block.meta?.open===true);
   const mirror = block.meta?.mirrored === true;
   const transform = (x:number,z:number) => {
     if (mirror) x=-x;

@@ -46,5 +46,5 @@ export function getConstructBuoyancy(construct: ConstructData, riders = 0) {
   const waterline = (lo + hi) * .5;
   const supportKg = at(SAFE_WATERLINE);
   return { massKg, supportKg, reserveKg: supportKg - massKg,
-    draftM: Math.max(0, waterline - DECK_BOTTOM), visualY: decks ? -waterline : 0 };
+    draftM: Math.max(0, waterline - (pontoons ? PONTOON_CENTER_Y - PONTOON_RADIUS : DECK_BOTTOM)), visualY: decks ? -waterline : 0 };
 }

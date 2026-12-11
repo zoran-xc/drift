@@ -68,7 +68,7 @@ test('deck aim hides occupied and detached tiles; material shortage still shows 
   assert.equal(missing.reason, 'materials');
   assert.deepEqual(missing.materials, [{ itemId: 'plank', available: 0, required: 1 }]);
   block.hp = 100;
-  assert.equal(getHudRaftBuildTarget(app, 'repair', 0).materials, []);
+  assert.deepEqual(getHudRaftBuildTarget(app, 'repair', 0).materials, []);
   assert.equal(getAimedDurability(app), null);
 });
 
