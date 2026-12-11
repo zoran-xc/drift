@@ -522,9 +522,9 @@ export function updatePlayerHookHands(player: THREE.Group, dt: number, charge: n
   refs.handSocket.visible = !active;
   const pose = THREE.MathUtils.smoothstep(charge, 0, .9);
   const catchWeight = Math.sin(Math.PI * hook.catchTime / .30);
-  rig.leftArmPivot.rotation.x = active ? -1.38 : -.74;
+  rig.leftArmPivot.rotation.x = active ? -1.19 : -.74;
   rig.leftArmPivot.rotation.z = .25;
-  rig.leftForearmPivot.rotation.x = active ? -1.18 : -.94;
+  rig.leftForearmPivot.rotation.x = active ? -1.02 : -.94;
   if (hook.release > 0) {
     const follow = Math.sin(Math.PI * hook.release / .34);
     rig.rightArmPivot.rotation.x -= 1.52 * follow;
