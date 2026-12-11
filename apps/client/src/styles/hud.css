@@ -21,66 +21,46 @@
   background: linear-gradient(to top, rgb(0 0 0 / 0.24), transparent 18%);
 }
 
-/* ---------- 准星 ---------- */
+/* ---------- 准星与快捷栏上方的操作提示 ---------- */
 .hud-reticle {
   position: fixed;
   left: 50%;
   top: 50%;
-  width: 4px;
-  height: 4px;
-  margin: -2px 0 0 -2px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 0 1.2px rgb(0 0 0 / 0.55);
-  opacity: 0.9;
-  transition: transform 0.16s var(--hud-ease), background-color 0.16s;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  fill: none;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / .7));
 }
-/* ---------- 交互提示：键帽 + 动词 + 物名 ---------- */
+.hud-reticle-track { stroke: rgb(255 255 255 / .75); stroke-width: 1; }
+.hud-reticle-fill { stroke: #fff; stroke-width: 3; }
+.hud:has(.raft-build-menu) :is(.hud-reticle, .hud-prompt, .hud-vitals, .hud-held, .hud-hotbar) { visibility: hidden; }
+
+.hud-messages {
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100cqw - 2 * var(--hud-safe));
+}
+.hud-messages:has(.hud-prompt) { margin-bottom: 10px; }
 .hud-prompt {
-  position: fixed;
-  left: 50%;
-  top: calc(50% + 38px);
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  animation: hud-rise 0.18s var(--hud-ease);
-}
-.hud-pickup-preview {
-  position: fixed;
-  top: 50%;
-  left: calc(50% + 24px);
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 9px 3px 5px;
+  gap: 4px 10px;
+  max-width: 100%;
+  padding: 4px 8px;
   border-radius: 5px;
   background: var(--hud-ink-glass);
-  white-space: nowrap;
+  font: var(--ui-weight-label) var(--ui-size-detail)/1.3 var(--hud-sans);
 }
+.hud-prompt > span { display: inline-flex; align-items: center; gap: 6px; }
 .hud-pickup-preview img { display: block; }
-.hud-pickup-preview .hud-prompt-count { opacity: .8; }
-.hud-prompt-name { font: var(--ui-weight-label) var(--ui-size-label)/1 var(--hud-sans); color: #fff; }
-.hud-prompt-count { font: var(--ui-weight-strong) var(--ui-size-label)/1 var(--hud-num); color: #fff; }
-
-.hud-resume-hint {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  transform: translate(-50%, -50%);
-  font: var(--ui-weight-label) var(--ui-size-body)/1 var(--hud-sans);
-  letter-spacing: 0.14em;
-  color: var(--hud-bone);
-  animation: hud-breathe 2.4s ease-in-out infinite;
-}
-
-/* The held build picker owns the HUD until the right button is released. */
-.hud:has(.raft-build-menu) .hud-dock { visibility: hidden; }
+.hud-prompt-name { color: #fff; }
+.hud-prompt-count { font: var(--ui-weight-strong) var(--ui-size-detail)/1 var(--hud-num); opacity: .8; }
 
 /* ---------- 底部常驻组 ---------- */
 .hud-dock {
@@ -89,10 +69,10 @@
   --slot: min(clamp(54px, 4.25cqw, 65px), calc((100cqw - var(--hud-safe) * 2 - var(--gap) * 8 - var(--tray-pad) * 2 - 2px) / 9));
   --dock-w: calc(var(--slot) * 9 + var(--gap) * 8 + var(--tray-pad) * 2 + 2px);
   position: fixed;
-  left: 50%;
+  inset-inline: 0;
   bottom: var(--hud-safe);
   width: var(--dock-w);
-  transform: translateX(-50%);
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -279,10 +259,8 @@
 .hud-chat-form input::placeholder { color: var(--hud-bone-faint); }
 
 /* ---------- 动效 ---------- */
-@keyframes hud-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 @keyframes hud-line-in { from { opacity: 0; transform: translateX(-8px); } }
 @keyframes hud-held { 0% { opacity: 0; transform: translateY(4px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-@keyframes hud-breathe { 50% { opacity: 0.55; } }
 @keyframes hud-beat { 50% { transform: scale(1.2); } }
 @keyframes hud-blink { 50% { opacity: 0.45; } }
 
@@ -299,19 +277,3 @@
 .hud-life-actions button { background: #fff2; border: 0; color: inherit; padding: 9px 19px; border-radius: 3px; cursor: pointer; }
 .hud-life-actions button:hover, .hud-life-actions button:focus-visible { background: #fff4; }
 .hud-life-actions button:disabled { cursor: wait; opacity: .6; }
-
-.hud-throw-meter {
-  position: absolute;
-  top: 3px;
-  left: 4px;
-  display: flex;
-  gap: 2px;
-  pointer-events: none;
-}
-.hud-throw-meter i {
-  width: 4px;
-  height: 3px;
-  border-radius: 1px;
-  background: rgb(248 245 236 / 0.25);
-}
-.hud-throw-meter .is-filled { background: rgb(248 245 236 / 0.94); }
