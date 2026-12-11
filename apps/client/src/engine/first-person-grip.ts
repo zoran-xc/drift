@@ -52,11 +52,16 @@ const PROFILES: Readonly<Record<string, GripProfile>> = {
   },
   plastic: {
     pose: 'support',
-    modelContact: [.017, -.016, -.005], handContact: [-.083, .002, .023],
+    modelContact: [.017, -.025, -.005], handContact: [-.083, .002, .023],
     modelToHand: cradle,
     fingers: [[9, 13, 14], [5, 11, 13], [4, 16, 16], [4, 20, 20]],
     thumb: [10, -25, 57, 17],
   },
+  scrap: { pose: 'support', modelContact: [0, -.031, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  stone: { pose: 'support', modelContact: [0, -.04, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  raw_potato: { pose: 'support', modelContact: [0, -.053, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  raw_beet: { pose: 'support', modelContact: [0, -.060, 0], handContact: [-.083, .004, .034], modelToHand: cradle },
+  cloth: { pose: 'pinch', modelContact: [.072, 0, -.050], handContact: [-.100, .025, .048], modelToHand: cradle },
   [PLASTIC_HOOK_ID]: {
     pose: 'power',
     modelContact: [-.13, 0, -.059], handContact: [-.081, .002, .047],

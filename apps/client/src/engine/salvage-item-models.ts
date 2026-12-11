@@ -1,9 +1,13 @@
 import * as THREE from 'three';
+import type { WaterImpactMaterial } from '@drift/shared';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export type SalvageItemId = 'plank' | 'plastic' | 'tool_hammer';
+const SALVAGE_ITEMS = ['plank', 'plastic', 'tool_hammer', 'scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth'] as const;
+export type SalvageItemId = typeof SALVAGE_ITEMS[number];
 
 export function isSalvageItem(itemId: string): itemId is SalvageItemId {
-  return itemId === 'plank' || itemId === 'plastic' || itemId === 'tool_hammer';
+  return SALVAGE_ITEMS.some(id => id === itemId);
 }
 
 type Point = readonly [number, number];
@@ -62,26 +66,88 @@ function getPlasticWear(): THREE.CanvasTexture | null {
   return plasticWear;
 }
 
-/** Scuffed round blank cut out of recovered blue barrel plastic. */
-function bluePlasticDisc(): THREE.BufferGeometry {
-  const points: Point[] = Array.from({ length: 36 }, (_, i) => {
-    const angle = i * Math.PI / 18;
-    const radius = .191 - (i === 6 ? .009 : i === 7 ? .005 : 0);
-    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
-  });
-  const geometry = solidProfile(points, .040, .006);
-  const positions = geometry.getAttribute('position');
+// An open, curved shell; the alternating edge points form the tear, not paint.
+function tornPlasticShell(): THREE.BufferGeometry {
+  const rim: readonly Point[] = [
+    [-.31,-.09],[-.28,-.17],[-.17,-.23],[-.04,-.24],[.11,-.22],[.22,-.17],[.31,-.07],
+    [.25,-.048],[.285,-.013],[.18,.007],[.185,.023],[.198,.026],[.17,.04],
+    [.19,.111],[.102,.096],[.077,.117],[.020,.089],[.022,.153],[-.046,.135],[-.062,.148],
+    [-.09,.136],[-.11,.23],[-.154,.187],[-.23,.181],[-.215,.111],[-.255,.094],[-.28,.052],
+  ];
+  const blank = solidProfile(rim, .014, .003);
+  const geometry = new TessellateModifier(.055, 6).modify(blank);
+  blank.dispose();
+  const p = geometry.getAttribute('position');
+  const base = new THREE.Color(0xd89713), light = new THREE.Color(0xffd74f);
+  const colors = new Float32Array(p.count * 3);
   const color = new THREE.Color();
-  const base = new THREE.Color(0x287ca1), edge = new THREE.Color(0x64a7bf);
-  const colors = new Float32Array(positions.count * 3);
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), y = positions.getY(i);
-    color.copy(base).lerp(edge, .10 + .10 * Math.sin(y * 9 + x * 19) ** 2
-      + (Math.abs(positions.getZ(i)) > .023 ? 0 : .13));
-    color.toArray(colors, i * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    p.setZ(i, p.getZ(i) + 1.1 * (x * x + y * y * .52) + .006 * Math.sin(37 * y + 3 * x));
+    color.copy(base).lerp(light, .46 + .25 * Math.cos(y * 13 + x * 4)).toArray(colors, i * 3);
   }
+  geometry.computeVertexNormals();
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
+}
+
+type LooseItemId = Exclude<SalvageItemId, 'plank' | 'plastic' | 'tool_hammer'>;
+
+function lumpyBody(size: readonly [number, number, number], phase: number, detail = 0): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, detail);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const variation = 1 + .14 * Math.sin(x * 3 + y * 4 - z * 2 + phase);
+    p.setXYZ(i, x * size[0] * variation, y * size[1] * variation, z * size[2] * variation);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function foldCloth(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(.26, .20, 9, 7);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    const nearFold = .038 * Math.exp(-((x - .033) ** 2) / .0012);
+    p.setXYZ(i, x + .012 * Math.sin(y * 31), y + .007 * Math.sin(x * 31), nearFold + .008 * Math.sin(40 * x + 15 * y));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function scrapPile(): THREE.BufferGeometry {
+  const parts = Array.from({ length: 6 }, (_, i) => {
+    const angle = i * 2.39;
+    const chunk = i % 2 === 0
+      ? solidProfile([[-.166,-.041],[-.135,-.078],[.059,-.077],[.145,-.049],[.217,.045],
+        [.12,.067],[.077,.048],[-.027,.083],[-.157,.061]], .019 + .008 * i, .004)
+      : lumpyBody([.17 + .013 * i, .085 + .011 * (i % 3), .045 + .012 * (i % 2)], i);
+    if (i % 2 === 0) {
+      const positions = chunk.getAttribute('position');
+      for (let v = 0; v < positions.count; v++) {
+        const x = positions.getX(v);
+        positions.setZ(v, positions.getZ(v) + Math.max(0, x - .015) * (.42 + .15 * i));
+      }
+      chunk.computeVertexNormals();
+    }
+    chunk.rotateZ(angle * .73);
+    chunk.rotateY((i % 3 - 1) * .36);
+    chunk.translate(Math.cos(angle) * .26, Math.sin(angle) * .165, (i % 3) * .042);
+    const pos = chunk.getAttribute('position');
+    const color = new THREE.Color([0x727881, 0x8b8480, 0x5d646b, 0x79695b, 0x9c8b76, 0x646973][i]);
+    const colors = new Float32Array(pos.count * 3);
+    for (let v = 0; v < pos.count; v++) color.toArray(colors, v * 3);
+    chunk.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return chunk;
+  });
+  const pile = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  pile.computeBoundingBox();
+  const size = pile.boundingBox!.getSize(new THREE.Vector3());
+  pile.scale(.8 / Math.max(size.x, size.y), .8 / Math.max(size.x, size.y), 1);
+  return pile;
 }
 
 export function createSalvageItemModel(
@@ -94,7 +160,7 @@ export function createSalvageItemModel(
   group.name = `salvage-${itemId}`;
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   const materials: THREE.MeshStandardMaterial[] = [];
-  const material = (kind: 'wood' | 'plastic', opts: THREE.MeshStandardMaterialParameters) => {
+  const material = (kind: WaterImpactMaterial, opts: THREE.MeshStandardMaterialParameters) => {
     const surface = new THREE.MeshStandardMaterial(opts);
     surface.userData['waterMaterial'] = kind;
     materials.push(surface);
@@ -128,13 +194,13 @@ export function createSalvageItemModel(
     const plastic = material('plastic', {
       map: getPlasticWear(), color: 0xffffff, vertexColors: true, roughness: .74,
     });
-    const disc = bluePlasticDisc();
-    if (pose !== 'drop') disc.scale(.39, .39, .60);
-    add(disc, plastic);
+    const shell = tornPlasticShell();
+    if (pose !== 'drop') shell.scale(.285, .285, .45);
+    add(shell, plastic);
     grip.set(.063, -.034, .014);
     hand.set(.055, -.020, -.065);
     tilt.set(.32, -.28, .22);
-  } else {
+  } else if (itemId === 'tool_hammer') {
     const handle = material('wood', { map: woodTexture, color: woodTexture ? 0xe7c69b : 0xc69460, roughness: .85 });
     const block = material('wood', { map: woodTexture, color: woodTexture ? 0xd3ad83 : 0xb4804e, roughness: .91 });
     add(solidProfile([
@@ -146,6 +212,36 @@ export function createSalvageItemModel(
     ], .114, .005), block);
     grip.set(-.006, -.125, .017);
     hand.set(.012, -.010, -.056);
+  } else {
+    const item: LooseItemId = itemId;
+    if (item === 'scrap') {
+      const pile = scrapPile();
+      if (pose !== 'drop') pile.scale(.20, .20, .35);
+      add(pile, material('metal', { vertexColors: true, roughness: .73, metalness: .46 }));
+    } else if (item === 'stone') {
+      const rock = lumpyBody([.20, .154, .092], 1.25, 1);
+      if (pose !== 'drop') rock.scale(.45, .45, .45);
+      add(rock, material('stone', { color: 0x77756f, roughness: .96 }));
+    } else if (item === 'raw_potato') {
+      add(lumpyBody([.103, .066, .058], 1.6, 2), material('wood', { color: 0xb58b4d, roughness: .93 }));
+      const eye = material('wood', { color: 0x73512c, roughness: .94 });
+      for (const [x,y,z] of [[-.05,.01,.048],[.027,.026,.048],[.054,-.022,.046],[-.008,-.039,.043]] as const)
+        add(new THREE.SphereGeometry(.008, 6, 4).scale(1, .8, .35), eye, x, y, z);
+    } else if (item === 'raw_beet') {
+      add(lumpyBody([.074, .077, .064], 2, 2), material('wood', { color: 0x8f2847, roughness: .89 }));
+      add(solidProfile([[-.024,-.052],[.031,-.055],[.007,-.119],[-.013,-.106]], .023, .005),
+        material('wood', { color: 0x782140, roughness: .93 }));
+      const stems = material('wood', { color: 0x6e813e, roughness: .88 });
+      add(solidProfile([[-.009,.047],[-.001,.084],[-.035,.111],[-.051,.157],[-.021,.148],
+        [.009,.11],[.028,.15],[.054,.159],[.05,.123],[.019,.076],[.015,.043]], .010, .002), stems, 0, 0, .012);
+    } else {
+      const cloth = foldCloth();
+      if (pose !== 'drop') cloth.scale(.68, .68, .68);
+      add(cloth, material('wood', { color: 0xb58f73, roughness: 1, side: THREE.DoubleSide }));
+    }
+    if (item === 'raw_beet' && pose !== 'drop') for (const mesh of meshes) mesh.geometry.scale(.82, .82, .82);
+    grip.set(.01, -.016, -.028);
+    hand.set(.05, -.02, -.06);
   }
 
   let transform: THREE.Matrix4;

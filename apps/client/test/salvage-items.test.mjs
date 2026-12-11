@@ -76,27 +76,41 @@ test('drift salvage has distinct inventory art and solid held/dropped geometry',
       assert.equal(floatsInSeawater(getItemWaterBody('tool_hammer')), true);
     }
     if (itemId === 'plastic') {
-      assert.ok(png.pixels.size > 90, 'disc fallback occupies a filled rounded silhouette');
-      assert.ok([...new Set(png.pixels.values())].length >= 5, 'disc fallback has distinct blue shading');
+      assert.ok([...new Set(png.pixels.values())].length >= 5, 'yellow shell fallback has distinct shading');
       const shard = drop.group.children[0];
       assert.ok(shard.geometry.getAttribute('color') && shard.geometry.getAttribute('uv'));
       assert.ok(shard.material.map?.isCanvasTexture);
       assert.ok(shard.material.roughness > .65);
-      assert.ok(size.x > .38 && size.z > .38 && size.y >= .045 && size.y < .060);
-      assert.ok(Math.abs(size.x - size.z) < .005, 'plastic disc has the same diameter in both axes');
-      const corners = new Set();
-      const points = shard.geometry.getAttribute('position');
-      for (let i = 0; i < points.count; i++) {
-        if (Math.abs(points.getY(i)) > .025) corners.add(Math.atan2(points.getZ(i), points.getX(i)).toFixed(3));
-      }
-      assert.ok(corners.size >= 32, 'plastic has a rounded silhouette, not the old block');
-      assert.ok(heldRadius < .125, 'disc stays hand-sized');
+      assert.ok(size.x > .60 && size.z > .43 && size.y > .09 && size.y < .15, 'shell has a scooped form and asymmetric silhouette');
+      const colors = shard.geometry.getAttribute('color');
+      for (let i = 0; i < colors.count; i++) assert.ok(colors.getX(i) > colors.getY(i) && colors.getY(i) > colors.getZ(i));
+      assert.ok(heldRadius < .135, 'shell stays hand-sized');
       assert.equal(held.group.children[0].material.map, shard.material.map);
     }
     held.dispose();
     drop.dispose();
   }
-  assert.equal(signatures.size, 3);
+  const { hasItemGrip } = await vite.ssrLoadModule('/src/engine/first-person-grip.ts');
+  const { hasItemThumbnailModel } = await vite.ssrLoadModule('/src/assets/item-thumbnail.ts');
+  for (const itemId of ['scrap', 'stone', 'raw_potato', 'raw_beet', 'cloth']) {
+    assert.ok(isSalvageItem(itemId) && hasItemGrip(itemId) && hasItemThumbnailModel(itemId));
+    const png = getItemPixelCanvas(itemId);
+    assert.ok(png.pixels.size > 38);
+    signatures.add(JSON.stringify([...png.pixels]));
+    const drop = createSalvageItemModel(itemId, null, 'drop', true);
+    const held = createSalvageItemModel(itemId, null, 'grip', false);
+    t.after(drop.dispose);
+    t.after(held.dispose);
+    const bounds = new THREE.Box3().setFromObject(drop.group, true);
+    assert.ok(bounds.getCenter(new THREE.Vector3()).length() < 1e-6, itemId);
+    const size = bounds.getSize(new THREE.Vector3());
+    assert.ok(size.y >= .038);
+    assert.ok(Math.abs(drop.halfHeight - size.y / 2) < 1e-6);
+    assert.ok(new THREE.Box3().setFromObject(held.group, true).getSize(new THREE.Vector3()).length() < .34);
+    assert.ok(drop.group.children.every(mesh => mesh.material.userData.waterMaterial === getItemWaterBody(itemId).material));
+    if (itemId === 'scrap') assert.ok(Math.abs(Math.max(size.x, size.z) - .8) < 1e-5);
+  }
+  assert.equal(signatures.size, 8);
   assert.equal(isSalvageItem('crate_block'), false);
   const leaf = createPlantFiberModel();
   const leafGeometry = leaf.group.children[0].geometry;
